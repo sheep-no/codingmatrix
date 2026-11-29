@@ -12,7 +12,7 @@ import html
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -55,6 +55,9 @@ class FixPattern:
     failure_reason: str | None = None  # 最近一次失败原因
 
     error_embedding: list[float] | None = None
+    # 旧版本/回滚后的运行期文件可能带来源标记。保留为可选字段，避免
+    # `FixPattern(**data)` 因未知键抛 TypeError 而丢掉整份历史模式。
+    source: str | None = None
 
     def is_anti_pattern(self, threshold: int = 3) -> bool:
         """判定是否为反模式：失败次数超过阈值且成功率过低"""
@@ -80,6 +83,9 @@ class FeedbackLearner:
         self._fix_patterns: dict[str, FixPattern] = {}
         self._error_patterns: dict[str, ErrorPattern] = {}
         self._session_records: list[dict[str, Any]] = []
+        # 会话级汇总落盘：明细只保留进程内最近若干条，但累计次数与成功率
+        # 必须跨重启一致，否则会出现「727 次修复却 0 个会话」。
+        self._session_stats: dict[str, int] = {"total": 0, "success": 0}
 
         # 向量索引
         self._error_vectors: dict[str, list[float]] = {}  # pattern_key → embedding
@@ -174,6 +180,11 @@ class FeedbackLearner:
             self._session_records = self._session_records[-MAX_SESSION_RECORDS:]
 
         self._save_patterns()
+        # 会话计数单独累加并落盘，明细被裁剪或进程重启都不影响累计值。
+        self._session_stats["total"] = self._session_stats.get("total", 0) + 1
+        if success:
+            self._session_stats["success"] = self._session_stats.get("success", 0) + 1
+        self._save_session_stats()
 
     async def get_prevention_prompt(
         self,
@@ -276,16 +287,28 @@ class FeedbackLearner:
     def get_learning_stats(self) -> dict[str, Any]:
         """获取学习统计"""
         total_fixes = sum(p.frequency for p in self._fix_patterns.values())
-        total_records = len(self._session_records)
-        success_records = sum(
-            1 for r in self._session_records if r.get("success")
-        )
+        total_records = self._session_stats.get("total", 0)
+        success_records = self._session_stats.get("success", 0)
+
+        # 会话汇总丢失（旧数据升级）时退化为按修复次数加权，避免显示成
+        # 0 会话 / 0% 成功率，与几十上百条模式自相矛盾。
+        if total_records <= 0 and total_fixes > 0:
+            weighted = sum(p.success_rate * p.frequency for p in self._fix_patterns.values())
+            return {
+                "learned_patterns": len(self._fix_patterns),
+                "total_fixes_recorded": total_fixes,
+                "total_sessions": total_fixes,
+                "overall_success_rate": weighted / total_fixes,
+                "stats_source": "derived_from_patterns",
+                "top_errors": self.get_common_errors("unknown")[:5],
+            }
 
         return {
             "learned_patterns": len(self._fix_patterns),
             "total_fixes_recorded": total_fixes,
             "total_sessions": total_records,
             "overall_success_rate": success_records / total_records if total_records > 0 else 0.0,
+            "stats_source": "recorded_sessions",
             "top_errors": self.get_common_errors("unknown")[:5]
         }
 
@@ -373,12 +396,43 @@ class FeedbackLearner:
                 with open(patterns_file, 'r', encoding='utf-8') as f:
                     data = json.load(f)
                 for key, p_data in data.items():
-                    self._fix_patterns[key] = FixPattern(**p_data)
+                    # 回滚兼容：运行期文件可能带有当前 dataclass 未声明的键，
+                    # 直接 **p_data 会抛 TypeError 并丢掉全部历史模式。
+                    known = {f.name for f in fields(FixPattern)}
+                    filtered = {k: v for k, v in p_data.items() if k in known}
+                    self._fix_patterns[key] = FixPattern(**filtered)
                     # 加载向量索引
                     if p_data.get("error_embedding") is not None:
                         self._error_vectors[key] = p_data["error_embedding"]
             except Exception as e:
                 logger.error(f"加载修复模式失败: {e}")
+        self._load_session_stats()
+
+    def _session_stats_file(self) -> Path:
+        return self.learning_dir / "session_stats.json"
+
+    def _load_session_stats(self):
+        """加载跨进程持久化的会话累计统计。"""
+        stats_file = self._session_stats_file()
+        if not stats_file.exists():
+            return
+        try:
+            with open(stats_file, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            self._session_stats = {
+                "total": int(data.get("total", 0) or 0),
+                "success": int(data.get("success", 0) or 0),
+            }
+        except (OSError, ValueError, TypeError) as e:
+            logger.error(f"加载会话统计失败: {e}")
+
+    def _save_session_stats(self):
+        """持久化会话累计统计。"""
+        try:
+            with open(self._session_stats_file(), 'w', encoding='utf-8') as f:
+                json.dump(self._session_stats, f, ensure_ascii=False, indent=2)
+        except (OSError, ValueError, TypeError) as e:
+            logger.error(f"保存会话统计失败: {e}")
 
     def _save_patterns(self):
         """保存修复模式"""
@@ -398,7 +452,8 @@ class FeedbackLearner:
                     "failed_count": v.failed_count,
                     "last_failed_at": v.last_failed_at,
                     "failure_reason": v.failure_reason,
-                    "error_embedding": v.error_embedding
+                    "error_embedding": v.error_embedding,
+                    "source": v.source
                 }
                 for k, v in self._fix_patterns.items()
             }
