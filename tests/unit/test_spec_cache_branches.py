@@ -540,3 +540,53 @@ class TestAsyncWrappers:
         _save(cache)
         assert await cache.async_clear_expired(timedelta(days=1)) == 0
         assert await cache.async_clear_all() == 1
+
+
+class TestDiskBackedStats:
+    """统计与清理必须与磁盘索引一致，不能只看当前进程内存。"""
+
+    def test_stats_survive_restart(self, cache, tmp_path):
+        _save(cache)
+        # 模拟新进程：同目录新建实例，内存未加载。
+        restarted = SpecCache(tmp_path)
+        stats = restarted.get_stats()
+        assert stats["cached_entries"] == 1
+        assert stats["tech_index_groups"] >= 1
+        assert stats["cache_size_mb"] > 0
+
+    def test_clear_all_with_empty_memory_keeps_index(self, cache, tmp_path):
+        _save(cache)
+        restarted = SpecCache(tmp_path)
+        assert restarted.clear_all() == 1
+        index = json.loads((tmp_path / "index.json").read_text())
+        assert index == {}
+
+    def test_clear_expired_with_empty_memory_returns_disk_count(self, cache, tmp_path):
+        _save(cache)
+        # 把一个条目改成过期并写回磁盘。
+        index_file = tmp_path / "index.json"
+        data = json.loads(index_file.read_text())
+        for record in data.values():
+            record["created_at"] = (datetime.now() - timedelta(days=30)).isoformat()
+        index_file.write_text(json.dumps(data), encoding="utf-8")
+
+        restarted = SpecCache(tmp_path)
+        assert restarted.clear_expired() == 1
+        assert json.loads(index_file.read_text()) == {}
+
+    def test_hit_persists_access_count_to_index(self, cache, tmp_path):
+        req_hash = _save(cache)
+        cache._cache.clear()
+        cache._tech_index.clear()
+        cache._vector_cache.clear()
+        restarted = SpecCache(tmp_path)
+
+        assert restarted.lookup(
+            "开发博客系统，使用 flask 和 mysql", complexity_level="medium"
+        ) is not None
+
+        index = json.loads((tmp_path / "index.json").read_text())
+        # 索引里可能还有别的键，取本条目即可。
+        assert index[req_hash]["access_count"] == 1
+        entry_file = json.loads((tmp_path / f"{req_hash}.json").read_text())
+        assert entry_file["access_count"] == 1
