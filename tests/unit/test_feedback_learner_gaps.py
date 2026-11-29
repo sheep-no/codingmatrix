@@ -335,3 +335,78 @@ def test_common_errors_skips_unrelated_file_types(learner):
     common = learner.get_common_errors(".py")
 
     assert len(common) == 1
+
+
+def test_session_stats_survive_restart(tmp_path):
+    from app.agent.feedback_learner import FeedbackLearner
+
+    learner = FeedbackLearner(learning_dir=tmp_path)
+    for success in (True, True, False):
+        learner.record_fix(
+            file_path="a.py",
+            file_type="backend",
+            original_content="a",
+            fixed_content="b",
+            errors={},
+            model_name="m",
+            success=success,
+        )
+
+    restarted = FeedbackLearner(learning_dir=tmp_path)
+    stats = restarted.get_learning_stats()
+
+    assert stats["total_sessions"] == 3
+    assert stats["overall_success_rate"] == pytest.approx(2 / 3)
+    assert stats["stats_source"] == "recorded_sessions"
+
+
+def test_session_stats_derived_when_summary_missing(tmp_path):
+    from app.agent.feedback_learner import FeedbackLearner
+
+    learner = FeedbackLearner(learning_dir=tmp_path)
+    learner.record_fix(
+        file_path="a.py",
+        file_type="backend",
+        original_content="a",
+        fixed_content="b",
+        errors={"validation_error": ["boom"]},
+        model_name="m",
+        success=True,
+    )
+    # 模拟旧版本升级：只有模式文件，没有会话汇总。
+    (tmp_path / "session_stats.json").unlink()
+
+    restarted = FeedbackLearner(learning_dir=tmp_path)
+    stats = restarted.get_learning_stats()
+
+    assert stats["total_sessions"] == stats["total_fixes_recorded"] > 0
+    assert stats["overall_success_rate"] > 0
+    assert stats["stats_source"] == "derived_from_patterns"
+
+
+def test_load_patterns_tolerates_unknown_fields(tmp_path):
+    import json
+
+    from app.agent.feedback_learner import FeedbackLearner
+
+    patterns = {
+        "p1": {
+            "error_type": "语法",
+            "error_message": "boom",
+            "error_pattern": ".*boom.*",
+            "fix_description": "desc",
+            "fix_example": "fixed",
+            "file_types": [".py"],
+            "frequency": 2,
+            "source": "legacy",
+            "unexpected_future_field": 1,
+        }
+    }
+    (tmp_path / "fix_patterns.json").write_text(
+        json.dumps(patterns), encoding="utf-8"
+    )
+
+    learner = FeedbackLearner(learning_dir=tmp_path)
+
+    assert "p1" in learner._fix_patterns
+    assert learner._fix_patterns["p1"].source == "legacy"

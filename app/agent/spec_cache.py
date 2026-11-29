@@ -360,10 +360,10 @@ class SpecCache:
         if req_hash in self._cache:
             entry = self._cache[req_hash]
             if not entry.is_expired():
-                entry.access_count += 1
-                entry.last_accessed = datetime.now().isoformat()
+                full_entry = self._load_full_entry(entry)
+                self._record_hit(req_hash, entry, full_entry)
                 self._stats["hits"] += 1
-                return self._load_full_entry(entry)
+                return full_entry
             else:
                 del self._cache[req_hash]
                 self._remove_cache_file(req_hash)
@@ -443,8 +443,9 @@ class SpecCache:
                 if best_idx >= 0:
                     best_entry = candidate_entries[best_idx]
                     full_entry = self._load_full_entry(best_entry)
-                    full_entry.access_count += 1
-                    full_entry.last_accessed = datetime.now().isoformat()
+                    self._record_hit(
+                        full_entry.requirement_hash, best_entry, full_entry
+                    )
                     self._stats["hits"] += 1
                     return full_entry
 
@@ -465,8 +466,9 @@ class SpecCache:
                 best_match = full_entry
 
         if best_match:
-            best_match.access_count += 1
-            best_match.last_accessed = datetime.now().isoformat()
+            self._record_hit(
+                best_match.requirement_hash, self._cache[best_match.requirement_hash], best_match
+            )
             self._stats["hits"] += 1
             return best_match
 
@@ -539,7 +541,14 @@ class SpecCache:
         return req_hash
 
     def get_stats(self) -> dict[str, Any]:
-        """获取缓存统计"""
+        """获取缓存统计。
+
+        条目数与体积都从磁盘索引派生：多个 worker 各自只持有部分内存索引，
+        只用 ``len(self._cache)`` 会随请求落到哪个进程而跳变，重启后还会
+        显示 0 条而体积却非 0。``total_requests`` 等命中计数是进程级指标，
+        继续保持内存语义。
+        """
+        entries = self._disk_entries()
         total = self._stats["total_requests"]
         hits = self._stats["hits"]
         return {
@@ -547,14 +556,42 @@ class SpecCache:
             "cache_hits": hits,
             "cache_misses": self._stats["misses"],
             "hit_rate": hits / total if total > 0 else 0.0,
-            "cached_entries": len(self._cache),
+            "cached_entries": len(entries),
             "cache_size_mb": self._get_cache_size_mb(),
-            "vector_index_size": len(self._vector_cache),
-            "tech_index_groups": len(self._tech_index)
+            "vector_index_size": sum(1 for entry in entries.values() if entry.requirement_vector is not None),
+            "tech_index_groups": len({tech for entry in entries.values() for tech in entry.tech_stack}),
         }
+
+    def _disk_entries(self) -> dict[str, CacheEntry]:
+        """从磁盘索引读取未过期条目，作为跨进程一致的统计口径。"""
+        index_file = self.cache_dir / "index.json"
+        if not index_file.exists():
+            return {}
+        try:
+            with open(index_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError) as e:
+            logger.error(f"读取缓存索引失败: {e}")
+            return {}
+        entries: dict[str, CacheEntry] = {}
+        for req_hash, entry_data in data.items():
+            try:
+                entry = CacheEntry(**entry_data)
+            except TypeError as e:
+                logger.error(f"解析缓存索引条目失败: {req_hash} | {e}")
+                continue
+            if not entry.is_expired():
+                entries[req_hash] = entry
+        return entries
 
     def clear_expired(self, min_age: timedelta | None = None) -> int:
         """清理过期缓存（或指定最小年龄的缓存）"""
+        # 内存为空（重启 / 新 worker）时先把磁盘索引读回，否则遍历空
+        # ``_cache`` 会返回 0 却仍执行 _save_index()，把磁盘索引写成空对象，
+        # 留下无法再被发现的孤儿条目文件。内存非空说明已加载过或正在运行，
+        # 直接用当前状态，避免覆盖进程内尚未落盘的修改。
+        if not self._cache:
+            self._ensure_index_loaded_sync()
         now = datetime.now()
         expired = []
         for k, v in self._cache.items():
@@ -576,19 +613,23 @@ class SpecCache:
                     self._tech_index[tech].remove(k)
                 if not self._tech_index[tech]:
                     del self._tech_index[tech]
-        self._save_index()
+        if expired:
+            self._save_index()
         logger.info(f"清理 {len(expired)} 个缓存")
         return len(expired)
 
     def clear_all(self) -> int:
         """清理所有缓存"""
+        if not self._cache:
+            self._ensure_index_loaded_sync()
         count = len(self._cache)
         for k in list(self._cache.keys()):
             del self._cache[k]
             self._remove_cache_file(k)
         self._vector_cache.clear()
         self._tech_index.clear()
-        self._save_index()
+        if count:
+            self._save_index()
         logger.info(f"清理所有缓存: {count} 个")
         return count
 
@@ -628,6 +669,47 @@ class SpecCache:
                 json.dump(data, f, ensure_ascii=False, indent=2)
         except Exception as e:
             logger.error(f"保存缓存文件失败: {e}")
+
+    def _record_hit(
+        self, req_hash: str, index_entry: CacheEntry, full_entry: CacheEntry
+    ) -> None:
+        """命中后同时回写内存、条目文件与磁盘索引。
+
+        只改内存对象会让 access_count 永远停在 0（索引文件从未重写），
+        重启或多 worker 之间也看不到这次命中。
+        """
+        now = datetime.now().isoformat()
+        index_entry.access_count += 1
+        index_entry.last_accessed = now
+        if full_entry is not index_entry:
+            full_entry.access_count = index_entry.access_count
+            full_entry.last_accessed = now
+            # 只有真正从磁盘读出了完整条目才回写，避免条目文件缺失时用
+            # 索引里的空 specs/architecture 覆盖出一份“看似有效”的空缓存。
+            self._save_entry(full_entry)
+        self._save_index_entry(req_hash, index_entry)
+
+    def _save_index_entry(self, req_hash: str, entry: CacheEntry) -> None:
+        """只更新磁盘索引中的一个条目，避免整表重写覆盖其他 worker 的写入。"""
+        index_file = self.cache_dir / "index.json"
+        if not index_file.exists():
+            return
+        try:
+            with open(index_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError) as e:
+            logger.error(f"读取缓存索引失败: {e}")
+            return
+        record = data.get(req_hash)
+        if not isinstance(record, dict):
+            return
+        record["access_count"] = entry.access_count
+        record["last_accessed"] = entry.last_accessed
+        try:
+            with open(index_file, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+        except (OSError, TypeError, ValueError) as e:
+            logger.error(f"保存缓存索引失败: {e}")
 
     def _remove_cache_file(self, req_hash: str):
         """删除缓存文件"""

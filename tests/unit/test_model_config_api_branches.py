@@ -1,5 +1,6 @@
 """统一模型配置 API 全分支回归。"""
 
+import asyncio
 from dataclasses import replace
 
 import pytest
@@ -354,3 +355,76 @@ def test_to_dict_helpers(manager):
         "enabled": True,
         "has_api_key": True,
     }
+
+
+def _no_env_keys(monkeypatch):
+    from app.core.config import settings
+
+    for name in (
+        "SILICONFLOW_API_KEY",
+        "DASHSCOPE_API_KEY",
+        "ZHIPU_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+    ):
+        monkeypatch.setattr(settings, name, "", raising=False)
+
+
+def test_has_api_key_from_env(monkeypatch):
+    from app.core.config import settings
+
+    _no_env_keys(monkeypatch)
+    monkeypatch.setattr(settings, "ZHIPU_API_KEY", "env-key", raising=False)
+
+    provider = ProviderConfig(id="zhipu", name="Zhipu", api_key="")
+    assert mc._provider_to_dict(provider)["has_api_key"] is True
+
+
+def test_has_api_key_alias_matches_user_key(monkeypatch):
+    _no_env_keys(monkeypatch)
+
+    from app.services import apikey_manager as am
+
+    class _Manager:
+        def list_keys(self, user_id):
+            assert user_id == "u1"
+            return [am.KeyMetadata(
+                token="t",
+                provider="glm",
+                remark="",
+                status="verified",
+                created_at="2026-01-01T00:00:00",
+                expires_at="",
+                ttl_seconds=-1,
+                enabled=True,
+            )]
+
+    monkeypatch.setattr(am, "get_apikey_manager", lambda: _Manager())
+
+    provider = ProviderConfig(id="zhipu", name="Zhipu", api_key="")
+    assert mc._provider_to_dict(provider, user_id="u1")["has_api_key"] is True
+
+
+def test_has_api_key_query_failure_degrades(monkeypatch):
+    _no_env_keys(monkeypatch)
+
+    from app.services import apikey_manager as am
+
+    def _boom():
+        raise RuntimeError("redis down")
+
+    monkeypatch.setattr(am, "get_apikey_manager", _boom)
+
+    provider = ProviderConfig(id="openai", name="OpenAI", api_key="")
+    assert mc._provider_to_dict(provider, user_id="u1")["has_api_key"] is False
+
+
+def test_list_providers_passes_user_id(monkeypatch, manager):
+    _no_env_keys(monkeypatch)
+    monkeypatch.setattr(mc, "get_model_config_manager", lambda: manager)
+    monkeypatch.setattr(mc, "_resolve_has_api_key", lambda pid, key, uid: uid == "admin")
+
+    result = asyncio.run(mc.list_providers({"sub": "admin"}))
+
+    assert result["providers"][0]["has_api_key"] is True

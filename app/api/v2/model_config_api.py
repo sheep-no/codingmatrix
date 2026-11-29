@@ -36,6 +36,60 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/model-config", tags=["模型配置管理"])
 
+# v2 配置与 Key 模块对同一供应商使用了不同命名，判断是否已配置必须两边都看。
+_PROVIDER_ALIASES = {
+    "zhipu": ("zhipu", "glm"),
+    "glm": ("glm", "zhipu"),
+    "dashscope": ("dashscope", "bailian"),
+    "bailian": ("bailian", "dashscope"),
+}
+
+
+def _provider_aliases(provider_id: str) -> tuple[str, ...]:
+    """返回供应商的等价命名（含自身）。"""
+    normalized = (provider_id or "").strip().lower()
+    return _PROVIDER_ALIASES.get(normalized, (normalized,))
+
+
+def _env_api_key_configured(provider_id: str) -> bool:
+    """检查环境变量里是否配置了该供应商的全局 Key。"""
+    from app.core.config import settings
+
+    for alias in _provider_aliases(provider_id):
+        if getattr(settings, f"{alias.upper()}_API_KEY", ""):
+            return True
+    return False
+
+
+def _user_api_key_configured(user_id: str, provider_id: str) -> bool:
+    """检查 Redis 中该用户是否有启用且仍有效的供应商 Key。
+
+    查询异常时降级为 False：统计口径失败不应让整个供应商列表 500。
+    """
+    if not user_id:
+        return False
+    try:
+        from app.services.apikey_manager import get_apikey_manager
+
+        aliases = set(_provider_aliases(provider_id))
+        keys = get_apikey_manager().list_keys(user_id)
+        return any(
+            (key.provider or "").lower() in aliases and key.enabled
+            for key in keys
+        )
+    except (OSError, RuntimeError, AttributeError, TypeError) as e:
+        logger.warning(f"查询用户 Key 失败，has_api_key 降级为 false: {e}")
+        return False
+
+
+def _resolve_has_api_key(provider_id: str, api_key: str = "", user_id: str = "") -> bool:
+    """合并供应商配置、全局环境变量、用户 Key 三个来源。"""
+    return bool(
+        api_key
+        or _env_api_key_configured(provider_id)
+        or _user_api_key_configured(user_id, provider_id)
+    )
+
 
 # ==================== 请求模型 ====================
 
@@ -216,10 +270,11 @@ async def list_providers(
     """获取所有供应商配置"""
     manager = get_model_config_manager()
     providers = manager.get_all_providers()
-    
+    user_id = str(current_user.get("sub") or "")
+
     return {
         "success": True,
-        "providers": [_provider_to_dict(p) for p in providers],
+        "providers": [_provider_to_dict(p, user_id=user_id) for p in providers],
         "total": len(providers)
     }
 
@@ -379,12 +434,16 @@ def _model_to_dict(m: ModelConfig) -> Dict:
     }
 
 
-def _provider_to_dict(p: ProviderConfig) -> Dict:
-    """供应商转字典"""
+def _provider_to_dict(p: ProviderConfig, user_id: str = "") -> Dict:
+    """供应商转字典。
+
+    ``has_api_key`` 需要覆盖 YAML 配置、全局环境变量和用户 Redis Key 三个
+    来源，否则 v1 已显示「已验证」的 Key 在 v2 里仍显示未配置。
+    """
     return {
         "id": p.id,
         "name": p.name,
         "base_url": p.base_url,
         "enabled": p.enabled,
-        "has_api_key": bool(p.api_key)
+        "has_api_key": _resolve_has_api_key(p.id, p.api_key, user_id)
     }
