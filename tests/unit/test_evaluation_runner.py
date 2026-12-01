@@ -684,3 +684,53 @@ def test_configure_secret_key_updates_settings_for_token_signing(monkeypatch):
 
     evaluation_case_runner.configure_secret_key(None)
     assert settings.SECRET_KEY == "shared-secret"
+
+
+def test_http_200_with_zero_model_calls_is_infrastructure_failure():
+    """HTTP 200 但零模型调用说明没真正生成，不能计入质量通过率。"""
+    assert evaluation_case_runner.evaluation_status({
+        "http_status": 200, "model_call_count": 0,
+    }) == "evaluation_infrastructure_failure"
+
+
+def test_http_200_with_model_calls_is_completed():
+    assert evaluation_case_runner.evaluation_status({
+        "http_status": 200, "model_call_count": 3,
+    }) == "completed"
+
+
+def test_transport_errors_remain_infrastructure_failures():
+    for status in (401, 403, 404, 502, 503, 504):
+        assert evaluation_case_runner.evaluation_status({
+            "http_status": status, "model_call_count": 0,
+        }) == "evaluation_infrastructure_failure"
+
+
+def test_record_from_summary_marks_zero_call_200_as_infrastructure():
+    """占位式 200（无模型调用）不得被投影成 completed 记录。"""
+    summary = {
+        "case_id": "python-single-traditional",
+        "strategy": "traditional",
+        "file_scale": "single",
+        "required_files": ["main.py"],
+        "files": ["main.py"],
+        "project_files": ["main.py"],
+        "http_status": 200,
+        "token_count": 0,
+        "model_call_count": 0,
+        "elapsed_seconds": 0.0,
+        "first_passed": False,
+        "candidate_passed": False,
+        "repaired_passed": False,
+        "verification": {
+            "files_complete": {"passed": True},
+            "compile": {"passed": True},
+            "tests": {"passed": True},
+            "runtime": {"passed": True},
+        },
+    }
+
+    record = record_from_summary(summary)
+
+    assert record.evaluation_status == "evaluation_infrastructure_failure"
+    assert record.success is True  # 阶段位意义上看起来通过，但状态明确排除出质量统计

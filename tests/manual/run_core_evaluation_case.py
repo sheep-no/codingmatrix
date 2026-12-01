@@ -861,6 +861,11 @@ def evaluation_status(summary: dict[str, Any]) -> str:
     """Classify transport and service setup failures separately from quality failures."""
     if summary.get("http_status") in {401, 403, 404, 502, 503, 504}:
         return "evaluation_infrastructure_failure"
+    # HTTP 200 但零模型调用，说明请求没有真正进入生成（占位/空返回），
+    # 这类记录不构成被测产品的一次有效执行，必须排除出质量统计，
+    # 否则会把「没跑生成」的占位结果计入通过率、污染 target_met。
+    if summary.get("http_status") == 200 and int(summary.get("model_call_count") or 0) == 0:
+        return "evaluation_infrastructure_failure"
     return "completed"
 
 
