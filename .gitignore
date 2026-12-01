@@ -82,6 +82,13 @@ generated_project/
 projects/
 sessions/
 embeddings/
+# 评测运行产物：从评测脚本的工作目录落盘，属于本地证据而非源码
+1/
+evaluation_details_*.json
+evaluation_records_*.json
+evaluation_report.json
+pygame_evaluation_report.json
+records.json
 data/agent_state_checkpoints/
 data/orchestration_core_checkpoints/*_untitled_*.json
 data/strategy_learning/

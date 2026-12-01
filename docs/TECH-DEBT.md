@@ -36,6 +36,8 @@
 
 | 优先级 | 问题 | 实际位置 | 状态 |
 |---|---|---|---|
+| P2 | 两份 `FixPattern` 用同一套反模式阈值各写一遍，阈值存在漂移风险 | `app/agent/feedback_learner.py`、`app/agent/fix_pattern_cache.py`、`app/agent/anti_pattern.py` | 部分解决；两个 `FixPattern` 是不同领域对象（运行时学习记录 vs 签名/BM25 缓存条目），刻意保留两份。重复的仅是反模式规则，已抽到 `app/agent/anti_pattern.py` 的 `is_anti_pattern` 并由两处复用，附 `tests/unit/test_anti_pattern_rule.py` 锁定阈值 |
+| P3 | `topology_scheduler.py` 与 `orchestration/generation_scheduler.py` 双调度器、`/generate` 与 `/orchestrate` 双 agent 类并存 | `app/agent/topology_scheduler.py`、`app/agent/orchestration/generation_scheduler.py`、`docs/architecture/AGENT-ARCHITECTURE-REVIEW.md` | 仍在（显式延期）；两套调度器分别服务 legacy 与 core 引擎，而默认引擎已决策长期保持 legacy、core 仅实验性 opt-in（`routing.DEFAULT_ENGINE` + `tests/unit/test_orchestration_default_engine.py`）。在主路径确定前没有可合并的目标，合并会失去验证面，故按架构评审第 3、4 条延后，不作为遗漏 |
 | P1 | CORS host 字符串直接拼为正则 | `app/core/config.py`、`app/main.py` | 已解决；`cors_origin_regex` 对每个 host 做 `re.escape` 并整体锚定，仅允许精确 host 匹配（可选 scheme 前缀与端口后缀），消除子串误放行与未转义点号（CFG4） |
 | P2 | 开发测试使用 Python 3.11，Dockerfile 使用 3.10 | `Dockerfile` | 已解决；`Dockerfile` 的两个 Python 阶段均基于 `python:3.11-slim`，无 3.10 残留 |
 | P2 | lifespan 与 startup hook 并存 | `app/main.py` | 已解决；全 `app` 无 `on_event`/`add_event_handler`，启动与关闭统一由 `lifespan` 承担 |

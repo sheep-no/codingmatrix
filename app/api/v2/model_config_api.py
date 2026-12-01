@@ -61,33 +61,35 @@ def _env_api_key_configured(provider_id: str) -> bool:
     return False
 
 
-def _user_api_key_configured(user_id: str, provider_id: str) -> bool:
-    """检查 Redis 中该用户是否有启用且仍有效的供应商 Key。
+def _enabled_user_providers(user_id: str) -> frozenset[str]:
+    """一次性取出用户所有启用 Key 的供应商集合，避免按供应商逐个查 Redis。
 
-    查询异常时降级为 False：统计口径失败不应让整个供应商列表 500。
+    查询异常时返回空集：统计口径失败不应让整个供应商列表 500。
     """
     if not user_id:
-        return False
+        return frozenset()
     try:
         from app.services.apikey_manager import get_apikey_manager
 
-        aliases = set(_provider_aliases(provider_id))
         keys = get_apikey_manager().list_keys(user_id)
-        return any(
-            (key.provider or "").lower() in aliases and key.enabled
-            for key in keys
+        return frozenset(
+            (key.provider or "").lower() for key in keys if key.enabled
         )
     except (OSError, RuntimeError, AttributeError, TypeError) as e:
         logger.warning(f"查询用户 Key 失败，has_api_key 降级为 false: {e}")
-        return False
+        return frozenset()
 
 
-def _resolve_has_api_key(provider_id: str, api_key: str = "", user_id: str = "") -> bool:
+def _resolve_has_api_key(
+    provider_id: str,
+    api_key: str = "",
+    user_providers: frozenset[str] = frozenset(),
+) -> bool:
     """合并供应商配置、全局环境变量、用户 Key 三个来源。"""
     return bool(
         api_key
         or _env_api_key_configured(provider_id)
-        or _user_api_key_configured(user_id, provider_id)
+        or user_providers.intersection(_provider_aliases(provider_id))
     )
 
 
@@ -271,10 +273,12 @@ async def list_providers(
     manager = get_model_config_manager()
     providers = manager.get_all_providers()
     user_id = str(current_user.get("sub") or "")
+    # 用户 Key 只查一次 Redis，再按供应商别名分发，避免 N 个供应商触发 N 次查询。
+    user_providers = _enabled_user_providers(user_id)
 
     return {
         "success": True,
-        "providers": [_provider_to_dict(p, user_id=user_id) for p in providers],
+        "providers": [_provider_to_dict(p, user_providers=user_providers) for p in providers],
         "total": len(providers)
     }
 
@@ -434,7 +438,9 @@ def _model_to_dict(m: ModelConfig) -> Dict:
     }
 
 
-def _provider_to_dict(p: ProviderConfig, user_id: str = "") -> Dict:
+def _provider_to_dict(
+    p: ProviderConfig, user_providers: frozenset[str] = frozenset()
+) -> Dict:
     """供应商转字典。
 
     ``has_api_key`` 需要覆盖 YAML 配置、全局环境变量和用户 Redis Key 三个
@@ -445,5 +451,5 @@ def _provider_to_dict(p: ProviderConfig, user_id: str = "") -> Dict:
         "name": p.name,
         "base_url": p.base_url,
         "enabled": p.enabled,
-        "has_api_key": _resolve_has_api_key(p.id, p.api_key, user_id)
+        "has_api_key": _resolve_has_api_key(p.id, p.api_key, user_providers)
     }

@@ -4,13 +4,23 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import sys
 import time
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from app.agent.evaluation_matrix import FIXED_EVALUATION_MATRIX, EvaluationRecord
-from tests.manual.run_core_evaluation_case import DEFAULT_URL, run_case
+from app.utils.security import create_access_token
+from tests.manual.run_core_evaluation_case import (
+    DEFAULT_URL,
+    EvaluationAuthError,
+    configure_secret_key,
+    probe_authentication,
+    probe_url_for,
+    run_case,
+)
 
 
 def _read_json(path: Path, default: Any) -> Any:
@@ -83,7 +93,22 @@ def main() -> int:
     parser.add_argument("--strategy", choices=("traditional", "spec_first"))
     parser.add_argument("--case-id", action="append", default=[])
     parser.add_argument("--rerun", action="store_true", help="Run selected cases already present in records")
+    parser.add_argument(
+        "--secret-key",
+        default=os.environ.get("SECRET_KEY"),
+        help="与服务端一致的 SECRET_KEY；缺省读取 SECRET_KEY 环境变量",
+    )
     args = parser.parse_args()
+
+    configure_secret_key(args.secret_key)
+    try:
+        probe_authentication(
+            create_access_token(sub="1", permission_level="super", expires_delta=None),
+            probe_url=probe_url_for(args.url),
+        )
+    except EvaluationAuthError as exc:
+        print(f"评测鉴权失败，未执行任何用例: {exc}", file=sys.stderr)
+        return 2
 
     selected = [
         case for case in FIXED_EVALUATION_MATRIX

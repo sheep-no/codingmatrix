@@ -15,6 +15,7 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from app.agent.anti_pattern import is_anti_pattern as _is_anti_pattern
 from app.agent.error_classifier import ErrorClassification
 
 logger = logging.getLogger(__name__)
@@ -43,7 +44,7 @@ class FixPattern:
 
     def is_anti_pattern(self, threshold: int = 3) -> bool:
         """判定是否为反模式"""
-        return self.failed_count >= threshold and self.success_rate < 0.3
+        return _is_anti_pattern(self.failed_count, self.success_rate, threshold)
 
 
 class FixPatternCache:

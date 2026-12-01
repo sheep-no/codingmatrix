@@ -403,7 +403,8 @@ def test_has_api_key_alias_matches_user_key(monkeypatch):
     monkeypatch.setattr(am, "get_apikey_manager", lambda: _Manager())
 
     provider = ProviderConfig(id="zhipu", name="Zhipu", api_key="")
-    assert mc._provider_to_dict(provider, user_id="u1")["has_api_key"] is True
+    user_providers = mc._enabled_user_providers("u1")
+    assert mc._provider_to_dict(provider, user_providers=user_providers)["has_api_key"] is True
 
 
 def test_has_api_key_query_failure_degrades(monkeypatch):
@@ -417,14 +418,30 @@ def test_has_api_key_query_failure_degrades(monkeypatch):
     monkeypatch.setattr(am, "get_apikey_manager", _boom)
 
     provider = ProviderConfig(id="openai", name="OpenAI", api_key="")
-    assert mc._provider_to_dict(provider, user_id="u1")["has_api_key"] is False
+    user_providers = mc._enabled_user_providers("u1")
+    assert user_providers == frozenset()
+    assert mc._provider_to_dict(provider, user_providers=user_providers)["has_api_key"] is False
 
 
-def test_list_providers_passes_user_id(monkeypatch, manager):
+def test_list_providers_queries_user_keys_once(monkeypatch, manager):
     _no_env_keys(monkeypatch)
     monkeypatch.setattr(mc, "get_model_config_manager", lambda: manager)
-    monkeypatch.setattr(mc, "_resolve_has_api_key", lambda pid, key, uid: uid == "admin")
 
+    from app.services import apikey_manager as am
+
+    calls = []
+
+    class _Manager:
+        def list_keys(self, user_id):
+            calls.append(user_id)
+            return []
+
+    monkeypatch.setattr(am, "get_apikey_manager", lambda: _Manager())
+    monkeypatch.setattr(mc, "_resolve_has_api_key", lambda pid, key, providers: pid == "p1")
+
+    manager.providers["p2"] = ProviderConfig(id="p2", name="P p2", api_key="")
     result = asyncio.run(mc.list_providers({"sub": "admin"}))
 
-    assert result["providers"][0]["has_api_key"] is True
+    # 两个供应商也只应触发一次 Redis 全量查询。
+    assert len(result["providers"]) == 2
+    assert calls == ["admin"]

@@ -6,6 +6,14 @@ from pathlib import Path
 import pytest
 
 from app.agent.evaluation_runner import build_report_from_file, load_records, report_payload
+from app.utils.aicloud.llm_caller import (
+    _record_llm_call,
+    _record_llm_response_metrics,
+    _record_llm_stream_metrics,
+    _SemaphoreWrappedAsyncIterator,
+    begin_llm_call_metrics,
+    finish_llm_call_metrics,
+)
 from tests.manual import run_core_evaluation_case as evaluation_case_runner
 from tests.manual.run_core_evaluation_case import (
     _failure_diagnostic,
@@ -15,14 +23,6 @@ from tests.manual.run_core_evaluation_case import (
     normalize_response_errors,
     record_from_summary,
     run_compile_check,
-)
-from app.utils.aicloud.llm_caller import (
-    _SemaphoreWrappedAsyncIterator,
-    _record_llm_call,
-    _record_llm_response_metrics,
-    _record_llm_stream_metrics,
-    begin_llm_call_metrics,
-    finish_llm_call_metrics,
 )
 
 
@@ -201,8 +201,8 @@ def test_repair_request_stays_within_endpoint_requirement_limit(monkeypatch, tmp
 @pytest.mark.parametrize("relative_response", [False, True])
 def test_repair_maps_response_directory_to_actual_orchestrator_target(tmp_path, monkeypatch, relative_response):
     from app.agent.orchestrator import OrchestratorAgent
-    from app.api.v1.ai_agent.schemas import OrchestratorRequest
     from app.api.v1.ai_agent.orchestrate_endpoints import resolve_sync_output_dir
+    from app.api.v1.ai_agent.schemas import OrchestratorRequest
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("app.api.v1.ai_agent.project_config.PROJECTS_BASE_DIR", "./projects")
@@ -626,3 +626,61 @@ async def test_request_scoped_llm_metrics_counts_cumulative_stream_usage_once():
         pass
 
     assert finish_llm_call_metrics(token)["token_count"] == 12
+
+
+class _ProbeResponse:
+    def __init__(self, status_code):
+        self.status_code = status_code
+
+
+def test_probe_authentication_accepts_authorized_token(monkeypatch):
+    calls = []
+
+    def get(url, **kwargs):
+        calls.append((url, kwargs))
+        return _ProbeResponse(200)
+
+    monkeypatch.setattr(evaluation_case_runner.httpx, "get", get)
+
+    evaluation_case_runner.probe_authentication("token", probe_url="http://host/api/v1/agent/learning/stats")
+
+    assert calls[0][0] == "http://host/api/v1/agent/learning/stats"
+    assert calls[0][1]["headers"] == {"Authorization": "Bearer token"}
+
+
+def test_probe_authentication_flags_secret_key_mismatch(monkeypatch):
+    monkeypatch.setattr(
+        evaluation_case_runner.httpx, "get", lambda *args, **kwargs: _ProbeResponse(401)
+    )
+
+    with pytest.raises(evaluation_case_runner.EvaluationAuthError, match="SECRET_KEY"):
+        evaluation_case_runner.probe_authentication("token")
+
+
+def test_probe_authentication_reports_unreachable_service(monkeypatch):
+    def get(*args, **kwargs):
+        raise evaluation_case_runner.httpx.ConnectError("boom")
+
+    monkeypatch.setattr(evaluation_case_runner.httpx, "get", get)
+
+    with pytest.raises(evaluation_case_runner.EvaluationAuthError, match="无法连接"):
+        evaluation_case_runner.probe_authentication("token")
+
+
+def test_probe_url_for_maps_orchestrate_to_learning_stats():
+    assert evaluation_case_runner.probe_url_for(
+        "http://127.0.0.1:8000/api/v1/agent/orchestrate"
+    ) == "http://127.0.0.1:8000/api/v1/agent/learning/stats"
+    assert evaluation_case_runner.probe_url_for("http://host/custom") == evaluation_case_runner.DEFAULT_PROBE_URL
+
+
+def test_configure_secret_key_updates_settings_for_token_signing(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "SECRET_KEY", "original")
+
+    evaluation_case_runner.configure_secret_key("shared-secret")
+    assert settings.SECRET_KEY == "shared-secret"
+
+    evaluation_case_runner.configure_secret_key(None)
+    assert settings.SECRET_KEY == "shared-secret"
