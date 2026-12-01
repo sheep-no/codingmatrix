@@ -410,3 +410,24 @@ def test_load_patterns_tolerates_unknown_fields(tmp_path):
 
     assert "p1" in learner._fix_patterns
     assert learner._fix_patterns["p1"].source == "legacy"
+
+
+def test_session_stats_are_cross_process_safe(tmp_path):
+    """模拟多 worker：两个实例各自持有内存，累计值以磁盘为准不互相覆盖。"""
+    from app.agent.feedback_learner import FeedbackLearner
+
+    worker_a = FeedbackLearner(learning_dir=tmp_path)
+    worker_b = FeedbackLearner(learning_dir=tmp_path)
+
+    worker_a._increment_session_stats(success=True)
+    worker_b._increment_session_stats(success=False)
+    worker_a._increment_session_stats(success=True)
+
+    # 任一 worker 读取都应看到全部 3 次，而不是各自内存里的局部值。
+    assert worker_a.get_learning_stats()["total_sessions"] == 3
+    assert worker_b.get_learning_stats()["total_sessions"] == 3
+
+    restarted = FeedbackLearner(learning_dir=tmp_path)
+    stats = restarted.get_learning_stats()
+    assert stats["total_sessions"] == 3
+    assert stats["overall_success_rate"] == pytest.approx(2 / 3)

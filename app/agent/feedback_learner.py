@@ -17,6 +17,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from app.agent.anti_pattern import is_anti_pattern as _is_anti_pattern
+from app.core.file_lock import atomic_write_json, interprocess_lock
 from app.utils.math_utils import cosine_similarity
 
 logger = logging.getLogger(__name__)
@@ -61,7 +63,7 @@ class FixPattern:
 
     def is_anti_pattern(self, threshold: int = 3) -> bool:
         """判定是否为反模式：失败次数超过阈值且成功率过低"""
-        return self.failed_count >= threshold and self.success_rate < 0.3
+        return _is_anti_pattern(self.failed_count, self.success_rate, threshold)
 
 
 @dataclass
@@ -181,10 +183,7 @@ class FeedbackLearner:
 
         self._save_patterns()
         # 会话计数单独累加并落盘，明细被裁剪或进程重启都不影响累计值。
-        self._session_stats["total"] = self._session_stats.get("total", 0) + 1
-        if success:
-            self._session_stats["success"] = self._session_stats.get("success", 0) + 1
-        self._save_session_stats()
+        self._increment_session_stats(success)
 
     async def get_prevention_prompt(
         self,
@@ -287,8 +286,10 @@ class FeedbackLearner:
     def get_learning_stats(self) -> dict[str, Any]:
         """获取学习统计"""
         total_fixes = sum(p.frequency for p in self._fix_patterns.values())
-        total_records = self._session_stats.get("total", 0)
-        success_records = self._session_stats.get("success", 0)
+        # 读取磁盘最新值：多 worker 下另一进程的会话计数不会同步到本进程内存。
+        session_stats = self._read_session_stats(self._session_stats_file())
+        total_records = session_stats.get("total", 0)
+        success_records = session_stats.get("success", 0)
 
         # 会话汇总丢失（旧数据升级）时退化为按修复次数加权，避免显示成
         # 0 会话 / 0% 成功率，与几十上百条模式自相矛盾。
@@ -416,23 +417,38 @@ class FeedbackLearner:
         stats_file = self._session_stats_file()
         if not stats_file.exists():
             return
+        self._session_stats = self._read_session_stats(stats_file)
+
+    def _increment_session_stats(self, success: bool) -> None:
+        """在跨进程锁内基于磁盘当前值自增，避免多 worker 互相覆盖。"""
+        stats_file = self._session_stats_file()
+        lock_file = stats_file.with_name(stats_file.name + ".lock")
+        try:
+            with interprocess_lock(lock_file):
+                current = self._read_session_stats(stats_file)
+                current["total"] = current.get("total", 0) + 1
+                if success:
+                    current["success"] = current.get("success", 0) + 1
+                atomic_write_json(stats_file, current)
+                self._session_stats = current
+        except (OSError, ValueError, TypeError) as e:
+            logger.error(f"保存会话统计失败: {e}")
+
+    @staticmethod
+    def _read_session_stats(stats_file: Path) -> dict[str, int]:
+        """读取磁盘上的会话统计；调用方必须已持有对应的文件锁。"""
+        if not stats_file.exists():
+            return {"total": 0, "success": 0}
         try:
             with open(stats_file, 'r', encoding='utf-8') as f:
                 data = json.load(f)
-            self._session_stats = {
+            return {
                 "total": int(data.get("total", 0) or 0),
                 "success": int(data.get("success", 0) or 0),
             }
         except (OSError, ValueError, TypeError) as e:
-            logger.error(f"加载会话统计失败: {e}")
-
-    def _save_session_stats(self):
-        """持久化会话累计统计。"""
-        try:
-            with open(self._session_stats_file(), 'w', encoding='utf-8') as f:
-                json.dump(self._session_stats, f, ensure_ascii=False, indent=2)
-        except (OSError, ValueError, TypeError) as e:
-            logger.error(f"保存会话统计失败: {e}")
+            logger.error(f"读取会话统计失败: {e}")
+            return {"total": 0, "success": 0}
 
     def _save_patterns(self):
         """保存修复模式"""

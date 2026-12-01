@@ -21,6 +21,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional
 
+from app.core.file_lock import atomic_write_json, interprocess_lock
+
 logger = logging.getLogger(__name__)
 
 # 缓存存储目录
@@ -135,6 +137,9 @@ class SpecCache:
         self._index_load_task: asyncio.Task | None = None
 
         self._stats = {"hits": 0, "misses": 0, "total_requests": 0}
+        # 统计读盘的 mtime 缓存：(文件 mtime_ns, 解析结果)
+        self._stats_cache_mtime = -1
+        self._stats_cache_entries: dict[str, CacheEntry] | None = None
 
     async def _ensure_index_loaded(self):
         """确保索引已加载（异步懒加载，带锁保护）"""
@@ -216,10 +221,14 @@ class SpecCache:
                 for k, v in self._cache.items()
                 if not v.is_expired()
             }
-            with open(index_file, 'w', encoding='utf-8') as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+            # 与命中回写共用同一把进程间锁，避免全量重写与单条自增互相覆盖。
+            with interprocess_lock(self._index_lock_path()):
+                atomic_write_json(index_file, data)
         except Exception as e:
             logger.error(f"保存缓存索引失败: {e}")
+
+    def _index_lock_path(self) -> Path:
+        return self.cache_dir / "index.json.lock"
 
     def _compute_requirement_hash(self, requirement: str, complexity_level: str = "") -> str:
         """计算需求哈希（归一化后）。
@@ -567,6 +576,13 @@ class SpecCache:
         index_file = self.cache_dir / "index.json"
         if not index_file.exists():
             return {}
+        # 索引未变化时复用上次解析结果，避免统计面板轮询反复全量反序列化。
+        try:
+            mtime = index_file.stat().st_mtime_ns
+        except OSError:
+            mtime = 0
+        if self._stats_cache_mtime == mtime and self._stats_cache_entries is not None:
+            return self._stats_cache_entries
         try:
             with open(index_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
@@ -582,6 +598,8 @@ class SpecCache:
                 continue
             if not entry.is_expired():
                 entries[req_hash] = entry
+        self._stats_cache_mtime = mtime
+        self._stats_cache_entries = entries
         return entries
 
     def clear_expired(self, min_age: timedelta | None = None) -> int:
@@ -665,8 +683,7 @@ class SpecCache:
                 "tech_stack": entry.tech_stack,
                 "keywords": entry.keywords
             }
-            with open(cache_file, 'w', encoding='utf-8') as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+            atomic_write_json(cache_file, data)
         except Exception as e:
             logger.error(f"保存缓存文件失败: {e}")
 
@@ -678,38 +695,37 @@ class SpecCache:
         只改内存对象会让 access_count 永远停在 0（索引文件从未重写），
         重启或多 worker 之间也看不到这次命中。
         """
-        now = datetime.now().isoformat()
-        index_entry.access_count += 1
-        index_entry.last_accessed = now
+        access_count, last_accessed = self._bump_index_access_count(req_hash)
+        index_entry.access_count = access_count
+        index_entry.last_accessed = last_accessed
         if full_entry is not index_entry:
-            full_entry.access_count = index_entry.access_count
-            full_entry.last_accessed = now
+            full_entry.access_count = access_count
+            full_entry.last_accessed = last_accessed
             # 只有真正从磁盘读出了完整条目才回写，避免条目文件缺失时用
             # 索引里的空 specs/architecture 覆盖出一份“看似有效”的空缓存。
             self._save_entry(full_entry)
-        self._save_index_entry(req_hash, index_entry)
 
-    def _save_index_entry(self, req_hash: str, entry: CacheEntry) -> None:
-        """只更新磁盘索引中的一个条目，避免整表重写覆盖其他 worker 的写入。"""
+    def _bump_index_access_count(self, req_hash: str) -> tuple[int, str]:
+        """在进程间锁内基于磁盘当前值自增命中次数，返回最新计数与时间。"""
         index_file = self.cache_dir / "index.json"
         if not index_file.exists():
-            return
+            return 0, datetime.now().isoformat()
         try:
-            with open(index_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
+            with interprocess_lock(self._index_lock_path()):
+                with open(index_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                record = data.get(req_hash)
+                if not isinstance(record, dict):
+                    return 0, datetime.now().isoformat()
+                access_count = int(record.get("access_count", 0) or 0) + 1
+                last_accessed = datetime.now().isoformat()
+                record["access_count"] = access_count
+                record["last_accessed"] = last_accessed
+                atomic_write_json(index_file, data)
+                return access_count, last_accessed
         except (OSError, ValueError) as e:
-            logger.error(f"读取缓存索引失败: {e}")
-            return
-        record = data.get(req_hash)
-        if not isinstance(record, dict):
-            return
-        record["access_count"] = entry.access_count
-        record["last_accessed"] = entry.last_accessed
-        try:
-            with open(index_file, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-        except (OSError, TypeError, ValueError) as e:
-            logger.error(f"保存缓存索引失败: {e}")
+            logger.error(f"更新缓存索引失败: {e}")
+            return 0, datetime.now().isoformat()
 
     def _remove_cache_file(self, req_hash: str):
         """删除缓存文件"""

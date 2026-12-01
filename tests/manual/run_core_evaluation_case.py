@@ -19,19 +19,67 @@ import httpx
 
 sys.path.insert(0, "/workspace")
 
+from app.agent.code_synthesis_contracts import HttpContract
 from app.agent.evaluation_matrix import (
-    EvaluationCase,
-    EvaluationRecord,
     FIXED_CRUD_CASES,
     FIXED_EVALUATION_MATRIX,
+    EvaluationCase,
+    EvaluationRecord,
 )
 from app.utils.security import create_access_token
-from app.agent.code_synthesis_contracts import HttpContract
-
 
 DEFAULT_URL = "http://127.0.0.1:8000/api/v1/agent/orchestrate"
+DEFAULT_PROBE_URL = "http://127.0.0.1:8000/api/v1/agent/learning/stats"
 MAX_REPAIR_ATTEMPTS = 3
 MAX_REQUIREMENT_CHARS = 5000
+
+
+class EvaluationAuthError(RuntimeError):
+    """评测令牌无法通过服务端鉴权：属于工具链配置问题，不是产品结论。"""
+
+
+def probe_authentication(token: str, *, probe_url: str = DEFAULT_PROBE_URL, timeout: float = 30.0) -> None:
+    """用轻量鉴权端点验证令牌，避免把 401 误记为被测产品失败。
+
+    评测脚本用 ``create_access_token`` 本地签发 JWT，服务端用同一
+    ``SECRET_KEY`` 验签。两者不一致时所有用例都会在 0.0x 秒内返回 401，
+    矩阵会把它们归入 ``evaluation_infrastructure_failure``，看不出真实质量。
+    """
+    try:
+        response = httpx.get(
+            probe_url,
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=timeout,
+        )
+    except httpx.HTTPError as exc:
+        raise EvaluationAuthError(f"无法连接评测服务 {probe_url}: {exc}") from exc
+    if response.status_code in (401, 403):
+        raise EvaluationAuthError(
+            f"评测令牌被服务端拒绝（HTTP {response.status_code}）："
+            "评测进程与服务端的 SECRET_KEY 不一致。请用 --secret-key 或 "
+            "SECRET_KEY 环境变量传入服务端同一密钥后重跑。"
+        )
+    if response.status_code >= 400:
+        raise EvaluationAuthError(
+            f"鉴权预检端点返回 HTTP {response.status_code}，请确认 --url 指向的服务已启动。"
+        )
+
+
+def configure_secret_key(secret_key: str | None) -> None:
+    """让评测进程用与服务端相同的 SECRET_KEY 签发 JWT。"""
+    if not secret_key:
+        return
+    from app.core.config import settings
+
+    settings.SECRET_KEY = secret_key
+
+
+def probe_url_for(url: str) -> str:
+    """把 orchestrate 端点 URL 映射到同服务的轻量鉴权端点。"""
+    suffix = "/agent/orchestrate"
+    if url.endswith(suffix):
+        return url[: -len(suffix)] + "/agent/learning/stats"
+    return DEFAULT_PROBE_URL
 
 
 @dataclass(frozen=True)
@@ -846,7 +894,13 @@ def record_from_summary(summary: dict[str, Any]) -> EvaluationRecord:
     )
 
 
-def run_case(case_id: str, *, url: str = DEFAULT_URL, timeout: float = 900.0) -> dict[str, Any]:
+def run_case(
+    case_id: str,
+    *,
+    url: str = DEFAULT_URL,
+    timeout: float = 900.0,
+    probe: bool = False,
+) -> dict[str, Any]:
     case = get_case(case_id)
     timestamp = str(int(time.time()))
     name_prefix = f"evaluation_{case_id}_"
@@ -854,6 +908,8 @@ def run_case(case_id: str, *, url: str = DEFAULT_URL, timeout: float = 900.0) ->
     request_output_dir = Path("1") / project_name
     output_dir = Path("projects") / request_output_dir
     token = create_access_token(sub="1", permission_level="super", expires_delta=None)
+    if probe:
+        probe_authentication(token, probe_url=probe_url_for(url))
     started = time.monotonic()
     response = httpx.post(
         url,
@@ -993,9 +1049,19 @@ def main() -> int:
     parser.add_argument("case_id", choices=case_ids)
     parser.add_argument("--url", default=DEFAULT_URL)
     parser.add_argument("--timeout", type=float, default=900.0)
+    parser.add_argument(
+        "--secret-key",
+        default=os.environ.get("SECRET_KEY"),
+        help="与服务端一致的 SECRET_KEY；缺省读取 SECRET_KEY 环境变量",
+    )
     args = parser.parse_args()
 
-    summary = run_case(args.case_id, url=args.url, timeout=args.timeout)
+    try:
+        configure_secret_key(args.secret_key)
+        summary = run_case(args.case_id, url=args.url, timeout=args.timeout, probe=True)
+    except EvaluationAuthError as exc:
+        print(f"评测鉴权失败: {exc}", file=sys.stderr)
+        return 2
     print(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True))
     return 0 if summary["http_status"] == 200 and summary["success"] else 1
 

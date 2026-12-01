@@ -590,3 +590,17 @@ class TestDiskBackedStats:
         assert index[req_hash]["access_count"] == 1
         entry_file = json.loads((tmp_path / f"{req_hash}.json").read_text())
         assert entry_file["access_count"] == 1
+
+    def test_hit_access_count_is_cross_process_safe(self, cache, tmp_path):
+        """两个实例代表两个 worker，命中计数在锁内累加而不是互相覆盖。"""
+        req_hash = _save(cache)
+        worker_a = SpecCache(tmp_path)
+        worker_b = SpecCache(tmp_path)
+
+        requirement = "开发博客系统，使用 flask 和 mysql"
+        assert worker_a.lookup(requirement, complexity_level="medium") is not None
+        assert worker_b.lookup(requirement, complexity_level="medium") is not None
+        assert worker_a.lookup(requirement, complexity_level="medium") is not None
+
+        index = json.loads((tmp_path / "index.json").read_text())
+        assert index[req_hash]["access_count"] == 3
