@@ -3,6 +3,22 @@
 复核分支：`260919-review-agent-quality`（基线 `master@7790338`）
 范围：`app/agent`、`app/agent/orchestration`、生成入口分层与状态归属。
 
+> 复核更新（`master@4b863066`，2026-12-01）：下列原文保留为 9 月基线叙述，
+> 部分结论已被后续重构改变，以本节为准。
+>
+> - 第一节「12 处私有成员访问」已消除：`adapters.py` 现经 `GenerationAgentPort` 调用，
+>   `grep -c 'self\\.agent\\._' app/agent/orchestration/adapters.py` 结果为 0；
+>   `runtime.py` 改为 `adapter.bind_shared_context(context)`，不再写私有字段。
+> - `agent -> api` 反向依赖清零：`grep -rn 'from app\\.api' app/agent` 无结果
+>   （PR #55 下沉 `PROJECTS_BASE_DIR`、Host 动作改注册式）。
+> - 第二节 `/generate` 的 core 直通已移除：该端点无 engine 选择器，不再注册 `core_handler`，
+>   core 生成统一经 `/orchestrate`；`route_generation`/`compare_shadow_results` 无生产消费方，
+>   已登记为 `experimental`。
+> - 双向依赖 5 组现仅剩 3 组：`workflow_registry -> agent_host` 反向边已消除，
+>   余下 `models <-> dynamic_model_router` 与两组 ppt 仍为函数内延迟导入的分层倒置。
+> - 仍未收敛且本轮不动的项：双调度器、多状态载体、StateGraph 单节点入口、双 agent 基类，
+>   原因见第六节第 3、4 条与 `docs/TECH-DEBT.md`。
+
 ## 核心判断
 
 新的 `orchestration` 层在结构上是旧引擎之上的一层控制面，依赖方向朝内指向旧实现。
