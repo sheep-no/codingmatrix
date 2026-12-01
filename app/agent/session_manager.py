@@ -13,6 +13,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -630,11 +631,27 @@ class SessionManager:
 
     @staticmethod
     def _write_session_json(session_file: Path, data: dict[str, Any]) -> None:
-        """原子写入会话文件（先写临时文件再重命名），供 asyncio.to_thread 调用。"""
-        tmp_file = session_file.with_suffix('.tmp')
-        with open(tmp_file, 'w', encoding='utf-8') as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        tmp_file.replace(session_file)
+        """原子写入会话文件（先写唯一临时文件再重命名），供 asyncio.to_thread 调用。
+
+        固定 ``.tmp`` 后缀会让多 worker 同时写同一会话时共用同一个临时文件，
+        互相截断出半截 JSON。临时名带上进程与随机后缀，写入完成后再原子替换，
+        读取方永远看到完整文件。
+        """
+        tmp_file = session_file.with_name(
+            f".{session_file.name}.{os.getpid()}.{uuid4().hex[:8]}.tmp"
+        )
+        try:
+            with open(tmp_file, 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_file, session_file)
+        finally:
+            if tmp_file.exists():
+                try:
+                    tmp_file.unlink()
+                except OSError:
+                    pass
 
     @traced("session.save", attributes={"component": "session"})
     async def _save_session(self, state: SessionState):

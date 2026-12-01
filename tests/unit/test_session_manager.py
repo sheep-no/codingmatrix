@@ -1,7 +1,9 @@
-import pytest
 import asyncio
 import tempfile
 from pathlib import Path
+
+import pytest
+
 
 class TestSessionManager:
     @pytest.fixture
@@ -151,6 +153,7 @@ def _record_open_threads(monkeypatch):
 
 def test_save_session_writes_file_off_event_loop(monkeypatch):
     import threading
+
     from app.agent.session_manager import SessionManager
 
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -173,6 +176,7 @@ def test_save_session_writes_file_off_event_loop(monkeypatch):
 
 def test_resume_session_reads_file_off_event_loop(monkeypatch):
     import threading
+
     from app.agent.session_manager import SessionManager
 
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -197,6 +201,7 @@ def test_resume_session_reads_file_off_event_loop(monkeypatch):
 
 def test_detect_incremental_reads_project_files_off_event_loop(monkeypatch):
     import threading
+
     from app.agent.session_manager import SessionManager
 
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -220,3 +225,24 @@ def test_detect_incremental_reads_project_files_off_event_loop(monkeypatch):
     read = [tid for tid, path in records if path.endswith("main.py")]
     assert read, "未观察到项目文件读取"
     assert all(tid != main_thread for tid in read)
+
+
+def test_concurrent_writes_do_not_collide_on_shared_tmp_file(tmp_path):
+    """多进程/多线程写同一会话时，临时文件必须唯一，不能共用同一个 .tmp。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.agent.session_manager import SessionManager
+
+    manager = SessionManager(tmp_path)
+    session_file = manager._session_file("shared")
+
+    payloads = [{"n": i, "blob": "x" * 5000} for i in range(16)]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda data: manager._write_session_json(session_file, data), payloads))
+
+    # 每次写入都完整落盘，最终文件是可解析的 JSON，且没有残留临时文件。
+    import json as _json
+
+    parsed = _json.loads(session_file.read_text(encoding="utf-8"))
+    assert parsed["n"] in range(16)
+    assert not list(tmp_path.glob("*.tmp"))
