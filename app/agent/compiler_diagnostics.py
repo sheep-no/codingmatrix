@@ -34,7 +34,10 @@ _JAVA_ATTRIBUTION_MARKERS = (
 )
 
 
-def _go_diagnostics(content: str) -> tuple[str, ...]:
+def _go_diagnostics(content: str, file_path: str = "") -> tuple[str, ...]:
+    # gofmt parses Go source only; manifests such as go.mod/go.sum are not Go.
+    if file_path and Path(file_path).suffix.lower() != ".go":
+        return ()
     gofmt = shutil.which("gofmt")
     if gofmt is None:
         return ()
@@ -58,6 +61,9 @@ def _go_diagnostics(content: str) -> tuple[str, ...]:
 
 
 def _java_diagnostics(content: str, file_path: str) -> tuple[str, ...]:
+    # javac parses Java source only; manifests such as pom.xml are not Java.
+    if file_path and Path(file_path).suffix.lower() != ".java":
+        return ()
     javac = shutil.which("javac")
     if javac is None:
         return ()
@@ -136,7 +142,7 @@ def compiler_source_diagnostics(language: str, content: str, file_path: str = ""
     if normalized in {"js", "ts", "typescript", "javascript"}:
         return _javascript_diagnostics(content, file_path)
     if normalized == "go":
-        return _go_diagnostics(content)
+        return _go_diagnostics(content, file_path)
     if normalized == "java":
         return _java_diagnostics(content, file_path)
     return ()

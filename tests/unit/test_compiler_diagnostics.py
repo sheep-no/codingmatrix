@@ -96,3 +96,20 @@ def test_typescript_tsx_jsx_is_accepted() -> None:
     content = "export const App = () => <div>ok</div>;\n"
 
     assert compiler_diagnostics.compiler_source_diagnostics("typescript", content, "src/App.tsx") == ()
+
+
+def test_go_manifest_is_not_parsed_as_go_source() -> None:
+    # go.mod / go.sum are not Go source; gofmt must never vet them.
+    assert compiler_diagnostics.compiler_source_diagnostics(
+        "go", "module example.com/app\n\ngo 1.22\n", "go.mod"
+    ) == ()
+    assert compiler_diagnostics.compiler_source_diagnostics(
+        "go", "golang.org/x/net v0.19.0 h1:abc=\n", "go.sum"
+    ) == ()
+
+
+def test_java_manifest_is_not_parsed_as_java_source() -> None:
+    # pom.xml is not Java source; javac must never vet it.
+    assert compiler_diagnostics.compiler_source_diagnostics(
+        "java", "<project><modelVersion>4.0.0</modelVersion></project>\n", "pom.xml"
+    ) == ()
