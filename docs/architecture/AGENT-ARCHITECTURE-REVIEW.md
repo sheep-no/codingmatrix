@@ -123,19 +123,20 @@ engine 选择字段，不再注册 `core_handler`，core 生成统一经 `/orche
 导入与属性引用，任何零引用的 `app/agent` 模块都必须登记，否则测试失败。
 登记表由此从「清单」变成「约束」。
 
-`app/agent` 175 个模块（不含 `__init__`）中，13 个生产零引用：
+`app/agent` 180 个模块（不含 `__init__`）中，12 个生产零引用（以门禁
+`test_zero_reference_modules_are_declared` 的实时计算为准）：
 
 ```
 app.agent.synthesis_validation        app.agent.consistency_checker
 app.agent.constrained_generation      app.agent.multi_angle_review
-app.agent.multi_language_parser       app.agent.strategy_learner
-app.agent.cloud_learning_hub          app.agent.user_preference_learner
+app.agent.strategy_learner            app.agent.cloud_learning_hub
+app.agent.user_preference_learner
 app.agent.fix_pattern_cache           app.agent.evaluation_runner
 app.agent.capability_registry         app.agent.orchestration.ir_projection
 app.agent.framework_profiles.validation
 ```
 
-这 13 个模块逐个核对后确认均为刻意保留的实验性能力（多数来自 2026-09-05 /
+这 12 个模块逐个核对后确认均为刻意保留的实验性能力（多数来自 2026-09-05 /
 09-09 的特征提交），本轮不删除，已全部登记到 `capability_registry` 并纳入上述
 整模块清单门禁。
 

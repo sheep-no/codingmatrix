@@ -72,3 +72,51 @@ def test_failed_rerun_cannot_overwrite_successful_detail():
 
     assert _would_overwrite_successful_detail(successful, failed) is True
     assert _would_overwrite_successful_detail(failed, successful) is False
+
+
+def test_infrastructure_exception_classification():
+    """网络/超时/鉴权是基础设施失败；工具链 bug 必须上抛，不能被吞。"""
+    import subprocess
+
+    import httpx
+
+    from tests.manual import run_core_evaluation_matrix as runner
+
+    assert runner._is_infrastructure_exception(httpx.ConnectError("x")) is True
+    assert runner._is_infrastructure_exception(TimeoutError()) is True
+    assert runner._is_infrastructure_exception(subprocess.TimeoutExpired("cmd", 1)) is True
+    assert runner._is_infrastructure_exception(runner.EvaluationAuthError("auth")) is True
+    # 工具链自身缺陷一律不计入基础设施失败。
+    assert runner._is_infrastructure_exception(KeyError("token_count")) is False
+    assert runner._is_infrastructure_exception(TypeError("bad payload")) is False
+    assert runner._is_infrastructure_exception(ZeroDivisionError()) is False
+
+
+def test_main_reraises_toolchain_bug_but_records_transport_failure(tmp_path, monkeypatch):
+    """runner 只吞传输类异常，工具链 bug 必须冒泡暴露。"""
+    import httpx
+    import pytest
+
+    from tests.manual import run_core_evaluation_matrix as runner
+
+    case_id = runner.FIXED_EVALUATION_MATRIX[0].case_id
+    monkeypatch.setattr(runner, "configure_secret_key", lambda *_a, **_k: None)
+    monkeypatch.setattr(runner, "probe_authentication", lambda *_a, **_k: None)
+    monkeypatch.setattr(runner, "create_access_token", lambda **_k: "token")
+    monkeypatch.setattr(runner, "_read_json", lambda path, default: default)
+    monkeypatch.setattr(runner, "_write_json", lambda *_a, **_k: None)
+    monkeypatch.setattr(runner.sys, "argv", [
+        "runner", "--case-id", case_id,
+        "--records", str(tmp_path / "r.json"),
+        "--details", str(tmp_path / "d.json"),
+    ])
+
+    monkeypatch.setattr(runner, "run_case", lambda *_a, **_k: (_ for _ in ()).throw(KeyError("boom")))
+    with pytest.raises(KeyError):
+        runner.main()
+
+    monkeypatch.setattr(
+        runner, "run_case",
+        lambda *_a, **_k: (_ for _ in ()).throw(httpx.ConnectError("down")),
+    )
+    assert runner.main() == 1

@@ -5,11 +5,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import time
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
+
+import httpx
 
 from app.agent.evaluation_matrix import FIXED_EVALUATION_MATRIX, EvaluationRecord
 from app.utils.security import create_access_token
@@ -62,6 +65,24 @@ def _failed_record(case, elapsed: float) -> dict[str, Any]:
         repaired_passed=False,
         evaluation_status="evaluation_infrastructure_failure",
     ))
+
+
+def _is_infrastructure_exception(exc: BaseException) -> bool:
+    """区分「环境/传输问题」与「评测工具链自身的代码缺陷」。
+
+    只有网络、超时与鉴权这类与被测产品无关的异常才算基础设施失败。
+    其他异常（如 payload 缺字段的 ``KeyError``）是评测代码的 bug，必须
+    向上抛出并保留 traceback，否则会把工具链缺陷伪装成产品失败。
+    """
+    return isinstance(
+        exc,
+        (
+            httpx.HTTPError,
+            EvaluationAuthError,
+            TimeoutError,
+            subprocess.TimeoutExpired,
+        ),
+    )
 
 
 def _would_overwrite_completed(existing: Any, new: dict[str, Any]) -> bool:
@@ -135,6 +156,10 @@ def main() -> int:
             record = summary["record"]
             detail = summary
         except Exception as exc:
+            if not _is_infrastructure_exception(exc):
+                # 评测工具链自身的缺陷不能被记成产品基础设施失败，
+                # 直接上抛并保留 traceback，暴露给维护者。
+                raise
             elapsed = round(time.monotonic() - started, 3)
             record = _failed_record(case, elapsed)
             detail = {
