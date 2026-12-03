@@ -3,10 +3,10 @@ AI Cloud 模型注册表
 
 提供 SiliconFlow 内置模型目录；动态供应商的协议与路由能力由其他 Aicloud 模块提供。
 
-当前内置模型共 18 个，完整字段以 MODEL_REGISTRY 为准。
+当前内置模型共 21 个，完整字段以 MODEL_REGISTRY 为准。
 
 价格与免费标记已于 2026-11-15 按硅基流动模型价格页（siliconflow.cn/pricing）
-逐条核对：当前 18 个内置模型全部为免费额度模型，成本字段统一归零。
+逐条核对：当前 21 个内置模型全部为免费额度模型，成本字段统一归零。
 后续若新增付费模型，需同步更新 is_free 与 cost_per_1m_* 字段。
 """
 from dataclasses import dataclass, field
@@ -110,6 +110,34 @@ MODEL_REGISTRY: Dict[str, ModelInfo] = {
         cost_per_1m_output=0.0,
         tags=["快速", "轻量"]
     ),
+    "xing4.1-preview": ModelInfo(
+        id="xing4.1-preview",
+        name="Xing 4.1 Preview",
+        model_key="XingChenAGI/Xing4.1-Preview",
+        provider=ModelProvider.SILICONFLOW,
+        description="星尘 Xing 4.1 预览版通用对话模型",
+        max_tokens=8192,
+        max_context=131072,
+        capabilities=[ModelCapability.TEXT],
+        is_free=True,
+        cost_per_1m_input=0.0,
+        cost_per_1m_output=0.0,
+        tags=["通用", "对话"]
+    ),
+    "xing4.0-29b": ModelInfo(
+        id="xing4.0-29b",
+        name="Xing 4.0 29B",
+        model_key="XingChenAGI/Xing4.0-29B",
+        provider=ModelProvider.SILICONFLOW,
+        description="星尘 Xing 4.0 29B 通用对话模型",
+        max_tokens=8192,
+        max_context=131072,
+        capabilities=[ModelCapability.TEXT],
+        is_free=True,
+        cost_per_1m_input=0.0,
+        cost_per_1m_output=0.0,
+        tags=["通用", "对话"]
+    ),
     "glm-z1-9b": ModelInfo(
         id="glm-z1-9b",
         name="GLM-Z1 9B",
@@ -207,6 +235,20 @@ MODEL_REGISTRY: Dict[str, ModelInfo] = {
         cost_per_1m_input=0.0,
         cost_per_1m_output=0.0,
         tags=["嵌入", "中文", "检索"]
+    ),
+    "bge-large-en": ModelInfo(
+        id="bge-large-en",
+        name="BGE Large EN",
+        model_key="BAAI/bge-large-en-v1.5",
+        provider=ModelProvider.SILICONFLOW,
+        description="智源英文向量模型，英文语义检索",
+        max_tokens=512,
+        max_context=512,
+        capabilities=[ModelCapability.TEXT],
+        is_free=True,
+        cost_per_1m_input=0.0,
+        cost_per_1m_output=0.0,
+        tags=["嵌入", "英文", "检索"]
     ),
     "paddleocr-vl-1.5": ModelInfo(
         id="paddleocr-vl-1.5",

@@ -28,7 +28,7 @@ def _siliconflow_models() -> dict:
 def test_registry_keys_match_configured_siliconflow_models():
     configured = _siliconflow_models()
     assert set(MODEL_REGISTRY) == set(configured)
-    assert len(MODEL_REGISTRY) == 18
+    assert len(MODEL_REGISTRY) == len(configured) == 21
 
 
 def test_registry_entries_match_config_values():
@@ -61,6 +61,6 @@ def test_free_models_have_zero_cost():
 
 
 def test_all_registry_models_are_free():
-    """当前内置的 18 个模型在硅基流动均属免费额度模型。"""
+    """当前内置的 21 个模型在硅基流动均属免费额度模型。"""
     paid = [key for key, entry in MODEL_REGISTRY.items() if not entry.is_free]
     assert paid == [], f"以下模型未标记免费，需核对官方价格：{paid}"
