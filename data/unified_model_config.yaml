@@ -1,6 +1,6 @@
 version: '5.0'
 description: 统一模型配置
-last_updated: '2026-09-12T10:36:47.848268'
+last_updated: '2026-12-03T00:00:00.000000'
 defaults:
   code: qwen3.5-4b
   reasoning: deepseek-r1
@@ -117,6 +117,38 @@ models:
     tags:
     - 轻量
     - 长上下文
+  xing4.1-preview:
+    name: XingChenAGI/Xing4.1-Preview
+    display_name: Xing 4.1 Preview
+    provider: siliconflow
+    type: chat
+    context_length: 131072
+    max_output: 8192
+    temperature: 0.7
+    timeout: 300
+    is_reasoning: false
+    thinking_ratio: 0
+    speed: 1.5
+    enabled: true
+    tags:
+    - 通用
+    - 对话
+  xing4.0-29b:
+    name: XingChenAGI/Xing4.0-29B
+    display_name: Xing 4.0 29B
+    provider: siliconflow
+    type: chat
+    context_length: 131072
+    max_output: 8192
+    temperature: 0.7
+    timeout: 300
+    is_reasoning: false
+    thinking_ratio: 0
+    speed: 1.5
+    enabled: true
+    tags:
+    - 通用
+    - 对话
   deepseek-ocr:
     name: deepseek-ai/DeepSeek-OCR
     display_name: DeepSeek OCR
@@ -195,6 +227,22 @@ models:
     tags:
     - 嵌入
     - 中文
+  bge-large-en:
+    name: BAAI/bge-large-en-v1.5
+    display_name: BGE Large EN
+    provider: siliconflow
+    type: embedding
+    context_length: 512
+    max_output: 512
+    temperature: 0
+    timeout: 30
+    is_reasoning: false
+    thinking_ratio: 0
+    speed: 3.0
+    enabled: true
+    tags:
+    - 嵌入
+    - 英文
   paddleocr-vl-1.5:
     name: PaddlePaddle/PaddleOCR-VL-1.5
     display_name: PaddleOCR VL 1.5
@@ -361,4 +409,7 @@ agent:
     fallback: qwen3-8b
   fallback_chain:
   - qwen3-8b
+  - xing4.1-preview
+  - qwen2.5-7b
+  - xing4.0-29b
   - glm-z1-9b
