@@ -314,7 +314,9 @@ def test_search_query_variants_add_news_synonym():
     """资讯类查询需要「动态/资讯 ↔ 新闻」同义改写，否则 Bing 只返回词典页。"""
     variants = ws.search_query_variants("2026 年 AI 行业最新动态")
 
-    assert "AI 行业 新闻" in variants
+    # 改写保留「最新」（去掉后 Bing 会退化为泛结果），同义词替换只替换
+    # 「动态 → 新闻」，因此变体是「AI 行业最新新闻」。
+    assert "AI 行业最新新闻" in variants
 
 
 @pytest.mark.asyncio
