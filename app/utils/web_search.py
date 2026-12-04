@@ -73,13 +73,19 @@ class SearchResult:
         url: str,
         snippet: str,
         source: Optional[str] = None,
-        summary: Optional[str] = None
+        summary: Optional[str] = None,
+        official: bool = False,
+        suspect: bool = False,
     ):
         self.title = title
         self.url = url
         self.snippet = snippet
         self.source = source
         self.summary = summary  # 页面摘要（LLM 生成）
+        # 来源可信度标记：official 表示命中已知权威域名；suspect 表示疑似
+        # 仿冒权威域（与权威域共享品牌前缀但后缀或拼写不同）。
+        self.official = official
+        self.suspect = suspect
 
     def to_dict(self) -> Dict:
         result = {
@@ -90,6 +96,10 @@ class SearchResult:
         }
         if self.summary:
             result["summary"] = self.summary
+        if self.suspect:
+            result["suspect"] = True
+        if self.official:
+            result["official"] = True
         return result
 
     def to_context(self) -> str:
@@ -356,6 +366,159 @@ def same_org_host(candidate: str, official: str) -> bool:
         return False
     key = off[-1]
     return len(key) >= 3 and key == cand[-1]
+
+
+# 已知权威机构域名（注册域，含子域）。命中则视为官方来源并优先展示。
+# 采用可扩展的配置式清单，避免像 official_reference_results 那样只能硬编码
+# 少数实体；新增机构只需在此登记注册域。
+_AUTHORITY_DOMAINS: tuple[str, ...] = (
+    "nobelprize.org",
+    "who.int",
+    "un.org",
+    "worldbank.org",
+    "imf.org",
+    "oecd.org",
+    "nature.com",
+    "science.org",
+    "sciencedirect.com",
+    "arxiv.org",
+    "ieee.org",
+    "acm.org",
+    "nih.gov",
+    "cdc.gov",
+    "nasa.gov",
+    "noaa.gov",
+    "iso.org",
+    "w3.org",
+    "ietf.org",
+    "python.org",
+    "rust-lang.org",
+    "golang.org",
+    "nodejs.org",
+    "kernel.org",
+    "mozilla.org",
+    "wikipedia.org",
+    "stats.gov.cn",
+    "gov.cn",
+    "edu.cn",
+)
+
+# 需要相似域名判定的品牌前缀（取自权威域标签），用于识别仿冒变体。
+_AUTHORITY_BRAND_LABELS: tuple[str, ...] = tuple(
+    sorted(
+        {
+            _org_labels(domain)[-1]
+            for domain in _AUTHORITY_DOMAINS
+            if _org_labels(domain) and len(_org_labels(domain)[-1]) >= 4
+        }
+    )
+)
+
+
+def _host_matches_domain(host: str, domain: str) -> bool:
+    host = (host or "").lower().split(":", 1)[0].removeprefix("www.")
+    if not host or not domain:
+        return False
+    return host == domain or host.endswith("." + domain)
+
+
+def is_authoritative_host(host: str) -> bool:
+    """True when the host belongs to a registered authority domain."""
+    host = (host or "").lower()
+    return any(_host_matches_domain(host, domain) for domain in _AUTHORITY_DOMAINS)
+
+
+def _edit_distance(a: str, b: str) -> int:
+    """Levenshtein distance for short brand labels."""
+    if a == b:
+        return 0
+    if not a:
+        return len(b)
+    if not b:
+        return len(a)
+    previous = list(range(len(b) + 1))
+    for i, char_a in enumerate(a, 1):
+        current = [i]
+        for j, char_b in enumerate(b, 1):
+            current.append(
+                min(
+                    previous[j] + 1,
+                    current[j - 1] + 1,
+                    previous[j - 1] + (char_a != char_b),
+                )
+            )
+        previous = current
+    return previous[-1]
+
+
+def _brand_of(host: str) -> str:
+    labels = _org_labels(host)
+    return labels[-1] if labels else ""
+
+
+def is_suspected_impersonation(host: str) -> bool:
+    """Detect look-alike domains that imitate an authority brand.
+
+    A host is suspicious when it is not itself authoritative but its brand label
+    is a near-miss of a known authority brand (e.g. ``nobelpress`` vs
+    ``nobelprize``) or shares a long leading prefix with one. Look-alikes keep a
+    similar length, so legitimate compounds that merely start with an authority
+    word (``statista``, ``mozillazine``, ``pythonanywhere``) are left alone.
+    Short brands are skipped to avoid flagging unrelated domains on 1-2
+    character overlap.
+    """
+    host = (host or "").lower().split(":", 1)[0].removeprefix("www.")
+    if not host or is_authoritative_host(host):
+        return False
+    brand = _brand_of(host)
+    if len(brand) < 5:
+        return False
+    for authority_brand in _AUTHORITY_BRAND_LABELS:
+        if brand == authority_brand:
+            continue
+        # An impersonator mirrors the brand length; a longer real word that
+        # happens to begin with it is a different name.
+        if abs(len(brand) - len(authority_brand)) > 2:
+            continue
+        shared = 0
+        for left, right in zip(brand, authority_brand):
+            if left != right:
+                break
+            shared += 1
+        # Shared long prefix (>=5 chars) is the strongest impersonation signal
+        # (nobelpress/nobelprize share "nobelpri"). Small edit distance also
+        # catches typosquats that diverge later in the label.
+        if shared >= 5:
+            return True
+        if _edit_distance(brand, authority_brand) <= 2:
+            return True
+    return False
+
+
+def annotate_source_credibility(result: SearchResult) -> SearchResult:
+    """Tag one result as authoritative or suspected impersonation by its host."""
+    host = (urlparse(result.url).netloc or "").lower()
+    if not host:
+        return result
+    if is_authoritative_host(host):
+        result.official = True
+    elif is_suspected_impersonation(host):
+        result.suspect = True
+    return result
+
+
+def rank_by_credibility(results: List[SearchResult]) -> List[SearchResult]:
+    """Reorder results so authoritative sources lead and impersonators sink.
+
+    Relative order within each tier is preserved (stable sort), so the existing
+    relevance ordering still decides among equally credible results.
+    """
+    for item in results:
+        annotate_source_credibility(item)
+    return sorted(
+        results,
+        key=lambda item: 0 if item.official else 2 if item.suspect else 1,
+    )
 
 
 def decode_openexternallink(href: str) -> str:
@@ -776,10 +939,10 @@ class FreeWebSearch:
                 )
                 if preferred:
                     logger.info(f"实体/官网检索成功 | 结果数={len(preferred)}")
-                    return preferred[:count]
+                    return rank_by_credibility(preferred)[:count]
             if bing_results:
                 logger.info(f"Bing 搜索成功 | 结果数={len(bing_results)}")
-                return bing_results[:count]
+                return rank_by_credibility(bing_results)[:count]
 
             # 备用 DuckDuckGo
             logger.warning("Bing 结果不足或相关性低，尝试 DuckDuckGo")
@@ -793,7 +956,7 @@ class FreeWebSearch:
             )
             if merged:
                 logger.info(f"合并搜索成功 | 结果数={len(merged)}")
-                return merged[:count]
+                return rank_by_credibility(merged)[:count]
 
             refs = official_reference_results(query)
             wiki_raw = await self._search_wikipedia(query, fetch_count)
@@ -809,7 +972,7 @@ class FreeWebSearch:
             )
             if extra:
                 logger.info(f"百科/官方文档补全 | 结果数={len(extra)}")
-                return extra[:count]
+                return rank_by_credibility(extra)[:count]
 
             if transport_errors:
                 # Every source failed at the transport layer; report this as an
@@ -1223,10 +1386,20 @@ class FreeWebSearch:
             # A placeholder ("搜索暂时不可用") must never reach the model as if
             # it were search evidence; callers treat an empty result as a miss.
             return "", []
-        sources = [
-            {"title": item.title[:200], "url": item.url, "snippet": item.snippet[:500]}
-            for item in usable[:count]
-        ]
+        sources = []
+        for item in usable[:count]:
+            source = {
+                "title": item.title[:200],
+                "url": item.url,
+                "snippet": item.snippet[:500],
+            }
+            # 仅在命中时附带可信度标记，未标记的来源保持原有字段结构，避免
+            # 客户端因新增必填字段而错位。
+            if item.official:
+                source["official"] = True
+            if item.suspect:
+                source["suspect"] = True
+            sources.append(source)
         return self.format_results_for_llm(usable, max_results=count), sources
 
 

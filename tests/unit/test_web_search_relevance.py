@@ -364,3 +364,48 @@ def test_search_query_variants_strips_full_date_span():
     variants = search_query_variants("2026年11月大模型发展趋势")
     assert "大模型发展趋势" in variants
     assert not any(variant.startswith("11月") for variant in variants)
+
+
+def test_authoritative_host_recognizes_official_nobel_domain():
+    from app.utils.web_search import is_authoritative_host
+    assert is_authoritative_host("www.nobelprize.org")
+    assert is_authoritative_host("nobelprize.org")
+    assert is_authoritative_host("docs.python.org")
+    assert is_authoritative_host("www.stats.gov.cn")
+    assert not is_authoritative_host("www.nobelpress.org")
+
+
+def test_similar_domain_is_flagged_as_impersonation():
+    from app.utils.web_search import is_suspected_impersonation
+    # nobelpress.org imitates nobelprize.org; shares the "nobel" prefix.
+    assert is_suspected_impersonation("www.nobelpress.org")
+    # The real one must never be flagged.
+    assert not is_suspected_impersonation("www.nobelprize.org")
+    # Unrelated hosts are left alone.
+    assert not is_suspected_impersonation("news.example.com")
+    # Legitimate compounds that merely start with an authority word are longer
+    # than the brand and must not be treated as look-alikes.
+    assert not is_suspected_impersonation("statista.com")
+    assert not is_suspected_impersonation("mozillazine.org")
+    assert not is_suspected_impersonation("pythonanywhere.com")
+
+
+def test_rank_puts_official_source_before_impersonator():
+    from app.utils.web_search import rank_by_credibility
+    impersonator = _item("2026年诺贝尔物理学奖得主公布", "https://www.nobelpress.org/prizes/physics/2026")
+    neutral = _item("诺贝尔物理学奖相关报道", "https://news.example.com/nobel-2026")
+    official = _item("2026年诺贝尔物理学奖", "https://www.nobelprize.org/prizes/physics/2026")
+    ranked = rank_by_credibility([impersonator, neutral, official])
+    urls = [item.url for item in ranked]
+    assert urls[0] == official.url
+    assert urls[-1] == impersonator.url
+    assert official.official is True
+    assert impersonator.suspect is True
+
+
+def test_rank_keeps_order_when_no_authority_present():
+    from app.utils.web_search import rank_by_credibility
+    a = _item("普通结果A", "https://a.example.com/1")
+    b = _item("普通结果B", "https://b.example.com/2")
+    ranked = rank_by_credibility([a, b])
+    assert [item.url for item in ranked] == [a.url, b.url]
