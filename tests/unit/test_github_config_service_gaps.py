@@ -67,7 +67,7 @@ class TestLoadReadableToken:
         with pytest.raises(HTTPException) as exc:
             await service.load_readable_token(db, 7)
 
-        assert exc.value.status_code == 422
+        assert exc.value.status_code == 409
 
     @pytest.mark.asyncio
     async def test_unreadable_envelope(self, monkeypatch):

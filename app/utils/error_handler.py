@@ -108,6 +108,7 @@ async def http_exception_handler(
         404: "NOT_FOUND",
         405: "METHOD_NOT_ALLOWED",
         409: "CONFLICT",
+        413: "PAYLOAD_TOO_LARGE",
         422: "VALIDATION_ERROR",
         429: "RATE_LIMITED",
         500: "INTERNAL_ERROR",

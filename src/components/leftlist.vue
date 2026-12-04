@@ -54,8 +54,12 @@
       role="menu"
       aria-label="工具集菜单"
       class="toolkit-menu"
+      :class="{ 'is-guest': !userStore.isLoggedIn }"
       @click.stop
     >
+      <p v-if="!userStore.isLoggedIn" class="toolkit-guest-hint" role="note">
+        登录后可使用全部工具
+      </p>
       <div
         v-for="item in workbenchTools"
         :key="item.to"
@@ -402,16 +406,25 @@
 </template>
 
 <script setup>
-  import { ref, onMounted, onUnmounted, watch } from 'vue'
+  import { nextTick, ref, onMounted, onUnmounted, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import { api } from '@/utils/api/index'
   import { useUserStore } from '@/stores/user'
+  import { rememberLoginRedirect } from '@/utils/loginRedirect'
   import ThemeSwitcher from './ui/ThemeSwitcher.vue'
   import LoginDialog from './LoginDialog.vue'
   import VirtualHistoryList from './VirtualHistoryList.vue'
   import { ElMessage, ElMessageBox } from 'element-plus'
 
-  const emit = defineEmits(['newConversation', 'selectHistory', 'deleteHistory', 'login', 'logout', 'useTool'])
+  const emit = defineEmits([
+    'newConversation',
+    'selectHistory',
+    'deleteHistory',
+    'login',
+    'logout',
+    'useTool',
+    'closeSearch'
+  ])
 
   const userStore = useUserStore()
   const router = useRouter()
@@ -455,72 +468,94 @@
 
   const openToolkit = () => {
     showToolkitMenu.value = !showToolkitMenu.value
+    if (!showToolkitMenu.value) return
+    // 移动端抽屉高度有限，展开后把菜单整体滚入视口，底部工具项才不会落在屏幕外
+    nextTick(() => {
+      document.querySelector('#toolkit-menu')?.scrollIntoView?.({ block: 'end', behavior: 'smooth' })
+    })
   }
 
   const closeToolkitMenu = () => {
     showToolkitMenu.value = false
   }
 
+  const requireLogin = target => {
+    if (userStore.isLoggedIn) return true
+    if (target) rememberLoginRedirect(target)
+    showLoginDialog.value = true
+    return false
+  }
+
   const openWorkbenchPage = path => {
     showToolkitMenu.value = false
-    if (!userStore.isLoggedIn) {
-      showLoginDialog.value = true
-      return
-    }
+    if (!requireLogin(path)) return
     router.push(path)
   }
 
   const useTool = toolName => {
     showToolkitMenu.value = false
 
+    if (!requireLogin()) return
+
     if (toolName === 'searchHistory') {
-      showSearchBox.value = true
-      if (searchFocusTimer) clearTimeout(searchFocusTimer)
-      searchFocusTimer = setTimeout(() => {
-        const searchInput = document.querySelector('.search-input')
-        if (searchInput) searchInput.focus()
-        searchFocusTimer = null
-      }, 100)
-    } else if (!userStore.isLoggedIn) {
-      showLoginDialog.value = true
+      openSearch()
+      emit('useTool', toolName)
     } else {
       emit('useTool', toolName)
     }
   }
 
+  // 工具入口统一走站内路由：预览环境常以 iframe 打开，window.open 可能被拦截，
+  // 用户会停留在首页而误以为入口失效。
+  const openWorkspacePage = path => {
+    router.push(path)
+  }
+
+  const openSearch = () => {
+    showToolkitMenu.value = false
+    showSearchBox.value = true
+    if (searchFocusTimer) clearTimeout(searchFocusTimer)
+    searchFocusTimer = setTimeout(() => {
+      document.querySelector('.search-input')?.focus?.()
+      searchFocusTimer = null
+    }, 100)
+  }
+
   const openPPTGenerator = () => {
     showToolkitMenu.value = false
-    window.open('/ppt-generate', '_blank')
+    if (!requireLogin('/ppt-generate')) return
+    openWorkspacePage('/ppt-generate')
   }
 
   const openChartEditor = () => {
     showToolkitMenu.value = false
-    if (!userStore.isLoggedIn) {
-      showLoginDialog.value = true
-      return
-    }
-    window.open('/chart-editor', '_blank')
+    if (!requireLogin('/chart-editor')) return
+    openWorkspacePage('/chart-editor')
   }
 
   const openImageGenerator = () => {
     showToolkitMenu.value = false
-    window.open('/image-generate', '_blank')
+    if (!requireLogin('/image-generate')) return
+    openWorkspacePage('/image-generate')
   }
 
   const openWorkflow = () => {
     showToolkitMenu.value = false
-    window.open('/workflow', '_blank')
+    if (!requireLogin('/workflow')) return
+    openWorkspacePage('/workflow')
   }
 
   const navigateToAdmin = () => {
     showToolkitMenu.value = false
-    window.open('/admin', '_blank')
+    if (!requireLogin('/admin')) return
+    openWorkspacePage('/admin')
   }
 
   const closeSearchBox = () => {
     showSearchBox.value = false
     searchKeyword.value = ''
     fetchHistory(true)
+    emit('closeSearch')
   }
 
   const handleSearch = () => {
@@ -736,14 +771,14 @@
 
   onMounted(() => {
     // 恢复用户信息并等待 token 刷新完成后再加载历史记录
-    if (userStore.restoreUser()) {
-      // 等待 token 刷新完成后再加载历史记录，避免 401 错误
+    Promise.resolve(userStore.restoreUser()).then((restored) => {
+      if (!restored) return
       if (historyFetchTimer) clearTimeout(historyFetchTimer)
       historyFetchTimer = setTimeout(() => {
         fetchHistory().catch(() => {})
         historyFetchTimer = null
       }, 500)
-    }
+    }).catch(() => {})
 
     handleClickOutside = event => {
       if (
@@ -778,6 +813,7 @@
     addNewHistoryItem,
     updateHistoryItem,
     openLogin,
+    openSearch,
     toggleCollapse,
     showSearchBox,
     closeToolkitMenu
@@ -1206,6 +1242,27 @@
   .toolkit-menu::-webkit-scrollbar-thumb {
     background: color-mix(in srgb, var(--content-muted) 70%, transparent);
     border-radius: 999px;
+  }
+
+  .toolkit-guest-hint {
+    margin: 2px 6px 6px;
+    padding: 6px 8px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--content-muted);
+    background: var(--bg-secondary);
+    border: 1px dashed var(--control-border);
+    border-radius: 8px;
+  }
+
+  /* 未登录时工具项整体置灰，点击后统一弹出登录框 */
+  .toolkit-menu.is-guest .toolkit-item {
+    opacity: 0.5;
+    filter: grayscale(1);
+  }
+
+  .toolkit-menu.is-guest .toolkit-item:hover {
+    transform: none;
   }
 
   @keyframes menuSlideDown {
@@ -2532,6 +2589,11 @@
   @media (max-width: 768px) {
     :root {
       --sidebar-width: 260px;
+    }
+
+    /* 抽屉空间有限，工具菜单内部滚动，避免底部入口落在视口外 */
+    .toolkit-menu {
+      max-height: calc(100dvh - 330px);
     }
   }
 

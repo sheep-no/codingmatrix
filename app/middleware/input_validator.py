@@ -14,6 +14,7 @@ import re
 from fastapi import status
 
 from app.core.config import settings
+from app.utils.sanitize import XSS_PATTERNS
 
 logger = logging.getLogger(__name__)
 
@@ -76,22 +77,6 @@ SQL_INJECTION_PATTERNS = [
     r"/\*[\s\S]*?\*/",
     # 引号内闭合注入：' OR '、' AND '
     r"['\"]\s*(or|and)\s*['\"]",
-]
-
-# XSS 只保留明确的标签/协议/事件属性 payload，移除 eval()、document.* 这类
-# 代码语义词汇（代码生成/解释场景的正常输入，见 IV1）。
-XSS_PATTERNS = [
-    r"<\s*script",
-    r"<\s*/\s*script",
-    r"javascript\s*:",
-    r"\bon(error|load|click|mouse\w*|focus|blur|change|submit|key\w*)\s*=",
-    r"<\s*iframe",
-    r"<\s*object",
-    r"<\s*embed",
-    r"<\s*form",
-    r"<\s*input[^>]*type\s*=\s*[\"']?file[\"']?",
-    r"<\s*img[^>]+onerror\s*=",
-    r"<\s*svg[^>]+onload\s*=",
 ]
 
 SQL_INJECTION_REGEXES = [re.compile(p, re.IGNORECASE) for p in SQL_INJECTION_PATTERNS]

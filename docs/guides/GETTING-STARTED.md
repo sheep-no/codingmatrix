@@ -62,7 +62,7 @@ alembic -c configs/alembic.ini upgrade head
 ```bash
 # 终端 1：启动后端
 cd /workspace
-PYTHONPATH=/workspace python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+PYTHONPATH=/workspace python3 -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
 # 终端 2：启动前端
 cd /workspace/src
@@ -77,6 +77,12 @@ npm run dev
 - OpenAPI：`http://localhost:8000/api/openapi.json`
 
 Vite 将 `/api/v1`、`/api/v2` 和 WebSocket 请求代理到 `http://localhost:8000`。
+
+后端只监听回环地址，对外统一由 Nginx（生产）或 Vite（开发）代理。Redis 在开发环境也应显式绑定回环，例如：
+
+```bash
+redis-server --bind 127.0.0.1 --port 6379 --save '' --appendonly no
+```
 
 ```bash
 # 终端 3：启动 Flutter 客户端

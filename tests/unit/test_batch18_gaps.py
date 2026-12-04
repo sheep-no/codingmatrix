@@ -112,8 +112,20 @@ def test_structured_payload_without_text_uses_fallback_and_degraded_flag():
         },
         character_name="小柔",
     )
-    assert turn.assistant_text == "小柔暂时没能整理好回复，请稍后再试一次。"
+    assert turn.assistant_text == "小柔刚才走神了，再说一遍好吗？"
     assert "assistant_text" in turn.degraded_capabilities
+    assert turn.model_context.fallback_used is True
+    assert "fallback_reply" in turn.degraded_capabilities
+
+
+def test_plain_text_reasoning_marks_fallback_used():
+    turn = companion.parse_companion_turn(
+        {"choices": [{"message": {"content": "分析用户输入：我需要先想一下。"}}]},
+        character_name="小柔",
+    )
+    assert turn.assistant_text == "小柔刚才走神了，再说一遍好吗？"
+    assert turn.model_context.fallback_used is True
+    assert "fallback_reply" in turn.degraded_capabilities
 
 
 def test_parse_json_content_continues_after_non_dict_decoding():

@@ -1,7 +1,23 @@
+async function readErrorMessage(response, fallback) {
+  try {
+    const payload = await response.json()
+    const detail = payload?.detail ?? payload?.message
+    if (typeof detail === 'string' && detail.trim()) return detail.trim()
+  } catch {
+    // 响应体为空或非 JSON 时使用兜底文案
+  }
+  return fallback
+}
+
 export function createSkillsClient(client) {
   return {
     async listSkills() {
       const response = await client.get('/skills/list')
+      return response.ok ? await response.json() : []
+    },
+
+    async listWorkspaceSkills() {
+      const response = await client.get('/skills/workspace')
       return response.ok ? await response.json() : []
     },
 
@@ -19,7 +35,7 @@ export function createSkillsClient(client) {
 
     async uploadSkill(data) {
       const response = await client.post('/skills/upload', data)
-      if (!response.ok) throw new Error(`上传 Skill 失败 (${response.status})`)
+      if (!response.ok) throw new Error(await readErrorMessage(response, `上传 Skill 失败 (${response.status})`))
       return response.json()
     },
 

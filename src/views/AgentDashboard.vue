@@ -121,7 +121,7 @@
         :file-complexity="selectedFile?.complexity || null"
         @show-diff="showFileDiff(selectedFilePath)"
         @save-version="saveFileVersion(selectedFilePath)"
-        @version-history="doOpenVersionHistory(selectedFilePath)"
+        @version-history="doOpenVersionHistory(selectedFile)"
         @copy="copyFileContent"
         @download="downloadFile(selectedFile)"
         @delete-file="deleteFileFromBackend(selectedFilePath, workspace.currentProjectPath)"
@@ -132,7 +132,7 @@
 
     <!-- Modals -->
     <UploadModal v-model="backend.showUploadModal" @upload="(f) => handleFileSelect(f)" />
-    <SettingsModal v-model="backend.showSettingsModal" :settings="backend.settings" :concurrent-limits="backend.concurrentLimits" :cache-stats="backend.cacheStats" @save="saveSettings" @copy="copySettingsToClipboard" @export="exportPerformanceData" @clear-cache="clearBackendCache" @open-api-key="goToApiKeySettings" @open-model-config="goToModelConfig" @open-github="goToGithubConfig" />
+    <SettingsModal v-model="backend.showSettingsModal" :settings="backend.settings" :concurrent-limits="backend.concurrentLimits" :cache-stats="backend.cacheStats" :has-agent-key="hasAgentKey" @save="saveSettings" @copy="copySettingsToClipboard" @export="exportPerformanceData" @clear-cache="clearBackendCache" @open-api-key="goToApiKeySettings" @open-model-config="goToModelConfig" @open-github="goToGithubConfig" />
     <LearningModal v-model="backend.showLearningModal" :learning-stats="backend.learningStats" />
     <PerformanceModal v-model="backend.showPerformanceModal" :performance-stats="backend.performanceStats" />
     <VersionHistoryModal v-model="backend.showVersionHistoryModal" :file="selectedFile" :file-versions="backend.fileVersions" :snapshots="backend.backendSnapshots" @restore="(i) => restoreVersion(i)" @view-diff="(i) => viewVersionDiff(i)" @rollback="rollback" />
@@ -172,6 +172,7 @@ const apiKeyStore = useApiKeyStore()
 const providerStore = useProviderStore()
 const router = useRouter()
 const projectApi = window.api || {}
+const hasAgentKey = computed(() => Boolean(apiKeyStore.hasSiliconflowKey || apiKeyStore.hasGlmKey))
 
 const selectedProviderModel = ref('')
 const projectName = ref('')
@@ -234,6 +235,15 @@ const hasTaskFeedback = taskFeedback.hasFeedback
 const taskFeedbackActions = computed(() => {
   const status = taskFeedbackState.value.status
   if (status === 'running') return [{ key: 'cancel', label: '停止生成', variant: 'danger' }]
+  if (status === 'failed' && /API Key/i.test(taskFeedbackState.value.error || '')) {
+    return [{ key: 'configure-key', label: '前往 API Key 管理', variant: 'primary' }]
+  }
+  if (status === 'paused' && taskFeedbackConnection.value !== 'connected') {
+    return [
+      { key: 'reconnect', label: '重新连接', variant: 'primary' },
+      { key: 'retry', label: '重新生成' }
+    ]
+  }
   if (status === 'failed' || status === 'paused') return [{ key: 'retry', label: '重新生成', variant: 'primary' }]
   if (status === 'completed' && generatedFiles.value.length) return [{ key: 'download', label: '下载项目', variant: 'primary' }]
   return []
@@ -241,8 +251,10 @@ const taskFeedbackActions = computed(() => {
 
 function handleTaskFeedbackAction(action) {
   if (action === 'cancel') doStopSession()
+  if (action === 'reconnect') streaming.resumeStream()
   if (action === 'retry') regenerateProject()
   if (action === 'download') downloadProject()
+  if (action === 'configure-key') goToApiKeySettings()
 }
 const streaming = useAgentStreaming(projectApi, workspace, files, generation, session, taskFeedback)
 const backend = useAgentBackend(projectApi, workspace, files, generation)
@@ -270,9 +282,16 @@ const generatedFiles = computed(() => files.generatedFiles || [])
 const isGenerating = computed(() => generation.isGenerating)
 const workflowStages = computed(() => generation.workflowStages)
 const selectedFile = computed(() => files.selectedFile || null)
+const currentSession = computed(() => (
+  session.sessionHistory.find(item => item.id === session.currentSessionId) || null
+))
 
 const agentStatus = computed(() => {
   if (generation.isGenerating) return 'running'
+  const backendStatus = String(currentSession.value?.backendStatus || '').toLowerCase()
+  if (backendStatus === 'running') return 'running'
+  if (backendStatus === 'failed') return 'failed'
+  if (backendStatus === 'completed') return 'completed'
   if (workflowStages.value?.some(s => s.status === 'failed')) return 'failed'
   if (generatedFiles.value.length > 0) return 'completed'
   return 'idle'
@@ -293,8 +312,19 @@ watch(selectedFile, async (newFile) => {
   }
 }, { immediate: true })
 
-const getLineCount = computed(() => files.getLineCount(selectedFile.value?.content))
-const formatFileSize = computed(() => selectedFile.value ? files.formatFileSize(selectedFile.value.content) : '')
+const getLineCount = computed(() => {
+  const file = selectedFile.value
+  if (!file) return 0
+  // 历史会话在点开文件前只有元信息，行数来自列表接口，避免显示 0 行。
+  if (file.content === undefined) return file.lineCount ?? 0
+  return files.getLineCount(file.content)
+})
+const formatFileSize = computed(() => {
+  const file = selectedFile.value
+  if (!file) return ''
+  if (file.content === undefined && file.fileSizeHuman) return file.fileSizeHuman
+  return files.formatFileSize(file.content)
+})
 const getLanguage = computed(() => selectedFile.value ? files.getLanguage(selectedFile.value.path) : '')
 const hasFileDiff = computed(() => selectedFile.value ? files.hasFileDiff(selectedFile.value.path) : false)
 const selectedFilePath = computed(() => selectedFile.value?.path || null)
@@ -383,6 +413,8 @@ const buildSessionSnapshot = () => ({
   thinkingMessages: workspace.thinkingMessages,
   executionDetails: workspace.executionDetails,
   logs: workspace.logs,
+  testResults: workspace.testResults,
+  validationResults: workspace.validationResults,
   currentPhase: generation.currentPhase,
   currentStep: generation.currentStep,
   totalSteps: generation.totalSteps,
@@ -409,12 +441,16 @@ const doSwitchSession = async (id) => {
     return false
   }
   const requestId = ++sessionSwitchRequest
+  const targetSession = session.sessionHistory.find(item => item.id === id)
   // 切走前把旧会话的当前内存态落盘，避免丢掉最后一次 watch 未捕获的变更
   if (session.currentSessionId) {
     session.saveSessionState(buildSessionSnapshot())
   }
   const switched = session.switchSession(id, buildSessionSnapshot())
   if (!switched) return false
+  if (targetSession?.remote && targetSession.outputDir && files.generatedFiles.length === 0) {
+    await hydrateRemoteSessionFiles(targetSession.outputDir)
+  }
   taskFeedback.reset(normalizeTaskFeedback('agent', {}, {
     isGenerating: generation.isGenerating,
     hasFailedStage: generation.workflowStages.some(stage => stage.status === 'failed'),
@@ -422,6 +458,7 @@ const doSwitchSession = async (id) => {
     currentPhase: generation.currentPhase,
     progress: generation.getOverallProgress(),
     startedAt: generation.startTime,
+    elapsedMs: targetSession?.durationMs ?? undefined,
     nextAction: files.generatedFiles.length > 0 ? '预览或下载生成文件' : null
   }))
   await closeMobilePanel()
@@ -439,6 +476,81 @@ const doSwitchSession = async (id) => {
     }
   }
   return true
+}
+
+const hydrateRemoteSessionFiles = async (projectPath) => {
+  if (!projectPath || typeof projectApi.getProjectFiles !== 'function') return
+  try {
+    const response = await projectApi.getProjectFiles({ project_path: projectPath })
+    const remoteFiles = (response?.files || []).map(file => ({
+      path: file.path,
+      name: file.name,
+      fileSize: file.size,
+      fileSizeHuman: formatByteSize(file.size),
+      lineCount: file.line_count,
+      description: '',
+      operation: 'create',
+      timestamp: Date.parse(file.modified || '') || Date.now(),
+    }))
+    if (remoteFiles.length === 0) return
+    files.generatedFiles = remoteFiles
+    workspace.currentProjectPath = projectPath
+    workspace.addLog('info', `已载入历史项目的 ${remoteFiles.length} 个文件`)
+  } catch (error) {
+    workspace.addLog('warning', `载入历史项目文件失败：${error.message}`)
+  }
+}
+
+const loadRemoteSessions = async () => {
+  if (typeof projectApi.listSessions !== 'function') return
+  try {
+    const response = await projectApi.listSessions()
+    const remoteSessions = response?.sessions || []
+    if (remoteSessions.length === 0) return
+    session.mergeRemoteSessions(remoteSessions)
+  } catch (error) {
+    console.warn('加载会话历史失败:', error)
+  }
+}
+
+// 刷新页面后恢复上次正在进行的会话：内存态从 localStorage 快照回填，
+// 若后端任务仍在运行则给出「重新连接」入口。
+const restorePersistedSession = async () => {
+  const id = session.currentSessionId
+  if (!id) return
+  const entry = session.sessionHistory.find(item => item.id === id)
+  if (!entry) {
+    // 仅在历史已加载且确实找不到该会话时才清理悬空引用；
+    // 历史为空可能只是尚未加载，直接清空会丢掉可恢复的当前会话。
+    if (session.sessionHistory.length > 0) session.currentSessionId = null
+    return
+  }
+  if (session.switchSession(id, buildSessionSnapshot())) {
+    workspace.currentProjectPath = entry.outputDir || workspace.currentProjectPath
+    if (entry.remote && entry.outputDir && files.generatedFiles.length === 0) {
+      await hydrateRemoteSessionFiles(entry.outputDir)
+    }
+    taskFeedback.reset(normalizeTaskFeedback('agent', {}, {
+      isGenerating: generation.isGenerating,
+      hasFailedStage: generation.workflowStages.some(stage => stage.status === 'failed'),
+      hasGeneratedFiles: files.generatedFiles.length > 0,
+      currentPhase: generation.currentPhase,
+      progress: generation.getOverallProgress(),
+      startedAt: generation.startTime,
+      elapsedMs: entry.durationMs ?? undefined,
+      nextAction: files.generatedFiles.length > 0 ? '预览或下载生成文件' : null
+    }))
+  }
+  if (entry.reconnectable && !generation.isGenerating) {
+    taskFeedback.markDisconnected('检测到上次任务仍在后台运行，可重新连接继续接收进度')
+  }
+}
+
+const formatByteSize = (bytes) => {
+  const value = Number(bytes) || 0
+  if (value < 1024) return `${value} B`
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
+  return `${(value / 1024 / 1024).toFixed(1)} MB`
 }
 const doDeleteSession = async (id) => {
   if (generation.isGenerating) {
@@ -482,24 +594,56 @@ const doDeleteSession = async (id) => {
 }
 
 // ========== File Operations ==========
-const showFileDiff = (p) => workspace.showFileDiff(files.fileDiffs, p, backend.showDiffModal, backend.selectedDiffFile)
+const showFileDiff = (p) => workspace.showFileDiff(
+  files.fileDiffs,
+  p,
+  (value) => { backend.showDiffModal = value },
+  (value) => { backend.selectedDiffFile = value },
+)
 const saveFileVersion = (p) => workspace.saveFileVersion(p, backend.fileVersions, session.currentSessionId)
 const restoreVersion = (i) => workspace.restoreVersion(
   files.selectedFile?.path, i, backend.fileVersions,
   session.currentSessionId, files.generatedFiles, files.selectedFile,
-  backend.showVersionHistoryModal
+  (value) => { backend.showVersionHistoryModal = value },
 )
 const viewVersionDiff = (i) => workspace.viewVersionDiff(
   files.selectedFile?.path, i, backend.fileVersions,
-  files.generatedFiles, backend.showDiffModal, backend.selectedDiffFile,
-  backend.showVersionHistoryModal
+  files.generatedFiles,
+  (value) => { backend.showDiffModal = value },
+  (value) => { backend.selectedDiffFile = value },
+  (value) => { backend.showVersionHistoryModal = value },
 )
 const copyFileContent = () => workspace.copyFileContent()
 const downloadFile = (f) => workspace.downloadFile(f)
 const deleteFileFromBackend = (filePath) => backend.deleteFileFromBackend(filePath, workspace.currentProjectPath)
 const downloadProject = () => backend.downloadProject(workspace.currentProjectPath)
 const toggleCategory = (category) => files.toggleCategory(category)
-const selectFile = (file) => files.selectFile(file)
+const selectFile = async (file) => {
+  const resolved = files.selectFile(file)
+  const target = files.selectedFile
+  // 历史会话的文件只带元信息，首次点开时按需拉取内容。
+  if (
+    target &&
+    target.content === undefined &&
+    workspace.currentProjectPath &&
+    typeof projectApi.readProjectFile === 'function'
+  ) {
+    try {
+      const response = await projectApi.readProjectFile({
+        project_path: workspace.currentProjectPath,
+        file_path: target.path,
+      })
+      const index = files.generatedFiles.findIndex(item => item.path === target.path)
+      const hydrated = { ...target, content: response?.content ?? '', mimeType: response?.mime_type }
+      if (index >= 0) files.generatedFiles.splice(index, 1, hydrated)
+      files.selectedFile = hydrated
+    } catch (error) {
+      workspace.addLog('warning', `读取文件内容失败：${error.message}`)
+    }
+    return
+  }
+  return resolved
+}
 
 // ========== Modal Actions ==========
 const openSettingsWithBackend = () => backend.openSettingsWithBackend()
@@ -530,12 +674,15 @@ watch([() => files.generatedFiles?.length, () => session.currentSessionId, () =>
 onMounted(() => {
   window.addEventListener('keydown', handlePageKeydown)
   apiKeyStore.loadFromStorage()
+  // 冷启动时本地缓存可能为空，主动同步一次 Key 状态，避免发送守卫误判。
+  apiKeyStore.ensureKeysLoaded?.()
   providerStore.loadFromStorage()
   providerStore.listProviders().catch((error) => {
     console.error('加载供应商列表失败:', error)
     ElMessage.error('加载供应商列表失败')
   })
   session.loadSessionHistory()
+  loadRemoteSessions().then(restorePersistedSession)
   backend.loadSettings()
   session.startAutoSave(
     () => (files.generatedFiles?.length || 0) > 0 || workspace.logs.length > 0,

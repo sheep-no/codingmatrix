@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from app.core.config import BASE_DIR
+from app.utils.sanitize import assert_safe_text
 
 # 自定义 skill 存储目录
 CUSTOM_SKILLS_DIR = BASE_DIR / "data" / "custom_skills"
@@ -77,8 +78,8 @@ class CustomSkillManager:
 
     def _validate_name(self, name: str) -> bool:
         """验证 skill 名称"""
-        # 只允许字母、数字、下划线、连字符
-        pattern = r'^[a-zA-Z][a-zA-Z0-9_-]{0,63}$'
+        # 允许中英文名称；首字符必须是 Unicode 字母（含汉字），并排除路径分隔符等危险字符。
+        pattern = r'^[^\W\d_][\w-]{0,63}$'
         return bool(re.match(pattern, name))
 
     def _validate_content(self, content: str) -> tuple[bool, str]:
@@ -87,6 +88,19 @@ class CustomSkillManager:
             return False, "内容不能为空"
         if len(content.encode('utf-8')) > MAX_FILE_SIZE:
             return False, f"文件大小超过限制 ({MAX_FILE_SIZE // 1024}KB)"
+        try:
+            assert_safe_text(content, field="Skill 内容")
+        except ValueError as error:
+            return False, str(error)
+        return True, ""
+
+    @staticmethod
+    def _validate_description(description: str) -> tuple[bool, str]:
+        """验证描述文本"""
+        try:
+            assert_safe_text(description, field="Skill 描述")
+        except ValueError as error:
+            return False, str(error)
         return True, ""
 
     def _get_skill_path(self, category: str, name: str, owner_user_id: Optional[str] = None) -> Path:
@@ -127,11 +141,16 @@ class CustomSkillManager:
         """
         # 验证名称
         if not self._validate_name(name):
-            return False, "名称无效，只允许字母、数字、下划线、连字符，且以字母开头，长度 1-64", None
+            return False, "名称无效：需以字母或汉字开头，可含字母、数字、汉字、下划线、连字符，长度 1-64", None
 
         # 验证分类
         if category not in VALID_CATEGORIES:
             return False, f"无效分类，支持的分类: {', '.join(VALID_CATEGORIES)}", None
+
+        # 验证描述
+        valid, msg = self._validate_description(description)
+        if not valid:
+            return False, msg, None
 
         # 验证内容
         valid, msg = self._validate_content(content)
@@ -191,6 +210,12 @@ class CustomSkillManager:
         skill = self._find_owned_skill(name, owner_user_id) if owner_user_id is not None else self._find_skill(name)
         if not skill:
             return False, f"Skill '{name}' 不存在", None
+
+        # 验证描述
+        if description is not None:
+            valid, msg = self._validate_description(description)
+            if not valid:
+                return False, msg, None
 
         # 验证内容
         valid, msg = self._validate_content(content)

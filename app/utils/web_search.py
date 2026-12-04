@@ -20,6 +20,7 @@ import base64
 import logging
 import os
 import re
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
@@ -119,7 +120,7 @@ _GENERIC_CJK = {
     "今年", "去年", "明年", "本月", "本周", "昨天", "明天", "现在", "目前",
     "中国", "全国", "我国", "国内", "数据",
 }
-_CJK_STOP_CHARS = set("的了是在和与或吗呢吧年月")
+_CJK_STOP_CHARS = set("的了是在和与或吗呢吧年月日")
 
 # Temporal and interrogative words carry no aspect information. Stripping them
 # keeps a derived phrase like "就业形势" instead of the unmatchable
@@ -129,6 +130,10 @@ _PHRASE_NOISE = (
     "本月", "本周", "昨天", "明天",
     "怎么样", "怎么", "如何", "是什么", "什么", "为什么", "多少",
     "哪些", "是否",
+    # 搜索请求和输出格式经常被原样写进查询，搜索引擎会把它们当主题词。
+    "请联网搜索", "联网搜索", "帮我搜索", "搜索一下", "搜一下", "查一下",
+    "帮我", "列出", "列举", "注明来源媒体", "注明来源", "来源媒体", "注明",
+    "每条", "有哪些",
 )
 
 # Recency words carry intent even though they are generic for scoring, so the
@@ -285,7 +290,9 @@ def extract_named_entity(query: str) -> str:
 
 def _strip_time_marks(text: str) -> str:
     cleaned = expand_relative_time(text or "")
-    cleaned = re.sub(r"\d{4}年?", "", cleaned)
+    cleaned = re.sub(r"\d{4}年(?:\d{1,2}月)?(?:\d{1,2}日)?", "", cleaned)
+    cleaned = re.sub(r"\d{1,2}月(?:\d{1,2}日)?", "", cleaned)
+    cleaned = re.sub(r"\d{1,2}日", "", cleaned)
     cleaned = re.sub(r"[至\s]+", "", cleaned)
     # 时间前缀展开后可能留下前导“的/之”（如“今年的清华” -> “的清华”）；
     # 这些分隔词属于时间与实体的边界，应一并剥离。
@@ -297,6 +304,8 @@ def _is_entity_name(text: str) -> bool:
     if not 2 <= len(name) <= 24:
         return False
     if re.fullmatch(r"\d{4}年?", name):
+        return False
+    if re.fullmatch(r"(?:\d{1,2}月(?:\d{1,2}日)?|\d{1,2}日)", name):
         return False
     if name in _GENERIC_CJK:
         return False
@@ -533,8 +542,22 @@ def filter_relevant_results(
     """Drop results that only match a generic first keyword."""
     terms = extract_query_terms(query)
     terms["require_phrase"] = require_phrase
+    asks_calendar = any(
+        marker in (query or "")
+        for marker in ("历史", "今天", "日历", "黄历", "农历", "节日", "纪念日")
+    )
+    calendar_titles = (
+        "历史上的今天", "是什么日子", "老黄历", "万年历", "节日大全", "农历查询",
+    )
     ranked = sorted(
-        ((item, relevance_score(item, terms)) for item in results if item.url),
+        (
+            (item, relevance_score(item, terms))
+            for item in results
+            if item.url and not (
+                not asks_calendar
+                and any(marker in (item.title or "") for marker in calendar_titles)
+            )
+        ),
         key=lambda pair: pair[1],
         reverse=True,
     )
@@ -565,10 +588,24 @@ def search_query_variants(query: str) -> List[str]:
     entity = extract_named_entity(expanded)
     if entity:
         variants.append(entity)
-    variants.append(query)
     rewritten = rewrite_search_query(query)
+    # 日期型天气/新闻提问常被 Bing 当成日历页查询。把去掉请求词和日期后的
+    # 主题查询放在最前面，原始问句仍保留作为兜底。
+    starts_with_request = bool(re.match(
+        r"^\s*(?:请|麻烦|帮我)?\s*(?:联网)?\s*(?:搜索|搜一下|查询|查一下|查找)",
+        query or "",
+    ))
+    starts_with_date = bool(re.match(r"^\s*20\d{2}\s*年", query or ""))
+    if rewritten and rewritten != query and (starts_with_request or starts_with_date):
+        variants.append(rewritten)
+    variants.append(query)
     if rewritten and rewritten != query:
         variants.append(rewritten)
+    # 资讯类查询里的「动态/资讯」在中文站点标题中更多写作「新闻」，
+    # 同一主题换用同义词能明显提高 Bing 返回真实资讯的概率。
+    for source, target in (("动态", "新闻"), ("资讯", "新闻"), ("新闻", "动态")):
+        if source in rewritten:
+            variants.append(rewritten.replace(source, target))
     if expanded != query:
         variants.append(expanded)
     # Bing 的 HTML 抓取在查询以裸年份开头时会返回无关的日历/节假日页面，
@@ -618,18 +655,21 @@ def rewrite_search_query(query: str) -> str:
     text = re.sub(r"\d{4}年(?:\d{1,2}月)?(?:\d{1,2}日)?", " ", text)
     text = re.sub(r"\d{1,2}月(?:\d{1,2}日)?", " ", text)
     text = re.sub(r"\d{1,2}日", " ", text)
-    for noise in _PHRASE_NOISE:
+    for noise in sorted(_PHRASE_NOISE, key=len, reverse=True):
         if noise in _REWRITE_KEEP_NOISE:
             continue
         text = text.replace(noise, " ")
+    text = re.sub(r"\d+\s*条", " ", text)
     entity = extract_named_entity(text)
     if entity:
         text = text.replace(entity, " ")
     for scaffold in _SCAFFOLD_CJK:
+        # Only cut scaffolding directly before a recency word: "AI行业最新进展"
+        # benefits from the cut while "AI行业大新闻" keeps its topic word.
         # "产业链" is a noun of its own; cutting 产业 there leaves "链分析".
         tail = r"(?!链)" if scaffold == "产业" else ""
         text = re.sub(
-            rf"(?<=[A-Za-z0-9\u4e00-\u9fff]){scaffold}{tail}(?=[A-Za-z0-9\u4e00-\u9fff])",
+            rf"(?<=[A-Za-z0-9\u4e00-\u9fff]){scaffold}{tail}(?=(?:最新|近期|最近))",
             " ",
             text,
         )
@@ -753,6 +793,13 @@ class FreeWebSearch:
                     continue
                 bing_raw.extend(filter_relevant_results(variant_hits, variant))
             merged_bing = merge_results_by_url([bing_raw])
+            topical_query = rewrite_search_query(query) or query
+            topical_terms = extract_query_terms(topical_query)
+            merged_bing = sorted(
+                merged_bing,
+                key=lambda item: relevance_score(item, topical_terms),
+                reverse=True,
+            )
             bing_results = merged_bing
             entity = extract_named_entity(query)
             if entity:
@@ -783,9 +830,10 @@ class FreeWebSearch:
 
             # 备用 DuckDuckGo
             logger.warning("Bing 结果不足或相关性低，尝试 DuckDuckGo")
+            ddg_query = rewrite_search_query(query) or query
             ddg_results = filter_relevant_results(
-                await self._search_duckduckgo(query, max(count * 2, 8)),
-                query,
+                await self._search_duckduckgo(ddg_query, max(count * 2, 8)),
+                ddg_query,
             )
             merged = filter_relevant_results(
                 merge_results_by_url([bing_results, ddg_results]),
@@ -886,6 +934,27 @@ class FreeWebSearch:
 
     async def _search_bing(self, query: str, count: int, lang: str = "zh-CN") -> List[SearchResult]:
         """Bing 搜索（主要搜索结果来源）"""
+        outage: Optional[Exception] = None
+        try:
+            results = await self._search_bing_html(query, count, lang)
+        except WebSearchUnavailable as exc:
+            # HTML 传输层失败时 RSS 可能仍然可用，先试备用通道再决定是否上报故障
+            outage = exc
+            results = []
+        if results:
+            return results
+        # Bing 的 HTML 抓取会随请求间歇性返回 200 空响应，RSS 通道是同一引擎的
+        # 另一入口，可显著提高拿到实时结果的概率。
+        rss_results = await self._search_bing_rss(query, count)
+        if rss_results:
+            logger.info(f"Bing HTML 无结果，RSS 通道返回 {len(rss_results)} 条")
+            return rss_results
+        if outage is not None:
+            raise outage
+        return []
+
+    async def _search_bing_html(self, query: str, count: int, lang: str = "zh-CN") -> List[SearchResult]:
+        """Bing HTML 搜索；空响应时短暂重试一次。"""
         try:
             url = "https://www.bing.com/search"
             use_zh = (lang or "zh-CN").lower().startswith("zh")
@@ -908,19 +977,66 @@ class FreeWebSearch:
                 follow_redirects=True,
                 verify=_https_verify(),
             ) as client:
-                resp = await client.get(url, params=params, headers=headers)
-
-                if resp.status_code != 200:
-                    logger.warning(f"Bing 返回错误状态 | status={resp.status_code}")
-                    return []
-
-                return self._parse_bing_html(resp.text, count)
+                for attempt in range(2):
+                    resp = await client.get(url, params=params, headers=headers)
+                    if resp.status_code != 200:
+                        logger.warning(f"Bing 返回错误状态 | status={resp.status_code}")
+                        return []
+                    if resp.text.strip():
+                        return self._parse_bing_html(resp.text, count)
+                    logger.warning(f"Bing 返回空响应，重试第 {attempt + 1} 次")
+                    await asyncio.sleep(0.5)
+                return []
 
         except (httpx.HTTPError, OSError) as e:
             logger.error(f"Bing 搜索异常 | error={str(e)}")
             raise WebSearchUnavailable(f"Bing 请求失败: {e}") from e
         except Exception as e:
             logger.error(f"Bing 搜索异常 | error={str(e)}")
+            return []
+
+    async def _search_bing_rss(self, query: str, count: int) -> List[SearchResult]:
+        """通过 Bing RSS 入口取结果，作为 HTML 空响应时的备用通道。"""
+        try:
+            async with httpx.AsyncClient(
+                timeout=self.timeout,
+                follow_redirects=True,
+                verify=_https_verify(),
+            ) as client:
+                resp = await client.get(
+                    "https://www.bing.com/search",
+                    params={"q": query, "format": "rss", "count": min(count, 20)},
+                    headers={"User-Agent": self.user_agent},
+                )
+            if resp.status_code != 200 or not resp.text.strip():
+                return []
+            try:
+                root = ET.fromstring(resp.text)
+            except ET.ParseError:
+                return []
+
+            results = []
+            for item in root.findall(".//item"):
+                title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
+                snippet = (item.findtext("description") or "").strip()
+                if not title or not link.startswith("http"):
+                    continue
+                results.append(SearchResult(
+                    title=self._clean_text(title),
+                    url=link,
+                    snippet=self._clean_text(snippet)[:300] if snippet else title,
+                    source="Bing",
+                ))
+                if len(results) >= count:
+                    break
+            return results
+        except (
+            httpx.HTTPError, OSError, ValueError, ET.ParseError,
+            RuntimeError, TypeError, KeyError, AttributeError,
+        ) as e:
+            # RSS 只是 HTML 的备用通道，解析或客户端异常都不应让主搜索链路失败。
+            logger.warning(f"Bing RSS 搜索失败 | error={str(e)}")
             return []
 
     def _parse_bing_html(self, html: str, count: int) -> List[SearchResult]:

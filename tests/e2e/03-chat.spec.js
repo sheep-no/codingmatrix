@@ -192,12 +192,15 @@ test.describe('聊天交互', () => {
     await page.locator('.message-user .message-action-btn').first().click()
 
     const editor = page.locator('.message-editor .editor-textarea')
+    const composer = page.locator('textarea.chat-input')
     await expect(editor).toBeVisible()
     await expect(editor).toHaveValue('Original message')
+    await expect(composer).toHaveValue('')
 
     await editor.fill('Edited message')
     await page.locator('.message-editor .btn-save').click()
     await expect(editor).toHaveCount(0)
+    await expect(composer).toHaveValue('')
 
     await expect(page.locator('.message-user .user-text').last()).toContainText('Edited message')
     await expect.poll(() => requests.length).toBe(2)

@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import json
+
 import pytest
 from pptx import Presentation
 
@@ -325,6 +327,29 @@ class TestShapeHelpers:
 
 
 class TestTemplateRendering:
+    async def test_generation_reports_monotonic_progress(self, tmp_path):
+        calls = []
+
+        async def progress(**kwargs):
+            calls.append(kwargs)
+
+        outline = {
+            "title": "进度验证",
+            "slides": [_slide("opportunity_map"), _slide("decision_close")],
+        }
+        filepath = tmp_path / "progress.pptx"
+
+        await generate_pptx_file_enhanced(
+            filepath, outline, _request("modern"), update_progress=progress
+        )
+
+        percentages = [call["progress"] for call in calls if "progress" in call]
+        assert percentages == sorted(percentages)
+        assert percentages[0] == 45
+        assert 48 in percentages
+        assert any(55 <= value <= 95 for value in percentages[2:])
+        assert percentages[-1] == 95
+
     @pytest.mark.parametrize(
         "template",
         ["academic", "education", "medical", "elegant", "modern", "minimal", "tech", "creative", "business"],
@@ -506,3 +531,26 @@ class TestExportFormats:
         page = generate_preview_html("<script>")
         assert "&lt;script&gt;" in page
         assert "slides-container" in page
+
+    def test_preview_html_inlines_slides_without_secondary_request(self, tmp_path, monkeypatch):
+        from app.api.v1 import aiGeneratorPptx
+
+        ppt_id = "11111111-1111-1111-1111-111111111111"
+        (tmp_path / f"{ppt_id}_slides.json").write_text(
+            json.dumps({
+                "title": "内联预览",
+                "slides": [{
+                    "slide_type": "key_points",
+                    "title": "第一页",
+                    "content_blocks": [{"type": "text", "content": "内联内容"}],
+                }],
+            }, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(aiGeneratorPptx, "PPT_OUTPUT_DIR", tmp_path)
+
+        page = generate_preview_html(ppt_id)
+
+        assert "内联内容" in page
+        assert "第一页" in page
+        assert "fetch('/api/v1/pptx/" not in page

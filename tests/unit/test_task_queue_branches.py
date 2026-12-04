@@ -158,7 +158,7 @@ async def test_heartbeat_returns_lease_and_maps_conflicts():
 @pytest.mark.asyncio
 async def test_list_tasks_applies_filters_and_serialises_rows():
     row = _task(status="pending", created_at=datetime(2026, 2, 2), started_at=datetime(2026, 2, 2))
-    db = _DB([_Result(scalar_value=1), _Result(rows=[row])])
+    db = _DB([_Result(rows=[]), _Result(scalar_value=1), _Result(rows=[row])])
     response = await task_queue.list_tasks(
         2, 10, "pending", "code_generate", {"sub": "7"}, db
     )
@@ -166,7 +166,7 @@ async def test_list_tasks_applies_filters_and_serialises_rows():
     assert response.page == 2
     assert response.tasks[0].created_at == "2026-02-02T00:00:00"
 
-    db = _DB([_Result(scalar_value=None), _Result(rows=[])])
+    db = _DB([_Result(rows=[]), _Result(scalar_value=None), _Result(rows=[])])
     response = await task_queue.list_tasks(1, 20, None, None, {"sub": "7"}, db)
     assert response.total == 0
     assert response.tasks == []

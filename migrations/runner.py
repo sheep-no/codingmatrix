@@ -17,6 +17,7 @@ sys.path.append(str(project_root))
 from app.core.config import settings  # 使用统一的配置
 from app.db.models import ProjectSession
 from app.models.base import Base
+from app.models.agent_memory import AgentTokenUsage
 from app.models.chat_history import ChatHistory, ChatSummary, CustomCharacter, UserPreference
 from app.models.github_config import GithubUserConfig
 from app.models.history import History
@@ -212,6 +213,37 @@ async def _apply_schema_migrations(conn, db_type: str, db_name: str) -> None:
                 )
             )
             print("已升级 project_sessions 索引: ix_project_sessions_lifecycle_status")
+
+    # history 早期只存 prompt/response，token 统计需要补用量列。
+    if "history" in existing_tables:
+        if db_type == "sqlite":
+            columns_result = await conn.execute(text("PRAGMA table_info(history)"))
+            history_columns = {row[1] for row in columns_result}
+        else:
+            columns_result = await conn.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = :db_name AND table_name = 'history'"
+                ),
+                {"db_name": db_name},
+            )
+            history_columns = {row[0] for row in columns_result}
+
+        history_additions = {
+            "model": "VARCHAR(100)",
+            "token_usage": "INTEGER DEFAULT 0",
+            "prompt_tokens": "INTEGER DEFAULT 0",
+            "completion_tokens": "INTEGER DEFAULT 0",
+        }
+        for column_name, column_type in history_additions.items():
+            if column_name not in history_columns:
+                await conn.execute(
+                    text(
+                        f"ALTER TABLE history ADD COLUMN "
+                        f"{column_name} {column_type}"
+                    )
+                )
+                print(f"已升级 history 表字段: {column_name}")
 
     if "user_preferences" in existing_tables:
         if db_type == "sqlite":

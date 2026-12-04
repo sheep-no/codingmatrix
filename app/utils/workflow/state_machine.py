@@ -301,7 +301,7 @@ class WorkflowStateMachine:
 
         node_state = self._nodes[node_id]
 
-        if node_state.status != TaskStatus.PENDING:
+        if node_state.status not in (TaskStatus.PENDING, TaskStatus.RUNNING):
             raise StateTransitionError(
                 f"Cannot skip node {node_id} from status: {node_state.status}"
             )
@@ -474,10 +474,16 @@ class WorkflowStateMachine:
             for state in self._nodes.values()
         )
 
-        if has_failed:
+        completed_nodes = self.get_completed_nodes()
+
+        if has_failed or not completed_nodes:
             self._status = WorkflowStatus.FAILED
             self._completed_at = datetime.now()
-            self._error = "One or more nodes failed"
+            self._error = (
+                "One or more nodes failed"
+                if has_failed
+                else "No nodes completed successfully"
+            )
             self._emit_event("workflow_failed", {
                 "workflow_id": self.workflow_id,
                 "failed_nodes": self.get_failed_nodes()

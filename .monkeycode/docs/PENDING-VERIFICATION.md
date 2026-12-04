@@ -88,7 +88,7 @@
 - 窗口高 720 时左栏可滚动到最后一项，属设计内行为。
 - 超级管理员（`mr_yang`，权限 `superadmin`）可见左栏最末两项「管理员后台」「MCP 管理」，普通账号不可见，符合按权限隐藏的设计。
 - 管理员后台真实数据：用户列表 `GET /api/v2/Controller/users` 返回 `用户总数：5` 并列出全部账号与角色；限流配置读取到真实值（全局 1000/60、IP 100/60、用户 50/60），保存后重开值一致；沙箱配置读到 `启用代码沙箱` + `python,javascript`；MCP 管理列出 4 个真实服务（filesystem、brave-search、sqlite、custom-http）。
-- 用户名允许重复是后端文档化设计（`user_manage.py:123`「用户名可重复，邮箱唯一」）：实测用同名 `mr_yang` 创建成功，后台出现两行同名用户。不是缺陷，但后台弹层标题与主标识都用 username，重名时无法区分，属已知 UX 限制。
+- 用户名曾允许重复（旧实现「用户名可重复，邮箱唯一」），实测同名账号创建成功，后台出现两行同名用户。2026-11-30 已改为 `create_user`/`register`/`update_user` 建号与改名时查重（返回「用户名已存在」），存量重复账号保留；后台仍建议同时展示 email/id 以便区分。
 
 2026-09-25 用重建后的 **release** bundle 复跑（独立 `dbus-run-session` + 可用 keyring）：UI 登录 → 12 页导航巡检 → 重启免密恢复 → 窄屏 820x700 / 640x600 + 抽屉，全部通过，详见上文已完成验证表。当时未能从 UI 驱动一次完整生成：编排磁盘守卫（`app/utils/guardrails.py:250`，要求可用空间 ≥ 1GB 且 ≥ 10%）在当前根分区只剩 873MB（4%）时必然返回 507。该环境容量限制已于 2026-09-25 晚清除（见「待验收项 4」磁盘守卫条目），随后 UI 完整生成已跑到 `done`。
 
@@ -305,3 +305,10 @@ flutter build apk --release --no-pub --target-platform android-arm64
 构建期磁盘是硬约束：根分区 20G，一次 release 构建会在 `build/app/intermediates/merged_native_libs`（约 500MB）、Gradle `caches/8.14.3/transforms`（约 1.4G）和引擎产物上占用约 3G，连续多次构建容易触顶。`transforms` 与 `build/` 均为可再生缓存，删除后重编即可；`platforms/android-34|35|36` 被插件分别用于 compileSdk 34/35/36，不可删。
 
 真机/模拟器运行验收在本环境不可行：无 `/dev/kvm`，CPU 无 `vmx`/`svm`，内存可用量不足，SDK 也未安装 system-image。Android 侧验证停在 release 构建 + 静态验收。
+
+## 遗留功能观察：代码沙箱（2026-12-04）
+
+- 产品口径：代码沙箱已废弃。代码与接口仍保留：`POST /api/v1/aicloud/execute` 可执行 Python/JavaScript/Go，`/api/v2/admin/sandbox-config` 仍在 OpenAPI 中；文档站已不再出现「沙箱」。
+- 巡检归档：第四十九批第 7 条「报错泄露 `/sandbox/2/workspace/exec_xxx.py`」与第 8 条「超时固定 10 秒不可配置」按遗留功能记录，优先级下调为最低，不再作为缺陷排期，也不新增测试用例。
+- 观察：能力中心仍以第二个 Tab 暴露代码沙箱并标注「需管理员」，入口没有下线或废弃标记，容易误导用户以为该能力仍受支持。
+- 建议：产品确认废弃后，从能力中心移除该 Tab，或在入口增加「已废弃」提示。该遗留项不影响第四十九批其他结论。

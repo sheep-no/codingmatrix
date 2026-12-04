@@ -76,6 +76,14 @@ async function addChart(wrapper) {
   await flushPromises()
 }
 
+async function uploadRaw(wrapper, name, bytes, type) {
+  const input = wrapper.get('input[type="file"]')
+  const file = new File([bytes], name, { type })
+  Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+  await input.trigger('change')
+  await flushPromises()
+}
+
 describe('ChartEditorPage', () => {
   beforeEach(() => {
     mocks.instances.length = 0
@@ -267,12 +275,33 @@ describe('ChartEditorPage', () => {
     expect(restoredWrapper.findAll('.data-item')).toHaveLength(1)
     expect(restoredWrapper.findAll('.chart-preview-item')).toHaveLength(1)
     expect(restoredWrapper.get('.data-name').text()).toBe('sales.json')
-    expect(restoredWrapper.get('.data-meta').text()).toContain('需要重新选择文件')
+    expect(restoredWrapper.get('.data-meta').text()).toContain('刷新后需重新上传文件')
     expect(mocks.instances.at(-1).setOption).toHaveBeenCalled()
 
     await uploadJson(restoredWrapper, 'sales.json', [{ month: 'Jan', sales: 10 }])
-    await vi.waitFor(() => expect(restoredWrapper.get('.data-meta').text()).not.toContain('需要重新选择文件'))
+    await vi.waitFor(() => expect(restoredWrapper.get('.data-meta').text()).not.toContain('刷新后需重新上传文件'))
     expect(restoredWrapper.get('.data-meta').text()).toContain('1 行')
+  })
+
+  it('locks field configuration while the restored source needs a re-upload', async () => {
+    const firstWrapper = mount(ChartEditorPage)
+    await uploadJson(firstWrapper, 'sales.json', [{ month: 'Jan', sales: 10 }])
+    await addChart(firstWrapper)
+    firstWrapper.unmount()
+
+    const restoredWrapper = mount(ChartEditorPage)
+    await flushPromises()
+
+    expect(restoredWrapper.get('#chart-xAxis').attributes('disabled')).toBeDefined()
+    expect(restoredWrapper.get('#chart-yAxis').attributes('disabled')).toBeDefined()
+    expect(restoredWrapper.get('#chart-aggregate').attributes('disabled')).toBeDefined()
+    expect(restoredWrapper.get('.toolbar-btn-primary').attributes('disabled')).toBeDefined()
+    expect(restoredWrapper.get('.field-relink-hint').text()).toContain('刷新后需重新上传原始文件')
+    expect(restoredWrapper.get('.status-text').text()).toContain('数据文件已失效')
+
+    const callsBefore = mocks.instances.at(-1).setOption.mock.calls.length
+    await restoredWrapper.get('#chart-xAxis').setValue('Jan')
+    expect(mocks.instances.at(-1).setOption.mock.calls.length).toBe(callsBefore)
   })
 
   it('ignores drafts after the two-day expiration window', async () => {
@@ -347,7 +376,7 @@ describe('ChartEditorPage', () => {
     await input.trigger('change')
     await vi.waitFor(() => expect(wrapper.findAll('.data-item')).toHaveLength(1))
 
-    expect(wrapper.get('.data-meta').text()).toContain('需要重新选择文件')
+    expect(wrapper.get('.data-meta').text()).toContain('刷新后需重新上传文件')
     expect(wrapper.get('.chart-preview-title').text()).toBe('导入的图表')
   })
 
@@ -361,6 +390,56 @@ describe('ChartEditorPage', () => {
 
     expect(wrapper.findAll('.data-item')).toHaveLength(0)
     expect(mocks.error).toHaveBeenCalledWith('large.csv 超过 2 MB，请精简后重试')
+  })
+
+  it('reports an empty file instead of silently ignoring it', async () => {
+    const wrapper = mount(ChartEditorPage)
+    const input = wrapper.get('input[type="file"]')
+    const file = new File([''], 'empty.csv', { type: 'text/csv' })
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+
+    await input.trigger('change')
+    await flushPromises()
+
+    expect(wrapper.findAll('.data-item')).toHaveLength(0)
+    expect(mocks.error).toHaveBeenCalledWith('empty.csv 是空文件，请选择包含数据的文件')
+  })
+
+  it('decodes a UTF-8 CSV header without a BOM instead of falling back to Latin-1', async () => {
+    const wrapper = mount(ChartEditorPage)
+    const csv = '月份,销售额,利润\n1月,1200,300\n2月,1500,420\n'
+    await uploadRaw(wrapper, 'sales.csv', new TextEncoder().encode(csv), 'text/csv')
+    await vi.waitFor(() => expect(wrapper.findAll('.data-item')).toHaveLength(1))
+
+    expect(wrapper.get('.data-meta').text()).toContain('2 行 · 3 字段')
+    const options = wrapper.get('#chart-xAxis').findAll('option').map(option => option.text())
+    expect(options).toEqual(['选择字段', '月份', '销售额', '利润'])
+    expect(wrapper.get('#chart-xAxis').findAll('option')[1].text()).toBe('月份')
+  })
+
+  it('strips a UTF-8 BOM before parsing a CSV', async () => {
+    const wrapper = mount(ChartEditorPage)
+    const body = new TextEncoder().encode('月份,销售额\n1月,1200\n')
+    const bytes = new Uint8Array([0xef, 0xbb, 0xbf, ...body])
+    await uploadRaw(wrapper, 'bom.csv', bytes, 'text/csv')
+    await vi.waitFor(() => expect(wrapper.findAll('.data-item')).toHaveLength(1))
+
+    const options = wrapper.get('#chart-xAxis').findAll('option').map(option => option.text())
+    expect(options).toEqual(['选择字段', '月份', '销售额'])
+  })
+
+  it('falls back to GB18030 for a GBK-encoded CSV', async () => {
+    const wrapper = mount(ChartEditorPage)
+    // 月份,销售额\n1月,100\n —— GBK 字节
+    const bytes = new Uint8Array([
+      0xd4, 0xc2, 0xb7, 0xdd, 0x2c, 0xcf, 0xfa, 0xca, 0xdb, 0xb6, 0xee, 0x0a,
+      0x31, 0xd4, 0xc2, 0x2c, 0x31, 0x30, 0x30, 0x0a
+    ])
+    await uploadRaw(wrapper, 'gbk.csv', bytes, 'text/csv')
+    await vi.waitFor(() => expect(wrapper.findAll('.data-item')).toHaveLength(1))
+
+    const options = wrapper.get('#chart-xAxis').findAll('option').map(option => option.text())
+    expect(options).toEqual(['选择字段', '月份', '销售额'])
   })
 
   it('rejects empty structured data', async () => {

@@ -65,12 +65,13 @@ class CustomTemplateParser:
         import os
 
         if not os.path.isfile(template_path):
-            raise ValueError(f"模板文件不存在：{template_path}")
+            raise ValueError("模板文件不存在")
 
         try:
             prs = PptxPresentation(template_path)
-        except Exception as e:
-            raise ValueError(f"无法打开模板文件：{template_path}, 错误：{e}")
+        except Exception:
+            logger.warning("无法打开模板文件 | path=%s", template_path, exc_info=True)
+            raise ValueError("无法打开或解析 PPTX 模板文件")
 
         try:
             self._slide_width = Emu(prs.slide_width).pt / 72.0

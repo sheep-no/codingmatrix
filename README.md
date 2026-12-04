@@ -10,7 +10,7 @@
 
 ```bash
 # 启动后端 (端口 8000，包含前端 dist)
-PYTHONPATH=/workspace python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+PYTHONPATH=/workspace python3 -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 # 访问前端
 open http://localhost:8000
@@ -137,7 +137,7 @@ SECRET_KEY=your-secret
 
 ```bash
 # 正确启动
-python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+python3 -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 # 访问前端
 http://localhost:8000

@@ -71,7 +71,11 @@ class ConcurrentLimitManager:
         "basic": 2,
         "premium": 5,
         "enterprise": 10,
+        "superadmin": 50,
     }
+    # 管理端可调整的角色集合与 system_config.role_defaults 对齐；
+    # 未在此列出的任意字符串都会写入 _limits，需要在这里统一拦截。
+    SUPPORTED_ROLES = frozenset({*BASE_LIMITS, "superadmin"})
     # 与 session_management.max_active_sessions / health_aware_routing
     # .max_concurrent_requests 的默认上限一致，避免单个角色被调到压垮进程。
     MAX_LIMIT = 100
@@ -197,6 +201,9 @@ class ConcurrentLimitManager:
         Returns:
             LimitChangeRecord 变更记录
         """
+        role = str(role or "").strip().lower()
+        if role not in self.SUPPORTED_ROLES:
+            raise ValueError(f"未知的用户角色: {role or '(空)'}")
         old_limit = self._limits.get(role, 1)
         self._limits[role] = new_limit
 

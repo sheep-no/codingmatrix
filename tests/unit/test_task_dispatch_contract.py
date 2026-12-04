@@ -288,6 +288,13 @@ def test_merge_terminal_persisted_status_wins():
     assert _merge_task_runtime_state(_record(status="failed"), "SUCCESS", None)[0] == "failed"
 
 
+def test_merge_timeout_persisted_status_wins():
+    """等待超时是终态，不能被 Celery 的 PENDING 覆盖回 pending。"""
+    from app.api.v1.task_queue import _merge_task_runtime_state
+
+    assert _merge_task_runtime_state(_record(status="timeout"), "PENDING", None)[0] == "timeout"
+
+
 @pytest.mark.asyncio
 async def test_create_task_offloads_send_task_off_event_loop_thread():
     import threading

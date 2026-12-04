@@ -374,20 +374,18 @@ async def test_generate_empty_callback_is_callable(monkeypatch):
     captured = {}
 
     class _Agent:
-        def __init__(self, config=None):
-            pass
+        def __init__(self, **kwargs):
+            captured["callback"] = kwargs.get("callback")
 
-        async def generate_project(self, **kwargs):
-            captured["callback"] = kwargs["callback"]
-            kwargs["callback"]("tick")
+        async def generate(self, **kwargs):
+            captured["callback"]("tick")
             return {
                 "validation": {"runnable": True},
                 "total_files_created": 0,
                 "steps": [],
             }
 
-    monkeypatch.setattr(endpoints, "_build_agent_config", lambda _req: object())
-    monkeypatch.setattr(endpoints, "ProjectGeneratorAgent", _Agent)
+    monkeypatch.setattr(endpoints, "OrchestratorAgent", _Agent)
 
     def _build(_name, _endpoint, handler):
         captured["handler"] = handler

@@ -20,11 +20,10 @@ class _FakeUpload:
 
 @pytest.mark.asyncio
 async def test_ocr_reports_configured_model(monkeypatch):
-    async def fake_extract(image_path):
-        return "识别文本"
+    async def fake_extract(image_path, api_key_token=None):
+        return {"text": "识别文本", "model_used": "custom/ocr-model"}
 
-    monkeypatch.setattr(vision_api, "extract_text_from_image", fake_extract)
-    monkeypatch.setattr(vision_api, "OCR_MODEL", "custom/ocr-model")
+    monkeypatch.setattr(vision_api, "extract_text_result_from_image", fake_extract)
 
     response = await vision_api.api_ocr(
         file=_FakeUpload("sample.png", b"fake-image-bytes"),

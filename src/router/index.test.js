@@ -7,7 +7,7 @@ describe('resolveRouteAccess', () => {
       { fullPath: '/agent?tab=files', meta: { requiresAuth: true } },
       null,
       null
-    )).toEqual({ name: 'home', query: { redirect: '/agent?tab=files' } })
+    )).toEqual({ name: 'home', query: { redirect: '/agent?tab=files', login_required: '1' } })
   })
 
   it('allows authenticated users with the required permission', () => {

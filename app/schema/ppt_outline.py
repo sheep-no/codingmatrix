@@ -113,3 +113,4 @@ class OutlineGenerateRequest(BaseModel):
 class SlideRegenerateRequest(OutlineGenerateRequest):
     outline_version: int = Field(..., ge=1)
     slide: OutlineSlide
+    instruction: str = Field(default="", max_length=2000)

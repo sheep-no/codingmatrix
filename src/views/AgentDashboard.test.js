@@ -1,8 +1,9 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { shallowMount } from '@vue/test-utils'
+import { shallowMount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import AgentDashboard from './AgentDashboard.vue'
+import { useApiKeyStore } from '@/stores/apikey'
 
 let wrapper
 
@@ -11,7 +12,7 @@ const AgentSidebarStub = {
   template: '<aside class="agent-sidebar" v-bind="$attrs"><button type="button">会话项</button></aside>'
 }
 
-function mountAgentDashboard() {
+function mountAgentDashboard(pinia = createPinia()) {
   window.api = {
     getRecommendedConcurrentLimits: vi.fn().mockResolvedValue({}),
     getCacheStats: vi.fn().mockResolvedValue({}),
@@ -25,7 +26,7 @@ function mountAgentDashboard() {
   return shallowMount(AgentDashboard, {
     attachTo: document.body,
     global: {
-      plugins: [createPinia()],
+      plugins: [pinia],
       stubs: {
         AgentSidebar: AgentSidebarStub,
         AgentFilePanel: { template: '<aside class="agent-file-panel" />' },
@@ -77,5 +78,16 @@ describe('Agent Dashboard 响应式工作区', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.agent-mobile-scrim').exists()).toBe(false)
     expect(document.activeElement).toBe(trigger.element)
+  })
+
+  it('挂载时主动同步 API Key 状态，避免冷启动误判为未配置', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useApiKeyStore()
+    const ensureKeysLoaded = vi.spyOn(store, 'ensureKeysLoaded').mockResolvedValue(true)
+    wrapper = mountAgentDashboard(pinia)
+    await flushPromises()
+
+    expect(ensureKeysLoaded).toHaveBeenCalled()
   })
 })

@@ -12,6 +12,7 @@
 - DELETE /api/v2/models/context-length/{model_key} - 删除上下文长度配置
 """
 
+import asyncio
 import json
 import os
 import pytest
@@ -63,15 +64,58 @@ def tmp_agent_config(tmp_path):
 
 class TestSwitchDefaultModel:
     def test_switch_to_valid_model(self, client, mock_superadmin):
-        resp = client.post("/api/v2/models/default", json={"model_id": "qwen3-8b"})
+        with patch(
+            "app.api.v2.model_admin._persist_default_model",
+            AsyncMock(return_value=True),
+        ) as persist:
+            resp = client.post("/api/v2/models/default", json={"model_id": "qwen3-8b"})
         assert resp.status_code == 200
         data = resp.json()
         assert data["success"] is True
         assert data["new_default"] == "qwen3-8b"
+        persist.assert_awaited_once_with("qwen3-8b")
 
     def test_switch_to_nonexistent_model(self, client, mock_superadmin):
         resp = client.post("/api/v2/models/default", json={"model_id": "nonexistent"})
         assert resp.status_code == 404
+
+    def test_switch_returns_500_when_persist_fails(self, client, mock_superadmin):
+        with patch(
+            "app.api.v2.model_admin._persist_default_model",
+            AsyncMock(return_value=False),
+        ):
+            resp = client.post("/api/v2/models/default", json={"model_id": "qwen3-8b"})
+        assert resp.status_code == 500
+
+    def test_switch_rejects_non_chat_model(self, client, mock_superadmin):
+        resp = client.post("/api/v2/models/default", json={"model_id": "bge-m3"})
+        assert resp.status_code == 400
+        assert "不是对话模型" in resp.json()["message"]
+
+    def test_persist_default_model_writes_manager_config(self, monkeypatch):
+        from types import SimpleNamespace
+
+        calls = []
+
+        class _Manager:
+            def get_model(self, model_id):
+                return SimpleNamespace(id=model_id)
+
+            def update_default(self, purpose, model_id):
+                calls.append((purpose, model_id))
+                return True
+
+        monkeypatch.setattr(
+            "app.services.model_config_manager.get_model_config_manager",
+            lambda: _Manager(),
+        )
+
+        from app.api.v2 import model_admin
+
+        assert asyncio.run(
+            model_admin._persist_default_model("qwen3-8b")
+        ) is True
+        assert calls == [("chat", "qwen3-8b")]
 
 
 class TestUpdateAgentModelConfig:

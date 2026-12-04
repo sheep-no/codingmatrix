@@ -84,6 +84,20 @@ def _compose_system_prompt(formatted_system_prompt: str, knowledge_context: str)
     return f"{knowledge_context}{formatted_system_prompt}"
 
 
+def _resolve_chat_model(model_id: Optional[str]):
+    """解析聊天模型；未知内部 ID 直接返回 400，避免误报服务不可用。"""
+    if not model_id:
+        return get_default_model()
+    model = get_model(model_id)
+    if model is None:
+        available = "、".join(item.id for item in get_available_models())
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"未知模型 id：{model_id}。可选：{available}",
+        )
+    return model
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def chat(
     request: ChatRequest,
@@ -98,7 +112,7 @@ async def chat(
     await check_aicloud_permission(user_id, db)
 
     session_id = request.session_id or str(uuid4())
-    model_info = get_model(request.model_id) if request.model_id else get_default_model()
+    model_info = _resolve_chat_model(request.model_id)
 
     session_result = await db.execute(
         select(AicloudSession).where(
@@ -315,7 +329,7 @@ async def chat_stream(
     await check_aicloud_permission(user_id, db)
 
     session_id = request.session_id or str(uuid4())
-    model_info = get_model(request.model_id) if request.model_id else get_default_model()
+    model_info = _resolve_chat_model(request.model_id)
 
     session_result = await db.execute(
         select(AicloudSession).where(
@@ -675,17 +689,20 @@ async def get_audit_logs(
 @router.get("/reviews", response_model=list[ReviewResponse])
 async def get_reviews(
     status_filter: Optional[str] = "pending",
+    mine: bool = False,
     db: AsyncSession = Depends(get_db),
     user_id: int = Depends(get_current_user_id)
 ):
     """
     获取审查队列
 
-    获取待处理的审查列表
+    具备 aicloud 权限的管理员可查看全局队列；mine=true 时只看自己提交的记录。
     """
     await check_aicloud_permission(user_id, db)
 
-    query = select(AicloudReview).where(AicloudReview.requested_by == user_id)
+    query = select(AicloudReview)
+    if mine:
+        query = query.where(AicloudReview.requested_by == user_id)
 
     if status_filter:
         query = query.where(AicloudReview.status == status_filter)
@@ -728,16 +745,16 @@ async def approve_review_endpoint(
     if not review:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="review not found")
 
-    if review.requested_by != user_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="review belongs to another user"
-        )
-
     if review.status != "pending":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"review already {review.status}"
+        )
+
+    if review.requested_by == user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="不能审批自己提交的审查请求"
         )
 
     review = await approve_review(db, review.id, user_id)
@@ -779,16 +796,16 @@ async def reject_review_endpoint(
     if not review:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="review not found")
 
-    if review.requested_by != user_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="review belongs to another user"
-        )
-
     if review.status != "pending":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"review already {review.status}"
+        )
+
+    if review.requested_by == user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="不能审批自己提交的审查请求"
         )
 
     review = await reject_review(db, review.id, user_id, request.reason)
@@ -971,7 +988,9 @@ async def list_models(
                 "max_tokens": m.max_tokens,
                 "max_context": m.max_context,
                 "capabilities": [c.value for c in m.capabilities],
-                "is_default": m.is_default,
+                # 管理面切换的默认模型以 defaults.chat 为准，注册表 is_default
+                # 只是兜底；否则下拉框会把旧硬编码模型错误标成「默认」。
+                "is_default": m.id == default.id,
                 "is_free": m.is_free,
                 "cost_per_1m_input": m.cost_per_1m_input,
                 "cost_per_1m_output": m.cost_per_1m_output,
@@ -1010,16 +1029,24 @@ async def execute_code(
         timeout=request.timeout
     )
 
+    details = {
+        "language": result.language,
+        "exit_code": result.exit_code,
+        "execution_time": result.execution_time,
+    }
+    if not result.success and result.error:
+        # 静态拦截（AST/正则白名单）在启动子进程前返回，execution_time 为 0；
+        # 把拒绝原因一并落审计日志，便于追溯被拦截的导入/调用/属性。
+        details["error"] = result.error[:500]
+        if result.execution_time == 0.0:
+            details["static_rejection"] = True
+
     await log_operation(
         db=db,
         user_id=user_id,
         operation="code_execute",
         status="success" if result.success else "error",
-        details={
-            "language": result.language,
-            "exit_code": result.exit_code,
-            "execution_time": result.execution_time
-        }
+        details=details,
     )
 
     return CodeExecuteResponse(

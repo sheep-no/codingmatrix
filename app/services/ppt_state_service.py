@@ -14,9 +14,15 @@ from app.models.file import File
 from app.models.ppt_state import PPTOutline, PPTQualityReport
 from app.models.task import Task
 from app.schema.ppt_outline import OutlineCreateRequest, OutlineDraft, OutlineSlide, OutlineUpdateRequest
+from app.services.ppt_slide_instruction import ensure_final_content, looks_like_instruction
 from app.services.unified_state_service import StateNotFoundError, StateOwnershipError
 from app.utils.aicloud.knowledge_processor import parse_document
-from app.utils.pptx.commercial_content import build_commercial_page_blueprint, key_message_repeats_body
+from app.utils.pptx.commercial_content import (
+    build_commercial_page_blueprint,
+    build_expanded_commercial_page_blueprint,
+    key_message_repeats_body,
+)
+from app.utils.pptx.quality import is_placeholder_content
 from app.utils.pptx.scenario import classify_scenario
 from app.utils.web_search import FreeWebSearch
 
@@ -138,15 +144,64 @@ def _agent_slides(outline: PresentationOutline) -> list[dict[str, Any]]:
     return slides
 
 
-def _editable_agent_slides(outline: PresentationOutline) -> list[dict[str, Any]]:
+def _editable_agent_slides(
+    outline: PresentationOutline,
+    target_total: Optional[int] = None,
+) -> list[dict[str, Any]]:
     """Keep editable pages while the renderer owns the presentation cover."""
     slides = _agent_slides(outline)
     if slides and slides[0]["slide_type"] == "cover":
         slides = slides[1:]
     slides = [slide for slide in slides if not _is_closing_slide(slide)]
+    if target_total is not None and target_total <= 1:
+        # A single-page deck is the cover only; the renderer adds it.
+        return []
+    if target_total and target_total >= 2:
+        slides = _fit_editable_slides(slides, outline.title, max(0, target_total - 1))
     if not slides:
         slides = _blueprint_slides(outline.title, 5)
-    return _sanitize_editable_slides(slides, outline.title)
+    return _sync_slide_identity(_sanitize_editable_slides(slides, outline.title))
+
+
+def _sync_slide_identity(slides: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep ids unique and positions sequential.
+
+    ``_fit_editable_slides`` used to append pages with an id derived from the
+    append index, which could collide with a retained page. Duplicate ids make
+    the targeted-edit endpoint modify the wrong page, so identity is rewritten
+    once the final page list is known.
+    """
+    for index, slide in enumerate(slides):
+        slide["id"] = f"slide-{index + 1}"
+        slide["position"] = index
+    return slides
+
+
+def _fit_editable_slides(
+    slides: list[dict[str, Any]],
+    topic: str,
+    content_count: int,
+) -> list[dict[str, Any]]:
+    """Match the requested deck length after cover and closing pages are removed."""
+    fitted = list(slides[:content_count])
+    if len(fitted) >= content_count:
+        return fitted
+    blueprint = build_expanded_commercial_page_blueprint(topic, max(1, content_count))
+    for index in range(len(fitted), content_count):
+        page = blueprint[index % len(blueprint)]
+        fitted.append({
+            "id": f"slide-{index + 1}",
+            "position": index,
+            "slide_type": page["slide_type"],
+            "title": page["title"],
+            "key_message": page["key_message"],
+            "content_blocks": page["blocks"],
+            "asset_intent": page["asset_intent"],
+            "narrative_role": page["role"],
+            "evidence_sources": [],
+            "speaker_notes": "",
+        })
+    return fitted
 
 
 def _is_closing_slide(slide: dict[str, Any]) -> bool:
@@ -329,6 +384,7 @@ def _sanitize_editable_slides(slides: list[dict[str, Any]], topic: str) -> list[
         if (
             not key_message
             or _looks_like_visual_placeholder(key_message)
+            or is_placeholder_content(key_message)
             or key_message_repeats_body(key_message, block_texts)
         ):
             key_message = page["key_message"]
@@ -344,6 +400,9 @@ def _sanitize_editable_slides(slides: list[dict[str, Any]], topic: str) -> list[
                 if stripped:
                     content = stripped
                     block["content"] = content
+            if is_placeholder_content(content):
+                content = str(fallback.get("content") or "").strip()
+                block["content"] = content
             if _looks_like_visual_placeholder(content):
                 block["content"] = _expand_visual_placeholder(
                     content, title, str(fallback.get("content") or "")
@@ -494,7 +553,7 @@ async def _build_outline_slides(
             api_key_token=request.api_key_token,
         )
         title = outline.title or topic
-        slides = _editable_agent_slides(outline)
+        slides = _editable_agent_slides(outline, request.num_slides)
     _apply_material_evidence(slides, materials)
     return title, slides
 
@@ -566,7 +625,7 @@ async def stream_ppt_outline(
                 outline = event.get("outline")
         if isinstance(outline, PresentationOutline):
             title = outline.title or topic
-            slides = _editable_agent_slides(outline)
+            slides = _editable_agent_slides(outline, request.num_slides)
         else:
             title, slides = await _build_outline_slides(request, materials)
     else:
@@ -638,22 +697,38 @@ async def update_ppt_outline(
 
 
 async def revise_ppt_slide(
-    db: AsyncSession, user_id: str, outline_id: str, version: int, slide_id: str, slide: OutlineSlide
+    db: AsyncSession,
+    user_id: str,
+    outline_id: str,
+    version: int,
+    slide_id: str,
+    slide: OutlineSlide,
+    *,
+    fill_from_base: bool = False,
 ) -> OutlineDraft:
     """Branch an approved snapshot, retaining all other pages and prior versions."""
     base = await get_ppt_outline(db, user_id, outline_id, version)
     if base.status != "approved":
         raise ValueError("请先批准基准大纲")
-    target = next((index for index, page in enumerate(base.slides) if page.id == slide_id), None)
-    if target is None:
+    matches = [index for index, page in enumerate(base.slides) if page.id == slide_id]
+    if not matches:
         raise StateNotFoundError("目标页面不存在")
+    # Older outlines may contain duplicate ids; the page position disambiguates.
+    target = next(
+        (index for index in matches if base.slides[index].position == slide.position),
+        matches[0],
+    )
+    if fill_from_base:
+        slide = _complete_slide_from_base(slide, base.slides[target])
     if not slide.title.strip() or not slide.key_message.strip() or not any(
         block.content.strip() for block in slide.content_blocks
     ):
         raise ValueError("请填写页面标题、核心结论和正文")
+    ensure_final_content(slide)
     pages = [page.model_dump(mode="json") for page in base.slides]
     pages[target] = slide.model_dump(mode="json")
     pages[target].update(id=slide_id, position=base.slides[target].position)
+    _dedupe_slide_ids(pages)
     latest = await get_ppt_outline(db, user_id, outline_id)
     row = PPTOutline(
         record_id=str(uuid4()), outline_id=outline_id, user_id=_user_id(user_id),
@@ -665,6 +740,44 @@ async def revise_ppt_slide(
     await db.flush()
     await db.commit()
     return _to_contract(row)
+
+
+def _complete_slide_from_base(slide: OutlineSlide, base: OutlineSlide) -> OutlineSlide:
+    """Fill empty or instruction-only fields with the approved page copy."""
+    data = slide.model_dump(mode="json")
+    source = base.model_dump(mode="json")
+    for field in ("title", "key_message", "speaker_notes"):
+        current = str(data.get(field) or "").strip()
+        if not current or looks_like_instruction(current):
+            data[field] = source.get(field, "")
+    blocks = data.get("content_blocks") or []
+    source_blocks = source.get("content_blocks") or []
+    for index, block in enumerate(blocks):
+        current = str(block.get("content") or "").strip()
+        if current and not looks_like_instruction(current):
+            continue
+        if index < len(source_blocks):
+            block["content"] = source_blocks[index].get("content", "")
+    if not any(str(block.get("content") or "").strip() for block in blocks):
+        data["content_blocks"] = source_blocks
+    return OutlineSlide.model_validate(data)
+
+
+def _dedupe_slide_ids(pages: list[dict[str, Any]]) -> None:
+    """Repair duplicate ids inherited from older outlines without renaming unique ones."""
+    seen: set[str] = set()
+    for index, page in enumerate(pages):
+        current = str(page.get("id") or "")
+        if current and current not in seen:
+            seen.add(current)
+            continue
+        candidate = f"slide-{index + 1}"
+        suffix = 1
+        while candidate in seen:
+            suffix += 1
+            candidate = f"slide-{index + 1}-{suffix}"
+        page["id"] = candidate
+        seen.add(candidate)
 
 
 async def approve_ppt_outline(db: AsyncSession, user_id: str, outline_id: str) -> OutlineDraft:

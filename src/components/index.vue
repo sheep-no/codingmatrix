@@ -16,6 +16,14 @@
           <span>导航</span>
         </button>
         <span class="mobile-home-title">CodingMatrix</span>
+        <button
+          v-if="!userStore.isLoggedIn"
+          class="mobile-home-login"
+          type="button"
+          @click="openMobileLogin"
+        >
+          登录
+        </button>
       </div>
 
       <ErrorBoundary component-name="左侧边栏">
@@ -32,6 +40,7 @@
           @use-tool="handleUseTool"
           @login="handleLogin"
           @logout="handleLogout"
+          @close-search="closeTool('searchHistory')"
         />
       </ErrorBoundary>
 
@@ -59,19 +68,30 @@
             @quick-prompt="handleQuickPrompt"
             @edit-message="handleEditMessage"
             @retry-message="handleSendMessage"
+            @regenerate-message="handleRegenerateMessage"
           />
         </ErrorBoundary>
       <!-- 底部输入区 -->
       <div class="bottom-wrapper" role="form" aria-label="消息输入区">
+        <div v-if="keySetupRequired" class="key-setup-notice" role="alert">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <line x1="12" y1="8" x2="12" y2="13" />
+            <line x1="12" y1="16" x2="12.01" y2="16" />
+          </svg>
+          <div class="key-setup-copy">
+            <strong>未配置 API Key/接口密钥</strong>
+            <span>消息已保留。配置完成后即可继续发送。</span>
+          </div>
+          <button type="button" class="key-setup-action" @click="goToSettings">前往设置</button>
+        </div>
         <Bottominput
           ref="bottominputRef"
           :is-streaming="isStreamActive"
-          :edit-message="editMessage"
+          :validate-send="validateSend"
           @send="handleSendMessage"
           @stop="abortStream"
           @require-login="handleRequireLogin"
-          @save-edit="handleSaveEdit"
-          @cancel-edit="handleCancelEdit"
         />
       </div>
       </main>
@@ -93,27 +113,27 @@
         v-if="showNginxConfig"
         ref="nginxConfigRef"
         :visible="showNginxConfig"
-        @close="() => navigationStore.hideTool('nginxConfig')"
+        @close="closeTool('nginxConfig')"
       />
 
       <Dockerfile
         v-if="showDockerConfig"
         :visible="showDockerConfig"
-        @close="() => navigationStore.hideTool('dockerConfig')"
+        @close="closeTool('dockerConfig')"
       />
 
       <VirtualGirl
         v-if="showVirtualGirl"
         ref="virtualGirlRef"
         :visible="showVirtualGirl"
-        @close="() => navigationStore.hideTool('virtualGirl')"
-        @update:visible="val => { if (!val) navigationStore.hideTool('virtualGirl') }"
+        @close="closeTool('virtualGirl')"
+        @update:visible="val => { if (!val) closeTool('virtualGirl') }"
       />
 
       <TaskQueue
         v-if="showTaskQueue"
         :visible="showTaskQueue"
-        @close="() => navigationStore.hideTool('taskQueue')"
+        @close="closeTool('taskQueue')"
       />
 
       <!-- 快捷键帮助弹窗 -->
@@ -127,11 +147,11 @@
 
 <script setup>
   import { ref, onMounted, onUnmounted, watch, nextTick, computed, defineAsyncComponent } from 'vue'
+  import { useRoute, useRouter } from 'vue-router'
   import Bottominput from './bottominput.vue'
   import CenterContent from './centerContent.vue'
   import Leftlist from './leftlist.vue'
   import ErrorBoundary from './ErrorBoundary.vue'
-  import { useRouter } from 'vue-router'
   import { api } from '@/utils/api/index'
   import { streamManager } from '@/utils/streamManager'
   import { consumeJsonStream } from '@/utils/streamParser'
@@ -143,6 +163,10 @@
   import { useOfflineQueue } from '@/composables/useOfflineQueue'
   import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
   import { normalizeRequestError, getRequestErrorMessage } from '@/utils/requestError'
+  import { extractImagePrompt, stageImageGeneration } from '@/utils/imageIntent'
+  import { toolFromQuery } from '@/utils/toolRoutes'
+  import { consumeLoginRedirect, normalizeLoginRedirect } from '@/utils/loginRedirect'
+  import { normalizeServerTimestamp } from '@/utils/time'
 
   // 工具组件延迟加载 - 减少初始包大小
   const NginxConfig = defineAsyncComponent(() => import('./NginxConfig.vue'))
@@ -152,12 +176,13 @@
   const MessageEditor = defineAsyncComponent(() => import('./MessageEditor.vue'))
   const KeyboardShortcutsHelp = defineAsyncComponent(() => import('./KeyboardShortcutsHelp.vue'))
 
-  const router = useRouter()
   const apiUrl = import.meta.env.VITE_API_BASE || '/api/v1'
 
   const navigationStore = useNavigationStore()
   const userStore = useUserStore()
   const apiKeyStore = useApiKeyStore()
+  const router = useRouter()
+  const route = useRoute()
   const { error: showError, success: showSuccess } = useToast()
   const offlineQueue = useOfflineQueue()
   const { register } = useKeyboardShortcuts()
@@ -170,6 +195,10 @@
   // 消息编辑状态
   const editMessage = ref('')
   const showMessageEditor = ref(false)
+  const pendingTool = ref(null)
+  const loginRedirectTarget = computed(() => {
+    return normalizeLoginRedirect(route.query?.redirect)
+  })
 
   const leftlistRef = ref(null)
   const centerContentRef = ref(null)
@@ -196,6 +225,10 @@
     homeDrawerOpen.value = true
     await nextTick()
     leftlistRef.value?.$el?.focus()
+  }
+
+  const openMobileLogin = () => {
+    leftlistRef.value?.openLogin?.()
   }
 
   const closeHomeDrawer = async () => {
@@ -311,7 +344,7 @@
       response: message.response || '',
       reasoning: message.thinking || '',
       thinkingOpen: true,
-      createdAt: message.created_at,
+      createdAt: normalizeServerTimestamp(message.created_at),
       title: message.title,
       sources: metadata.sources || [],
       model: metadata.model || message.model || '',
@@ -438,6 +471,19 @@
     }
   }
 
+  const promptLoginRequired = async () => {
+    if (route.query?.login_required !== '1') return
+    showError('请先登录后再访问该页面', 5000)
+    await nextTick()
+    handleRequireLogin()
+
+    // 移除一次性提示标记，保留 redirect 以便登录成功后回到原页面。
+    const rest = Object.fromEntries(
+      Object.entries(route.query).filter(([key]) => key !== 'login_required')
+    )
+    router.replace({ path: route.path, query: rest })
+  }
+
   const handleEditMessage = message => {
     editMessage.value = message.prompt
     showMessageEditor.value = true
@@ -463,8 +509,94 @@
     showMessageEditor.value = false
   }
 
-  const handleUseTool = toolName => {
-    navigationStore.showTool(toolName)
+  const handleRegenerateMessage = message => {
+    if (isLoading.value || !message?.prompt) return
+    handleSendMessage({
+      prompt: message.prompt,
+      model: message.model,
+      use_reasoning: message.useReasoning ?? message.use_reasoning ?? false,
+      search_mode: message.searchMode ?? message.search_mode,
+      search_depth: message.searchDepth ?? message.search_depth
+    })
+  }
+
+  const handleUseTool = async toolName => {
+    openWorkspaceTool(toolName)
+    if (toolFromQuery(route.query) !== toolName) {
+      await router.replace({
+        path: route.path,
+        query: { ...route.query, tool: toolName }
+      })
+    }
+  }
+
+  const closeTool = toolName => {
+    navigationStore.hideTool(toolName)
+    if (toolFromQuery(route.query) === toolName) {
+      const rest = Object.fromEntries(
+        Object.entries(route.query).filter(([key]) => key !== 'tool')
+      )
+      router.replace({ path: route.path, query: rest })
+    }
+  }
+
+  const openToolFromQuery = async () => {
+    const tool = toolFromQuery(route.query)
+    if (!tool) return
+    // 直达链接可能在应用恢复登录态之前挂载，等待一次恢复再决定直接打开还是暂存到登录后。
+    await userStore.restoreUser()
+    if (userStore.isLoggedIn) {
+      openWorkspaceTool(tool)
+    } else {
+      // 未登录访问直达链接时先记住工具，登录成功后再打开
+      pendingTool.value = tool
+    }
+  }
+
+  const openWorkspaceTool = tool => {
+    if (tool === 'searchHistory') {
+      leftlistRef.value?.openSearch?.()
+      return
+    }
+    navigationStore.showTool(tool)
+  }
+
+  watch(
+    () => toolFromQuery(route.query),
+    tool => {
+      if (tool) {
+        openToolFromQuery()
+      } else {
+        navigationStore.hideAllTools()
+      }
+    }
+  )
+
+  // 发送前校验：未配置 Key 时保留用户草稿，明确提示并留在当前页
+  const keySetupRequired = ref(false)
+
+  const goToSettings = () => {
+    keySetupRequired.value = false
+    router.push('/settings')
+  }
+
+  // 配置成功后自动收起提示，无需用户手动关闭
+  watch(
+    () => apiKeyStore.hasSiliconflowKey,
+    configured => {
+      if (configured) keySetupRequired.value = false
+    }
+  )
+
+  const validateSend = async messageData => {
+    if (messageData.model) return true
+    if (!apiKeyStore.hasSiliconflowKey) {
+      await apiKeyStore.ensureKeysLoaded?.()
+    }
+    if (apiKeyStore.hasSiliconflowKey) return true
+    keySetupRequired.value = true
+    showError('未配置 API Key/接口密钥，消息已保留。请到「设置」完成配置后再发送', 6000)
+    return false
   }
 
   const handleQuickPrompt = prompt => {
@@ -500,12 +632,28 @@
     }
     if (isLoading.value) return
 
-    // 检查 API Key 配置
-    if (!apiKeyStore.hasSiliconflowKey && !messageData.model) {
-      showError('请先配置 API Key/接口密钥后再使用')
-      // 跳转到设置页面
-      router.push('/settings')
-      return
+    // 聊天里明确要求画图时转入绘画页，避免把绘画指令当成普通问答交给文本模型
+    if (!resume && !options.fromQueue && !messageData.files?.length && !messageData.is_project_generator) {
+      const imagePrompt = extractImagePrompt(messageData.prompt)
+      if (imagePrompt && stageImageGeneration(imagePrompt)) {
+        showSuccess('已打开 AI 绘画并填入提示词', 4000)
+        router.push('/image-generate')
+        return
+      }
+    }
+
+    // 兜底校验（底部输入框已通过 validateSend 提前拦截并保留草稿）
+    if (!(await validateSend(messageData))) return
+
+    // 附件存在但全部缺少可用标识（典型是上传失败），继续发送会静默丢附件
+    if (!messageData.is_project_generator && messageData.files && messageData.files.length > 0) {
+      const usableFiles = messageData.files.filter(
+        f => f.fileId || f.id || f.serverPath || f.server_path
+      )
+      if (usableFiles.length === 0) {
+        showError('附件上传未成功，请移除后重新上传再发送，消息已保留', 6000)
+        return
+      }
     }
 
     // 断网时先入队，网络恢复后由 flushQueue 按序重发
@@ -638,12 +786,13 @@
           api_key_token: apiKeyStore.siliconflowKey?.token
         }
 
-        // 集成 Vision: 将附件文件传递给后端自动处理
+        // 集成 Vision: 将附件文件传递给后端自动处理（以 file_id 为主，路径仅兼容旧数据）
         if (messageData.files && messageData.files.length > 0) {
           requestData.files = messageData.files
-            .filter(f => f.serverPath || f.server_path)
+            .filter(f => f.fileId || f.id || f.serverPath || f.server_path)
             .map(f => ({
-              server_path: f.serverPath || f.server_path,
+              file_id: f.fileId || f.id || null,
+              server_path: f.serverPath || f.server_path || null,
               name: f.name,
               type: f.type,
               category: f.category || 'document'
@@ -732,7 +881,6 @@
 
         if (isUserAbort) {
           lastMessage.isStreaming = false
-          const existingResponse = lastMessage.response || ''
           const existingReasoning = lastMessage.reasoning || ''
 
           if (lastMessage.hasThinking && !lastMessage.thinkingClosed) {
@@ -740,8 +888,11 @@
             lastMessage.thinkingClosed = true
           }
 
-          if (!existingResponse.includes('已暂停：项目生成已停止')) {
-            lastMessage.response += `\n\n已暂停：项目生成已停止`
+          const pausedLabel = currentMessageData.is_project_generator
+            ? '已暂停：项目生成已停止'
+            : '已暂停：生成已停止'
+          if (!lastMessage.response.includes(pausedLabel)) {
+            lastMessage.response += `\n\n${pausedLabel}`
           }
           if (existingReasoning && !existingReasoning.includes('已暂停：思考已停止')) {
             lastMessage.reasoning =
@@ -810,6 +961,13 @@
     if (isLoading.value) {
       // 抛错让队列保留消息，等下一次 flush 再发送
       throw new Error('正在生成回答，队列消息稍后重试')
+    }
+    // Key 在排队期间失效时同样抛错保留消息，避免恢复网络后静默丢弃
+    if (!messageData.model && !apiKeyStore.hasSiliconflowKey) {
+      await apiKeyStore.ensureKeysLoaded?.()
+    }
+    if (!messageData.model && !apiKeyStore.hasSiliconflowKey) {
+      throw new Error('未配置 API Key/接口密钥，队列消息暂不发送')
     }
     await handleSendMessage(messageData, { fromQueue: true })
   })
@@ -1223,11 +1381,25 @@
   }
 
   const handleLogin = async () => {
+    const refreshHistory = leftlistRef.value?.fetchHistory
     resetWorkspaceForAccountChange()
+    if (homeDrawerOpen.value) {
+      await closeHomeDrawer()
+    }
+    if (pendingTool.value) {
+      openWorkspaceTool(pendingTool.value)
+      pendingTool.value = null
+    }
     try {
-      await leftlistRef.value?.fetchHistory?.(true)
+      await refreshHistory?.(true)
     } catch (error) {
       console.error('[ERR] Refresh history after login failed:', error?.message || error)
+    }
+    const queryTarget = loginRedirectTarget.value
+    const storedTarget = consumeLoginRedirect()
+    const target = queryTarget || storedTarget
+    if (target) {
+      router.push(target)
     }
   }
 
@@ -1303,6 +1475,8 @@
     apiKeyStore.loadFromStorage()
     
     navigationStore.restoreNavigationFromStorage()
+    await openToolFromQuery()
+    await promptLoginRequired()
     await restoreStateFromStorage()
     await restoreStream()
 
@@ -1338,7 +1512,9 @@
       }
       leftlistRef.value?.closeToolkitMenu?.()
       navigationStore.hideAllTools()
-      showMessageEditor.value = false
+      if (showMessageEditor.value) {
+        handleCancelEdit()
+      }
     }))
 
     _cleanupFns.push(register('mod+n', () => {
@@ -1417,6 +1593,58 @@
     background: var(--bg-primary);
   }
 
+  .key-setup-notice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: min(100%, 760px);
+    margin: 0 auto 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--color-danger-200, #fecaca);
+    border-radius: 10px;
+    background: var(--color-danger-50, #fef2f2);
+    color: var(--color-danger-600, #dc2626);
+    font-size: 13px;
+  }
+
+  .key-setup-notice > svg {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+
+  .key-setup-copy {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    align-items: baseline;
+    min-width: 0;
+  }
+
+  .key-setup-copy strong {
+    font-weight: 600;
+  }
+
+  .key-setup-copy span {
+    color: var(--text-secondary);
+  }
+
+  .key-setup-action {
+    flex-shrink: 0;
+    padding: 6px 12px;
+    border: 1px solid currentColor;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  .key-setup-action:hover {
+    background: var(--color-danger-100, #fee2e2);
+  }
+
   @media (max-width: 768px) {
     .main-layout {
       position: relative;
@@ -1454,6 +1682,22 @@
       font-weight: 600;
     }
 
+    .mobile-home-login {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: var(--control-min-size);
+      min-height: var(--control-min-size);
+      padding: 0 12px;
+      border: 1px solid var(--primary-500, #3b82f6);
+      border-radius: var(--radius-md);
+      background: var(--primary-500, #3b82f6);
+      color: #fff;
+      font-size: var(--text-sm);
+      font-weight: 600;
+      cursor: pointer;
+    }
+
     .main-layout > :deep(#leftlist) {
       position: fixed;
       inset: 0 auto 0 0;
@@ -1462,6 +1706,9 @@
       transform: translateX(-105%);
       transition: transform var(--motion-base);
       box-shadow: var(--shadow-xl);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
     }
 
     .main-layout > :deep(#leftlist.mobile-home-drawer-open) {

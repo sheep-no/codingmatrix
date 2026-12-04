@@ -21,6 +21,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any, AsyncGenerator, Awaitable, Callable, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
@@ -46,9 +47,13 @@ from app.utils.security import verify_token
 from app.utils.vision import analyze_image
 from app.utils.web_search import (
     FreeWebSearch,
+    SearchResult,
     WebSearchUnavailable,
+    extract_query_terms,
     expand_relative_time,
     fetch_page_text,
+    relevance_score,
+    rewrite_search_query,
     search_query_variants,
 )
 
@@ -149,6 +154,13 @@ GENERAL_PROMPT = """请回答以下问题：
 
 {context}
 
+引用要求：如果上方上下文中包含「网络搜索结果」「网页正文」或带链接的来源，说明已经检索到资料。
+此时必须先基于这些资料作答，并在正文中用 Markdown 链接引用对应来源；确实没有可用信息时，
+先列出资料中明确出现的事实（来源标题与摘要），再说明缺口，禁止直接断言
+「没有找到新闻/没有相关报道/无法提供」。
+如果上下文明确提示「本轮联网检索未返回任何可核验来源」，必须直接说明未检索到相关内容；
+禁止生成具体新闻、日期、事件、媒体名称、媒体署名或来源链接，也不要写「据……报道」。
+
 请用清晰、准确、有用的方式回答。如果是专业问题（如编程、科学等），请提供详细的解释和示例；如果是生活问题，请提供实用的建议。"""
 
 # 代码专用提示词（当检测到代码需求时使用）
@@ -170,6 +182,13 @@ REASONING_PROMPT = """请深入分析以下问题：
 问题：{prompt}
 
 {context}
+
+引用要求：如果上方上下文中包含「网络搜索结果」「网页正文」或带链接的来源，说明已经检索到资料。
+此时必须先基于这些资料作答，并在正文中用 Markdown 链接引用对应来源；确实没有可用信息时，
+先列出资料中明确出现的事实（来源标题与摘要），再说明缺口，禁止直接断言
+「没有找到新闻/没有相关报道/无法提供」。
+如果上下文明确提示「本轮联网检索未返回任何可核验来源」，必须直接说明未检索到相关内容；
+禁止生成具体新闻、日期、事件、媒体名称、媒体署名或来源链接，也不要写「据……报道」。
 
 请按以下步骤思考：
 1. 理解问题的核心需求
@@ -292,6 +311,9 @@ _SEARCH_PLAN_PROMPT = """当前时间：{now}
 要求：
 - search 的 queries 是搜索引擎关键词，不要整句复述用户问题。
 - 主体名称写完整，再加方面词（如 就业质量报告、开放时间、价格）。
+- 用户问题里的日期只是限定条件，query 必须同时包含主体和方面词；禁止只搜日期或“历史上的今天”。
+- 例如「2026年12月2日上海天气」应搜索「上海天气」，不要搜索「2026年12月2日」。
+- 不要把「请联网搜索」「列出3条」「注明来源媒体」等指令词写进 query。
 - 全国/年度就业、GDP、人口、物价等，查询写成「YYYY年国民经济和社会发展统计公报」或「国家统计局 YYYY 就业」。
 - 把今年/近三年/前几年展开成具体年份。
 - 上一轮失败的查询不要再用，必须换词。
@@ -527,6 +549,24 @@ def extract_stream_content(chunk: str) -> Tuple[bool, str]:
             return False, ""
 
 
+def extract_stream_usage(chunk: str) -> Optional[Dict[str, int]]:
+    """从 SSE chunk 中取出 usage；流式响应的 usage 通常只在最后一个 chunk 出现。"""
+    try:
+        data = json.loads(chunk)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    usage = data.get("usage") if isinstance(data, dict) else None
+    if not usage:
+        return None
+    prompt_tokens = int(usage.get("prompt_tokens") or 0)
+    completion_tokens = int(usage.get("completion_tokens") or 0)
+    return {
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": int(usage.get("total_tokens") or 0) or prompt_tokens + completion_tokens,
+    }
+
+
 def select_model_for_prompt(prompt: str, use_reasoning: bool, has_files: bool) -> str:
     """
     根据提示内容智能选择模型
@@ -547,10 +587,12 @@ def select_model_for_prompt(prompt: str, use_reasoning: bool, has_files: bool) -
 def format_tokens_usage(resp: Dict) -> Dict:
     """格式化 Token 使用统计"""
     usage = resp.get("usage", {})
+    prompt_tokens = usage.get("prompt_tokens", 0)
+    completion_tokens = usage.get("completion_tokens", 0)
     return {
-        "prompt_tokens": usage.get("prompt_tokens", 0),
-        "completion_tokens": usage.get("completion_tokens", 0),
-        "total_tokens": usage.get("total_tokens", 0)
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": usage.get("total_tokens", 0) or prompt_tokens + completion_tokens,
     }
 
 
@@ -1012,6 +1054,14 @@ async def _build_context(
                 context_parts.append(f"\n[网页正文 {page['url']}]\n{page['text']}\n")
             await stage({**event, "status": "completed", "sources": list(sources)})
     
+    if should_search and not any(source.get("url") for source in sources):
+        context_parts.append(
+            "\n[联网检索结论]\n"
+            "本轮联网检索未返回任何可核验来源。禁止编造具体新闻、日期、事件、"
+            "媒体名称、媒体署名或来源链接；禁止使用「据……报道」「根据……报道」"
+            "「《……》报道」等措辞。需要实时信息时，直接说明未检索到相关内容。\n"
+        )
+
     return "\n".join(context_parts) if context_parts else "", sources, should_search, had_files, stage_errors
 
 
@@ -1041,6 +1091,177 @@ def _select_prompt_template(prompt: str, use_reasoning: bool) -> str:
     elif any(keyword in prompt.lower() for keyword in ['代码', '编程', 'function', 'code', '程序']):
         return CODE_PROMPT
     return GENERAL_PROMPT
+
+
+_NO_RESULT_PATTERNS = (
+    "没有找到", "未找到", "没有相关", "未发现", "没有任何", "暂无相关",
+    "无法提供", "无法确认", "未能提供",
+    "没有检索到", "未检索到",
+    "no relevant", "no results", "couldn't find", "could not find", "did not find",
+    "unable to provide", "cannot provide", "can't provide",
+)
+
+
+def _answer_denies_results(answer: str) -> bool:
+    """判断回答是否断言「没有检索到结果」。"""
+    lowered = (answer or "").lower()
+    return any(pattern in lowered for pattern in _NO_RESULT_PATTERNS)
+
+
+def _answer_cites_sources(answer: str, sources: List[Dict[str, str]]) -> bool:
+    """回答正文是否至少引用了检索到的一条来源链接。"""
+    return any(source.get("url") and source["url"] in (answer or "") for source in sources)
+
+
+_PLACEHOLDER_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)")
+_PLACEHOLDER_HOSTS = (
+    "example.com",
+    "example.org",
+    "example.net",
+    "localhost",
+    "127.0.0.1",
+    "0.0.0.0",
+)
+
+
+def _is_placeholder_url(url: str) -> bool:
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except ValueError:
+        return False
+    if not host:
+        return False
+    return any(
+        host == placeholder or host.endswith(f".{placeholder}")
+        for placeholder in _PLACEHOLDER_HOSTS
+    )
+
+
+def _neutralize_placeholder_links(text: str) -> str:
+    """把指向占位/本地域名的 Markdown 链接降级为纯文本，避免保存无法核实的来源。"""
+    if not text:
+        return text
+
+    def _replace(match: "re.Match[str]") -> str:
+        label, url = match.group(1), match.group(2)
+        if _is_placeholder_url(url):
+            return f"{label}（来源链接不可用）"
+        return match.group(0)
+
+    return _PLACEHOLDER_LINK_RE.sub(_replace, text)
+
+
+_UNSOURCED_MEDIA_RE = re.compile(
+    r"(?:据|根据|援引|引用)\s*[^，。；：,.;:]{1,30}?(?:报道|消息|称|显示|透露)"
+    r"|《[^》]{1,30}》\s*(?:报道|消息|称|显示|透露)"
+)
+_UNSOURCED_DATE_RE = re.compile(r"(?:20\d{2}年)?\d{1,2}月\d{1,2}日")
+_UNSOURCED_PREFIX = (
+    "> 未检索到与问题相关的可核验来源。以下内容未获得联网来源支持，请谨慎参考。"
+)
+_UNSOURCED_REFUSAL = (
+    "未检索到相关内容，无法确认具体新闻、日期或媒体署名。"
+    "请稍后重试或更换关键词再试。"
+)
+
+
+def _sources_are_relevant(prompt: str, sources: List[Dict[str, str]]) -> bool:
+    """Estimate whether returned sources share the question's topical terms."""
+    if not prompt:
+        return True
+    terms = extract_query_terms(rewrite_search_query(prompt) or prompt)
+    scores = []
+    for source in sources:
+        url = (source.get("url") or "").strip()
+        if not url:
+            continue
+        scores.append(relevance_score(
+            SearchResult(
+                title=source.get("title") or url,
+                url=url,
+                snippet=source.get("snippet") or "",
+                source="",
+            ),
+            terms,
+        ))
+    return bool(scores) and max(scores) >= 0.4
+
+
+def guard_unsourced_answer(
+    answer: str,
+    did_search: bool,
+    sources: List[Dict[str, str]],
+) -> str:
+    """Prevent unsourced searches from presenting invented news or media names."""
+    if not did_search:
+        return answer
+    web_sources = [
+        source for source in (sources or [])
+        if isinstance(source, dict) and source.get("url")
+    ]
+    if web_sources:
+        return answer
+    text = answer or ""
+    stripped = text.strip()
+    if not stripped:
+        return answer
+
+    has_media_attribution = bool(_UNSOURCED_MEDIA_RE.search(stripped))
+    has_dated_claim = bool(_UNSOURCED_DATE_RE.search(stripped))
+    has_files = any(
+        isinstance(source, dict) and source.get("kind") == "file"
+        for source in (sources or [])
+    )
+    if _answer_denies_results(stripped) and not has_media_attribution and not (
+        has_dated_claim and not has_files
+    ):
+        return text
+    if has_media_attribution or (has_dated_claim and not has_files):
+        return _UNSOURCED_REFUSAL
+    return f"{_UNSOURCED_PREFIX}\n\n{text}"
+
+
+def augment_answer_with_sources(
+    answer: str,
+    sources: List[Dict[str, str]],
+    prompt: str = "",
+) -> str:
+    """来源非空却称无结果或未引用时，追加可核对的来源清单。
+
+    模型偶尔会在已检索到当天新闻页时仍回答「没有找到报道」。这里用确定性
+    规则兜底：只要来源里有可点击链接，且回答既没引用来源又声称无结果，
+    就补一段来源核对信息，避免用户被错误结论误导。
+    """
+    web_sources = [
+        source for source in (sources or [])
+        if isinstance(source, dict) and source.get("url")
+    ]
+    if not web_sources or not (answer or "").strip():
+        return answer
+    if not _answer_denies_results(answer) and _answer_cites_sources(answer, web_sources):
+        return answer
+
+    relevant = _sources_are_relevant(prompt, web_sources)
+    lines = [answer.rstrip(), "", "---"]
+    if _answer_denies_results(answer):
+        if relevant:
+            lines.append("> 注意：回答称未找到结果，但检索返回了来源，请核对来源内容。")
+        else:
+            lines.append("> 注意：检索结果相关性较低，仅供参考。")
+        lines.append("")
+    lines.append(
+        "本次联网检索已返回以下来源，供核对："
+        if relevant else
+        "本次联网检索返回了以下来源，但相关性较低，仅供核对："
+    )
+    lines.append("")
+    for index, source in enumerate(web_sources[:8], 1):
+        title = (source.get("title") or source["url"]).strip()
+        lines.append(f"{index}. [{title}]({source['url']})")
+        snippet = (source.get("snippet") or "").strip()
+        if snippet:
+            lines.append(f"   > {snippet[:200]}")
+    return "\n".join(lines)
 
 
 # 流式响应生成
@@ -1123,7 +1344,7 @@ async def stream_response(
             if event is None:
                 break
             yield json.dumps(event, ensure_ascii=False) + "\n"
-        full_context, sources, _, _, stage_errors = await context_task
+        full_context, sources, did_search, _, stage_errors = await context_task
     finally:
         if not context_task.done():
             context_task.cancel()
@@ -1142,6 +1363,13 @@ async def stream_response(
     logger.info(f"开始流式生成 | user_id={user_id} | model={model}")
 
     response_parts = []
+    usage: Dict[str, int] = {}
+    has_web_sources = any(
+        isinstance(source, dict) and source.get("url")
+        for source in (sources or [])
+    )
+    # 无来源检索先缓冲整段回答，避免编造的新闻和媒体署名已经流到界面。
+    buffer_unsourced = bool(did_search and not has_web_sources)
 
     yield json.dumps({"stage": "answering", "status": "started", "model": model, "sources": sources, "search_depth": search_depth}, ensure_ascii=False) + "\n"
     result_gen = None
@@ -1174,12 +1402,33 @@ async def stream_response(
             if cancel_event.is_set():
                 return
 
-            yield chunk
+            if not buffer_unsourced:
+                yield chunk
             success, content = extract_stream_content(chunk)
             if success and content:
                 response_parts.append(content)
+            chunk_usage = extract_stream_usage(chunk)
+            if chunk_usage:
+                usage = chunk_usage
 
         full_response = prefix_text + "".join(response_parts)
+        if buffer_unsourced:
+            full_response = guard_unsourced_answer(full_response, did_search, sources)
+            yield json.dumps(
+                {"choices": [{"delta": {"content": full_response}}]},
+                ensure_ascii=False,
+            ) + "\n"
+        else:
+            augmented_response = augment_answer_with_sources(
+                full_response, sources, prompt
+            )
+            if augmented_response != full_response:
+                appended = augmented_response[len(full_response):]
+                full_response = augmented_response
+                yield json.dumps(
+                    {"choices": [{"delta": {"content": appended}}]},
+                    ensure_ascii=False,
+                ) + "\n"
 
         # 检查响应是否为空，避免保存空记录
         if not full_response or not full_response.strip():
@@ -1188,17 +1437,22 @@ async def stream_response(
             return
 
         logger.info(f"流式生成完成，保存历史记录 | response_length={len(full_response)}")
+        saved_response = _neutralize_placeholder_links(full_response)
         new_conv_id = await save_history_to_db(
             db=db,
             user_id=int(user_id),
             conversation_id=conversation_id,
             prompt=prompt,
-            response=full_response,
+            response=saved_response,
             thinking=None,
             metadata={"sources": sources, "warnings": stage_errors, "model": model, "stage": "completed", "search_depth": search_depth},
-            commit=False
+            commit=False,
+            model=model,
+            token_usage=usage.get("total_tokens", 0),
+            prompt_tokens=usage.get("prompt_tokens", 0),
+            completion_tokens=usage.get("completion_tokens", 0),
         )
-        await _append_shared_chat_messages(db, int(user_id), new_conv_id, prompt, full_response)
+        await _append_shared_chat_messages(db, int(user_id), new_conv_id, prompt, saved_response)
         logger.info(f"历史记录保存成功 | conversation_id={new_conv_id}")
         yield f'{{"conversation_id": {new_conv_id}}}\n'
 
@@ -1273,7 +1527,10 @@ async def generate_response(
         result = await call_llm(model=model, prompt=retry_prompt, stream=False,
                                 max_tokens=context_budget.max_output_tokens,
                                 api_key_token=api_key_token)
-    response = extract_response_text(result)
+    response = augment_answer_with_sources(
+        extract_response_text(result), sources, prompt
+    )
+    response = guard_unsourced_answer(response, did_search, sources)
     tokens_used = format_tokens_usage(result)
     
     # 检查响应是否为空，避免保存空记录
@@ -1302,7 +1559,11 @@ async def generate_response(
         response=response,
         thinking=None,
         metadata={"sources": sources, "warnings": stage_errors, "model": model, "search_depth": search_depth, "stages": {"search": did_search, "files": had_files}},
-        commit=False
+        commit=False,
+        model=model,
+        token_usage=tokens_used.get("total_tokens", 0),
+        prompt_tokens=tokens_used.get("prompt_tokens", 0),
+        completion_tokens=tokens_used.get("completion_tokens", 0),
     )
     await _append_shared_chat_messages(db, int(user_id), new_conv_id, prompt, response)
     
@@ -1364,8 +1625,22 @@ async def generate_code(
         files_to_parse.append(body.image_path)
     if body.files:
         for f in body.files:
-            if f.server_path and f.server_path not in files_to_parse:
-                files_to_parse.append(f.server_path)
+            attachment_path = f.server_path
+            if f.file_id:
+                # 前端只持有上传返回的 file_id，由后端按归属解析真实路径，
+                # 避免把服务器路径暴露给客户端。
+                record = await db.execute(
+                    select(File.file_path).where(
+                        File.id == f.file_id,
+                        File.user_id == int(user_id),
+                        File.is_deleted == 0,
+                    )
+                )
+                attachment_path = record.scalar_one_or_none()
+                if not attachment_path:
+                    raise HTTPException(status_code=403, detail=f"无权访问附件：{f.name or f.file_id}")
+            if attachment_path and attachment_path not in files_to_parse:
+                files_to_parse.append(attachment_path)
     
     logger.info(f"通用问答请求 | user_id={user_id} | model={body.model} | stream={body.stream} | reasoning={body.use_reasoning}")
     
@@ -1378,6 +1653,14 @@ async def generate_code(
             has_files=bool(files_to_parse)
         )
         logger.info(f"自动选择模型: {auto_model}")
+    else:
+        # 前端可能传注册表短 ID（如 deepseek-r1），供应商只认完整 model_key。
+        from app.utils.aicloud.model_registry import MODEL_REGISTRY
+
+        registered = MODEL_REGISTRY.get(auto_model)
+        if registered:
+            auto_model = registered.model_key
+            logger.info(f"模型别名解析: {body.model} -> {auto_model}")
     
     try:
         if body.stream:

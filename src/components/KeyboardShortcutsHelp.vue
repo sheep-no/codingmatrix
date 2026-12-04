@@ -57,7 +57,8 @@ const shortcutGroups = computed(() => [
     title: '通用',
     items: [
       { keys: ['Ctrl', 'K'], description: '聚焦输入框' },
-      { keys: ['Ctrl', 'Enter'], description: '发送消息' },
+      { keys: ['Enter'], description: '发送消息' },
+      { keys: ['Shift', 'Enter'], description: '换行' },
       { keys: ['Ctrl', 'N'], description: '新建会话' },
       { keys: ['Esc'], description: '关闭工具面板/弹窗' }
     ]

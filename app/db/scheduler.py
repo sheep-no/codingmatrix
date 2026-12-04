@@ -183,7 +183,7 @@ async def cleanup_tasks_task():
             old_tasks = (await db.execute(
                 select(Task).where(
                     Task.created_at < cutoff,
-                    Task.status.in_(["success", "failed", "cancelled"])
+                    Task.status.in_(["success", "failed", "timeout", "cancelled"])
                 )
             )).scalars().all()
             

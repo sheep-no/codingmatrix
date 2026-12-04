@@ -374,3 +374,23 @@ class TestRefineFailurePaths:
         assert result.success is True
         assert result.attempts == 2
         assert result.final_content.strip() == fixed.strip()
+
+    @pytest.mark.asyncio
+    async def test_initial_content_path_label_is_stripped(self, loop, monkeypatch):
+        from app.agent import refinement_loop as module
+
+        async def fail_if_called(**kwargs):
+            raise AssertionError("already valid code should not trigger a fix")
+
+        monkeypatch.setattr(module, "call_llm", fail_if_called)
+
+        result = await loop.refine(
+            "src/calc.py",
+            "backend",
+            "d",
+            "src/calc.py\n\ndef add(a, b):\n    return a + b\n",
+            model_name="test-model",
+        )
+
+        assert result.success is True
+        assert result.final_content.startswith("def add")

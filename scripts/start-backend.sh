@@ -3,7 +3,8 @@
 pkill -9 -f uvicorn 2>/dev/null || true
 sleep 2
 cd /workspace
-python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000 &
+# 仅监听回环：后端不直接对外，由 Nginx / Vite 代理转发
+python3 -m uvicorn app.main:app --host 127.0.0.1 --port 8000 &
 BACKEND_PID=$!
 echo "Backend PID: $BACKEND_PID"
 sleep 5

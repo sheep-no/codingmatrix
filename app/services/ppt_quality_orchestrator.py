@@ -19,9 +19,13 @@ async def run_quality_pipeline(
     reflow = AutoReflowEngine()
     for index, slide in enumerate(fixed_slides):
         slide_id = str(slide.get("id", slide.get("slide_id", "unknown")))
-        issues = [issue for issue in report.issues if issue.slide_id == slide_id]
-        if issues:
-            fixed_slides[index] = reflow.reflow(slide, issues, report)
+        actionable = [
+            issue
+            for issue in report.issues
+            if issue.slide_id == slide_id and issue.fix_action
+        ]
+        if actionable:
+            fixed_slides[index] = reflow.reflow(slide, actionable, report)
 
     if quality_mode == "refined":
         await append_visual_review(fixed_slides, report, vision_reviewer)

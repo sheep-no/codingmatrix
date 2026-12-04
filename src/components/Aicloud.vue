@@ -105,10 +105,10 @@
           <textarea
             v-model="inputMessage"
             class="message-input"
-            placeholder="输入消息...（Ctrl + Enter 发送）"
+            placeholder="输入消息...（Enter 发送，Shift + Enter 换行）"
             rows="3"
             :disabled="isSending"
-            @keydown.enter.ctrl="sendMessage"
+            @keydown.enter.exact.prevent="handleEnterSend"
           ></textarea>
           <div class="input-actions">
             <span class="review-policy-hint">人工审查由服务端策略控制</span>
@@ -270,6 +270,7 @@
   import { useApiKeyStore } from '@/stores/apikey'
   import { api, getValidToken } from '@/utils/api/index'
   import { getCsrfToken } from '@/utils/csrf'
+  import { parseServerTimestamp } from '@/utils/time'
   import { ElMessage, ElMessageBox } from 'element-plus'
 
   const router = useRouter()
@@ -502,6 +503,9 @@
 
     // 检查 API Key 配置
     if (!apiKeyStore.hasSiliconflowKey) {
+      await apiKeyStore.ensureKeysLoaded?.()
+    }
+    if (!apiKeyStore.hasSiliconflowKey) {
       ElMessage.warning('请先配置 API Key/接口密钥后再使用')
       router.push('/settings')
       return
@@ -595,6 +599,11 @@
     }
   }
 
+  const handleEnterSend = event => {
+    if (event?.isComposing) return
+    sendMessage()
+  }
+
   const loadPendingReviews = async () => {
     try {
       const reviews = await api.aicloud.getReviews()
@@ -636,7 +645,8 @@
 
   const formatTime = timeString => {
     if (!timeString) return ''
-    const date = new Date(timeString)
+    const date = parseServerTimestamp(timeString)
+    if (!date) return ''
     return date.toLocaleString()
   }
 

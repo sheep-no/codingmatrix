@@ -47,6 +47,15 @@
               <option value="multi">多轮搜索（两轮）</option>
             </select>
           </label>
+          <label class="config-item model-item">
+            <span class="config-label">模型</span>
+            <select v-model="selectedModel" class="config-select" aria-label="选择模型" title="不指定时由服务端按问题自动选择">
+              <option value="">自动选择</option>
+              <option v-for="model in availableModels" :key="model.id" :value="model.id">
+                {{ model.name }}
+              </option>
+            </select>
+          </label>
         </div>
       </div>
 
@@ -98,58 +107,39 @@
           ref="textareaRef"
           v-model="inputMessage"
           class="chat-input"
-          :class="{ 'edit-mode': props.editMessage }"
           :placeholder="
             !userStore.isLoggedIn
               ? '请先登录以发送消息...'
-              : props.editMessage
-                ? '编辑消息...（Ctrl + Enter 保存，Esc 取消）'
-                : props.isStreaming
-                   ? '正在生成，请稍候...'
-                  : useReasoning
-                    ? '深度思考模式，请输入需求...'
-                    : '输入消息，按 Ctrl + Enter 发送...'
+              : props.isStreaming
+                 ? '正在生成，请稍候...'
+                : useReasoning
+                  ? '深度思考模式，请输入需求...'
+                  : '输入消息，按 Enter 发送，Shift + Enter 换行...'
           "
           :disabled="props.isStreaming"
-          :aria-label="props.editMessage ? '编辑消息输入框' : '消息输入框'"
+          aria-label="消息输入框"
           :aria-disabled="props.isStreaming"
           rows="1"
           @keydown.enter.exact.prevent="handleEnter"
           @keydown.enter.ctrl="sendMessage"
-          @keydown.esc="props.editMessage && cancelEdit()"
           @input="handleInput"
         />
         <div class="composer-actions">
         <span class="composer-summary">
           {{ useReasoning ? '深度思考' : '标准回答' }}
-          <span> · {{ searchMode === 'off' ? '联网关闭' : searchMode === 'on' ? '联网开启' : '按需联网' }}{{ searchMode !== 'off' && searchDepth === 'multi' ? ' · 两轮搜索' : '' }}</span>
+          <span> · {{ selectedModel ? getModelLabel(selectedModel) : '自动模型' }} · {{ searchMode === 'off' ? '联网关闭' : searchMode === 'on' ? '联网开启' : '按需联网' }}{{ searchMode !== 'off' && searchDepth === 'multi' ? ' · 两轮搜索' : '' }}</span>
         </span>
         <!-- 发送/取消按钮 -->
         <template v-if="!isStreaming">
           <button
-            v-if="props.editMessage"
-            class="cancel-edit-btn"
-            aria-label="取消编辑"
-            title="取消编辑"
-            @click="cancelEdit"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-          <button
             class="send-btn"
             :disabled="!inputMessage.trim() || !userStore.isLoggedIn"
-            :aria-label="!userStore.isLoggedIn ? '请先登录' : props.editMessage ? '保存编辑' : '发送消息'"
-            :title="
-              !userStore.isLoggedIn ? '请先登录' : props.editMessage ? '保存编辑' : '发送消息'
-            "
+            :aria-label="!userStore.isLoggedIn ? '请先登录' : '发送消息'"
+            :title="!userStore.isLoggedIn ? '请先登录' : '发送消息'"
             @click="sendMessage"
           >
             <span class="send-icon" aria-hidden="true">
-              <svg v-if="props.editMessage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12 4 4L19 6" /></svg>
-              <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 11 18-9-9 18-2-7-7-2Z" /></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 11 18-9-9 18-2-7-7-2Z" /></svg>
             </span>
           </button>
         </template>
@@ -236,6 +226,8 @@
   const useReasoning = ref(false)
   const searchMode = ref('auto')
   const searchDepth = ref('shallow')
+  const selectedModel = ref('')
+  const availableModels = ref([])
   const showConfig = ref(false)
   const textareaRef = ref(null)
   const inputWrapperRef = ref(null)
@@ -254,6 +246,27 @@
 
   const imageTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml']
 
+  const getModelLabel = modelId => {
+    const model = availableModels.value.find(m => m.id === modelId)
+    return model?.name || modelId
+  }
+
+  // 加载可聊天的模型，供用户覆盖服务端的自动选择
+  const loadModels = async () => {
+    try {
+      if (typeof api.get !== 'function') return
+      const resp = await api.get('/api/v1/models/')
+      if (!resp?.ok) return
+      const data = await resp.json()
+      const nonChatTags = ['嵌入', '重排序', '检索', '语音', 'ASR', 'OCR', '视觉', '绘画', '翻译']
+      availableModels.value = (data.models || []).filter(
+        m => !(m.tags || []).some(tag => nonChatTags.includes(tag))
+      )
+    } catch (e) {
+      availableModels.value = []
+    }
+  }
+
   // 从 navigation store 获取折叠状态
   const isCollapsed = computed(() => navigationStore.isBottomInputCollapsed)
 
@@ -265,21 +278,11 @@
   // 接收父组件传入的流式状态
   const props = defineProps({
     isStreaming: { type: Boolean, default: false },
-    editMessage: { type: String, default: '' }
+    // 发送前的异步校验；返回 false 时保留草稿与附件（例如未配置 API Key）
+    validateSend: { type: Function, default: null }
   })
 
-  const emit = defineEmits(['send', 'stop', 'require-login', 'cancel-edit', 'save-edit'])
-
-  // 监听编辑消息
-  watch(
-    () => props.editMessage,
-    newMsg => {
-      if (newMsg) {
-        inputMessage.value = newMsg
-        nextTick(() => textareaRef.value?.focus())
-      }
-    }
-  )
+  const emit = defineEmits(['send', 'stop', 'require-login'])
 
   // 需求联想：输入较长时自动获取联想建议
   watch(
@@ -382,6 +385,7 @@
         const result = await api.uploadFile(file)
         fileObj.serverId = result.id
         fileObj.serverPath = result.file_path
+        fileObj.fileId = result.id
         fileObj.downloadUrl = result.download_url
         fileObj.uploading = false
         success(`图片上传成功：${file.name}`)
@@ -406,6 +410,7 @@
         const result = await api.uploadFile(file)
         fileObj.serverId = result.id
         fileObj.serverPath = result.file_path
+        fileObj.fileId = result.id
         fileObj.uploading = false
         success(`代码文件上传成功：${file.name}`)
       } catch (err) {
@@ -429,6 +434,7 @@
         const result = await api.uploadFile(file)
         fileObj.serverId = result.id
         fileObj.serverPath = result.file_path
+        fileObj.fileId = result.id
         fileObj.uploading = false
         success(`文件上传成功：${file.name}`)
       } catch (err) {
@@ -453,7 +459,7 @@
     attachedFiles.value.splice(index, 1)
   }
 
-  const sendMessage = () => {
+  const sendMessage = async () => {
     if (!inputMessage.value.trim() && attachedFiles.value.length === 0) return
 
     if (!userStore.isLoggedIn) {
@@ -467,13 +473,21 @@
       return
     }
 
+    const failedFiles = attachedFiles.value.filter(f => f.uploadError)
+    if (failedFiles.length > 0) {
+      showError(`有 ${failedFiles.length} 个附件上传失败，请移除后重新上传再发送`)
+      return
+    }
+
     const messageData = {
       prompt: inputMessage.value,
+      model: selectedModel.value || undefined,
       use_reasoning: useReasoning.value,
       search_mode: searchMode.value,
       search_depth: searchDepth.value,
       files: attachedFiles.value.map(f => ({
         id: f.serverId || null,
+        fileId: f.fileId || f.serverId || null,
         name: f.name,
         size: f.size,
         type: f.type,
@@ -484,15 +498,12 @@
       }))
     }
 
-    if (props.editMessage) {
-      emit('save-edit', {
-        originalMessage: props.editMessage,
-        ...messageData
-      })
-      emit('cancel-edit')
-    } else {
-      emit('send', messageData)
+    if (props.validateSend) {
+      const accepted = await props.validateSend(messageData)
+      if (!accepted) return
     }
+
+    emit('send', messageData)
 
     for (const f of attachedFiles.value) {
       if (f.preview) {
@@ -507,27 +518,11 @@
     }
   }
 
-  const cancelEdit = () => {
-    inputMessage.value = ''
-    emit('cancel-edit')
-  }
-
-  // 处理Enter键（普通换行）
+  // Enter 发送，Shift+Enter 由浏览器保留为换行。
   const handleEnter = event => {
-    if (!props.isStreaming) {
-      event.preventDefault()
-      const textarea = textareaRef.value
-      const start = textarea.selectionStart
-      const end = textarea.selectionEnd
-      const text = inputMessage.value
-
-      inputMessage.value = text.substring(0, start) + '\n' + text.substring(end)
-
-      nextTick(() => {
-        textarea.selectionStart = textarea.selectionEnd = start + 1
-        adjustTextareaHeight()
-      })
-    }
+    if (props.isStreaming || event?.isComposing) return
+    event.preventDefault()
+    sendMessage()
   }
 
   // 处理输入事件，自动调整高度
@@ -550,6 +545,7 @@
     if (inputWrapperRef.value) {
       dropZoneRef.value?.setupDropZone(inputWrapperRef.value)
     }
+    loadModels()
   })
 
   onUnmounted(() => {
@@ -670,8 +666,7 @@
   .send-btn:focus-visible,
   .stop-btn:focus-visible,
   .config-toggle:focus-visible,
-  .collapse-btn:focus-visible,
-  .cancel-edit-btn:focus-visible {
+  .collapse-btn:focus-visible {
     outline: 2px solid var(--color-primary-600);
     outline-offset: 2px;
     box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.15);
@@ -1109,18 +1104,6 @@
     line-height: 1.5;
     color: var(--text-secondary);
     overflow-wrap: anywhere;
-  }
-
-  .cancel-edit-btn {
-    order: 4;
-    width: 40px;
-    height: 40px;
-    padding: 10px;
-    border: 1px solid var(--border-color);
-    border-radius: 10px;
-    background: var(--bg-secondary);
-    color: var(--text-secondary);
-    cursor: pointer;
   }
 
   /* 响应式设计 */

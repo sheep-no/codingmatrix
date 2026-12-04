@@ -67,7 +67,9 @@
           ></textarea>
 
           <div class="editor-footer">
-            <span class="editor-hint">Ctrl + Enter 保存，Esc 取消</span>
+            <span class="editor-hint">
+              保存后将以新问题重新提问，原消息和回答会保留在对话中。Ctrl + Enter 保存，Esc 取消
+            </span>
             <div class="editor-actions">
               <button class="btn btn-cancel" @click="handleCancel">取消</button>
               <button class="btn btn-save" :disabled="!editMessage.trim()" @click="handleSave">
@@ -167,12 +169,17 @@
   }
 
   .editor-hint {
+    flex: 1;
+    min-width: 0;
+    padding-right: 12px;
     font-size: 12px;
+    line-height: 1.5;
     color: var(--color-text-tertiary);
   }
 
   .editor-actions {
     display: flex;
+    flex: none;
     gap: 8px;
   }
 

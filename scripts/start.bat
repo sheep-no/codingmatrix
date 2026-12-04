@@ -66,7 +66,7 @@ if not defined START_MODE set "START_MODE=gunicorn"
 
 if "!START_MODE!"=="dev" (
     echo [INFO] 以开发模式启动 (uvicorn)...
-    start "AI-Agent-Dev" cmd /k "python -m uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload"
+    start "AI-Agent-Dev" cmd /k "python -m uvicorn app.main:app --host 127.0.0.1 --port 8080 --reload"
 ) else (
     echo [INFO] 以生产模式启动 (gunicorn)...
 
@@ -77,7 +77,7 @@ if "!START_MODE!"=="dev" (
         pip install gunicorn
     )
 
-    start "AI-Agent" cmd /k "gunicorn app.main:app --bind 0.0.0.0:8080 --workers 2 --threads 2 --worker-class uvicorn.workers.UvicornH11Worker --timeout 120 --log-level info"
+    start "AI-Agent" cmd /k "gunicorn app.main:app --bind 127.0.0.1:8080 --workers 2 --threads 2 --worker-class uvicorn.workers.UvicornH11Worker --timeout 120 --log-level info"
 
     timeout /t 3 >nul
 

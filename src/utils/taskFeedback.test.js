@@ -41,6 +41,45 @@ describe('normalizeTaskFeedback', () => {
     expect(feedback.progress).toBe(75)
   })
 
+  it('marks a completed workflow degraded instead of 100% when a node is degraded', () => {
+    const feedback = normalizeTaskFeedback('workflow', { event: 'workflow_completed' }, {
+      nodes: [
+        { status: 'completed' },
+        { status: 'completed', degraded: true }
+      ]
+    })
+
+    expectContract(feedback)
+    expect(feedback.status).toBe('degraded')
+    expect(feedback.progress).toBeNull()
+    expect(feedback.stage).toContain('降级')
+  })
+
+  it('marks a workflow degraded when the completion event carries the flag', () => {
+    const feedback = normalizeTaskFeedback('workflow', {
+      event: 'node_completed',
+      node_id: 'search',
+      degraded: true,
+      percentage: 100
+    })
+
+    expect(feedback.status).toBe('degraded')
+    expect(feedback.progress).toBeNull()
+  })
+
+  it('describes the decomposing heartbeat in Chinese with an indeterminate progress', () => {
+    const feedback = normalizeTaskFeedback('workflow', {
+      event: 'heartbeat',
+      stage: 'decomposing'
+    })
+
+    expect(feedback).toMatchObject({
+      status: 'running',
+      stage: '正在拆解需求',
+      progress: null
+    })
+  })
+
   it('normalizes PPT fractional progress and event replay wrappers', () => {
     const feedback = normalizeTaskFeedback('ppt', {
       type: 'task.progress',
@@ -126,9 +165,32 @@ describe('normalizeTaskFeedback', () => {
     expect(normalizeTaskFeedback('agent', { status: 'running', percentage: 150 }).progress).toBe(100)
     expect(normalizeTaskFeedback('agent', { status: 'running', percentage: 'unknown' }).progress).toBeNull()
   })
+
+  it('prefers overall progress over per-stage percentage for agent tasks', () => {
+    expect(normalizeTaskFeedback('agent', {
+      type: 'progress',
+      percentage: 10,
+      overall_progress: 67
+    }).progress).toBe(67)
+  })
 })
 
 describe('mergeTaskFeedback', () => {
+  it('clears the stale 0% progress when a decomposing heartbeat arrives', () => {
+    const previous = createTaskFeedback({ status: 'running', stage: '工作流已启动', progress: 0 })
+
+    const feedback = mergeTaskFeedback(previous, 'workflow', {
+      event: 'heartbeat',
+      stage: 'decomposing'
+    }, { nodes: [] })
+
+    expect(feedback).toMatchObject({
+      status: 'running',
+      stage: '正在拆解需求',
+      progress: null
+    })
+  })
+
   it('updates one incremental field while preserving the existing task context', () => {
     const previous = createTaskFeedback({
       status: 'running',

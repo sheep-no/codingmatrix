@@ -173,6 +173,46 @@ class TestTechStackAndKeywords:
         assert hit is not None
         assert hit.requirement == requirement
 
+    def test_pipeline_banner_does_not_inflate_similarity(self, cache):
+        # 线上需求会带管线横幅，两段无关需求曾因横幅共享词把 Jaccard 抬过阈值
+        banner = (
+            "[Pipeline Mode]\n"
+            "pipeline mode tools skill workspace agent\n\n"
+        )
+        cache.save(
+            banner + "生成一个 hello.py，打印 Hello World",
+            {"complexity": {"level": "simple"}},
+            {"tech_stack": []},
+            [{"path": "hello.py"}],
+            {"level": "simple"},
+            [],
+            complexity_level="simple",
+        )
+
+        hit = cache.lookup(
+            banner + "创建 hello.py，打印 Hello World，并写一个测试验证输出",
+            complexity_level="simple",
+        )
+
+        assert hit is None
+
+    def test_requirement_hash_ignores_pipeline_banner(self, cache):
+        banner = "[Pipeline Mode]\npipeline mode tools\n\n"
+        requirement = "生成一个 hello.py"
+
+        cache.save(
+            banner + requirement,
+            {"complexity": {"level": "simple"}},
+            {"tech_stack": []},
+            [{"path": "hello.py"}],
+            {"level": "simple"},
+            [],
+            complexity_level="simple",
+        )
+
+        # 剥离横幅后与不带横幅的需求哈希一致，精确命中仍然可用
+        assert cache.lookup(requirement, complexity_level="simple") is not None
+
 
 class TestBatchCosineSimilarity:
     def test_same_dimension_matches(self):

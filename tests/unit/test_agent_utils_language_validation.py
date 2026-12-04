@@ -1,3 +1,5 @@
+import ast
+
 import pytest
 
 from app.agent import utils
@@ -5,7 +7,13 @@ from app.agent import utils
 
 @pytest.mark.parametrize(
     ("label", "file_path"),
-    (("app/main.py", "app/main.py"), ("File: src/app.ts", "src/app.ts")),
+    (
+        ("app/main.py", "app/main.py"),
+        ("File: src/app.ts", "src/app.ts"),
+        ("`src/calc.py`", "src/calc.py"),
+        ("# src/calc.py", "src/calc.py"),
+        ("文件：src/calc.py", "src/calc.py"),
+    ),
 )
 def test_strip_leading_file_label(label, file_path):
     content = f"{label}\nprint('ready')\n"
@@ -13,10 +21,101 @@ def test_strip_leading_file_label(label, file_path):
     assert utils.strip_leading_file_label(content, file_path) == "print('ready')\n"
 
 
+def test_strip_leading_file_label_with_blank_line_after_label():
+    content = "src/calc.py\n\n# merged\ndef add(a, b):\n    return a + b\n"
+
+    assert utils.strip_leading_file_label(content, "src/calc.py") == (
+        "# merged\ndef add(a, b):\n    return a + b\n"
+    )
+
+
+def test_strip_leading_file_label_does_not_strip_similar_path():
+    content = "tests/src/calc.py\ndef add(a, b):\n    return a + b\n"
+
+    assert utils.strip_leading_file_label(content, "src/calc.py") == content
+
+
 def test_strip_leading_file_label_preserves_regular_first_line():
     content = "from pathlib import Path\n"
 
     assert utils.strip_leading_file_label(content, "app/main.py") == content
+
+
+def test_describe_agent_prefers_role_name_over_object_repr():
+    class FrontendEngineer:
+        role_name = "前端工程师"
+
+    assert utils.describe_agent(FrontendEngineer()) == "前端工程师"
+    assert utils.describe_agent("后端工程师") == "后端工程师"
+    assert utils.describe_agent(
+        "<app.agent.backend_engineer.BackendEngineer object at 0x7f00>"
+    ) == "BackendEngineer"
+
+
+@pytest.mark.parametrize(
+    "source",
+    (
+        "import hello\ndef f(hello):\n    return hello.missing()\n",
+        "import hello\ndef f():\n    hello = object()\n    return hello.missing\n",
+        "import hello\nfor hello in []:\n    hello.missing()\n",
+        "import hello\nwith open('x') as hello:\n    hello.missing()\n",
+        "import hello\nxs = [hello.missing for hello in []]\n",
+        "import hello\nimport other as hello\nhello.main()\n",
+        "import hello\ndef hello():\n    pass\nhello.main()\n",
+    ),
+)
+def test_module_attribute_usages_ignore_shadowed_names(source):
+    assert utils.python_module_attribute_usages(
+        ast.parse(source), {"hello"}
+    ) == []
+
+
+def test_module_attribute_usages_keep_real_module_access():
+    source = "import hello\nclass C:\n    def m(self):\n        return hello.main()\n"
+
+    assert utils.python_module_attribute_usages(
+        ast.parse(source), {"hello"}
+    ) == [("hello", "main")]
+
+
+def test_module_attribute_usages_respect_setattr_raising_false():
+    skipped = (
+        "import hello\ndef t(mp):\n"
+        "    mp.setattr(hello, 'x', 1, raising=False)\n"
+    )
+    checked = "import hello\ndef t(mp):\n    mp.setattr(hello, 'x', 1)\n"
+
+    assert utils.python_module_attribute_usages(ast.parse(skipped), {"hello"}) == []
+    assert utils.python_module_attribute_usages(ast.parse(checked), {"hello"}) == [
+        ("hello", "x")
+    ]
+
+
+def test_bound_names_covers_imports_arguments_and_stores():
+    tree = ast.parse(
+        "import os\n"
+        "from x import y\n"
+        "def f(arg):\n"
+        "    local = 1\n"
+        "    return arg, local\n"
+    )
+
+    assert utils.python_bound_names(tree) >= {"os", "y", "arg", "local", "f"}
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    (
+        ("from src.hello import main\n\ndef t():\n    src.hello.main()\n", {"src"}),
+        ("import src.hello\n\ndef t():\n    src.hello.main()\n", set()),
+        ("import src\n\ndef t():\n    src.hello.main()\n", set()),
+        ("from src.hello import main\n\ndef t():\n    main()\n", set()),
+    ),
+)
+def test_undefined_module_bases(source, expected):
+    assert utils.python_undefined_module_bases(
+        ast.parse(source), {"src", "hello"}
+    ) == expected
 
 
 def test_clean_code_block_strips_leading_think_block():

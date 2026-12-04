@@ -1,4 +1,4 @@
-"""视觉任务应统一使用 Qwen3.5 作为主模型。"""
+"""视觉任务优先使用已知多模态模型，纯文本配置不会拖慢图片分析。"""
 
 import pytest
 
@@ -16,12 +16,14 @@ def test_visual_task_routes_to_qwen35():
     assert model.name == "Qwen/Qwen3.5-4B"
     assert ModelCapability.VISION in model.capabilities
     assert ModelRouter.TASK_MODEL_MAP[TaskType.VISUAL_UNDERSTANDING][0] == "qwen3.5-4b"
+    assert "deepseek-ocr" not in ModelRouter.TASK_MODEL_MAP[TaskType.VISUAL_UNDERSTANDING]
 
 
 def test_image_helpers_use_qwen35_as_visual_default():
     assert VISION_MODEL == "Qwen/Qwen3.5-4B"
     assert IMAGE_DESC_MODEL == "Qwen/Qwen3.5-4B"
-    assert VISION_MODEL_FALLBACK[0] == "Qwen/Qwen3.5-4B"
+    assert VISION_MODEL_FALLBACK[0] == "Qwen/Qwen3-VL-8B-Instruct"
+    assert "Qwen/Qwen3.5-4B" not in VISION_MODEL_FALLBACK
     assert VisualAnalyzer.MULTIMODAL_MODELS[0] == "Qwen/Qwen3.5-4B"
 
 
@@ -44,7 +46,7 @@ async def test_explicit_visual_model_does_not_fallback(monkeypatch, tmp_path):
     image_path.write_bytes(b"image")
     called = []
 
-    async def fake_call(image_base64, prompt, model, timeout):
+    async def fake_call(image_base64, prompt, model, timeout, api_key_token=None):
         called.append(model)
         return "视觉描述"
 

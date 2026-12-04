@@ -557,6 +557,83 @@ class TestRuntimeImportStaticAnalysis:
         assert ok is True, errors
 
     @pytest.mark.asyncio
+    async def test_cross_file_flags_missing_module_attribute(self, tmp_path):
+        from app.agent.code_validator import CodeValidator
+
+        (tmp_path / 'hello.py').write_text('print("Hello World")\n', encoding='utf-8')
+        (tmp_path / 'test_hello.py').write_text(
+            "import hello\n\n"
+            "def test_hello_output(tmp_path, monkeypatch):\n"
+            "    monkeypatch.setattr(hello, '_get_storage_path', lambda: str(tmp_path))\n"
+            "    hello.main()\n",
+            encoding='utf-8',
+        )
+
+        ok, errors = await CodeValidator(tmp_path).validate_cross_file_consistency()
+
+        assert ok is False
+        assert any('main' in error for error in errors)
+
+    @pytest.mark.asyncio
+    async def test_cross_file_accepts_defined_module_attribute(self, tmp_path):
+        from app.agent.code_validator import CodeValidator
+
+        (tmp_path / 'hello.py').write_text(
+            "CONFIG = {}\n\ndef main():\n    return CONFIG\n", encoding='utf-8'
+        )
+        (tmp_path / 'test_hello.py').write_text(
+            "import hello\n\ndef test_output():\n    hello.main()\n    hello.CONFIG\n",
+            encoding='utf-8',
+        )
+
+        ok, errors = await CodeValidator(tmp_path).validate_cross_file_consistency()
+
+        assert ok is True, errors
+
+    @pytest.mark.asyncio
+    async def test_cross_file_flags_module_used_without_import(self, tmp_path):
+        from app.agent.code_validator import CodeValidator
+
+        (tmp_path / "src").mkdir()
+        (tmp_path / "src" / "__init__.py").write_text("", encoding="utf-8")
+        (tmp_path / "src" / "hello.py").write_text(
+            "def main():\n    return 1\n", encoding="utf-8"
+        )
+        (tmp_path / "test_hello.py").write_text(
+            "from src.hello import main\n\n"
+            "def test_main():\n"
+            "    src.hello.main()\n",
+            encoding="utf-8",
+        )
+
+        ok, errors = await CodeValidator(tmp_path).validate_cross_file_consistency()
+
+        assert ok is False
+        assert any("未导入的模块 'src'" in error for error in errors)
+
+    @pytest.mark.asyncio
+    async def test_cross_file_ignores_leading_file_label_line(self, tmp_path):
+        from app.agent.code_validator import CodeValidator
+
+        (tmp_path / "hello.py").write_text(
+            'print("Hello World")\n', encoding="utf-8"
+        )
+        (tmp_path / "test_hello.py").write_text(
+            "test_hello.py\n"
+            "import hello\n\n"
+            "def test_output():\n"
+            "    hello.missing()\n",
+            encoding="utf-8",
+        )
+
+        ok, errors = await CodeValidator(tmp_path).validate_cross_file_consistency()
+
+        assert ok is False
+        # 首行标签被剥离，不应报「未导入的模块 'test_hello'」
+        assert all("未导入的模块" not in error for error in errors)
+        assert any("'missing'" in error for error in errors)
+
+    @pytest.mark.asyncio
     async def test_cross_file_still_flags_missing_subpackage(self, tmp_path):
         from app.agent.code_validator import CodeValidator
 
@@ -916,3 +993,56 @@ class TestCodeValidatorDefectFixes:
 
         assert ok is True
         assert errors == []
+
+    @pytest.mark.asyncio
+    async def test_pytest_fixture_used_without_parameter_is_invalid(self, tmp_path):
+        """capsys 等 fixture 只能通过参数注入，函数体直接引用会 NameError。"""
+        from app.agent.code_validator import CodeValidator
+
+        target = tmp_path / "test_hi.py"
+        target.write_text(
+            "def test_output():\n"
+            "    captured = capsys.readouterr()\n"
+            "    assert captured.out\n",
+            encoding="utf-8",
+        )
+
+        result = await CodeValidator(tmp_path).validate_single_file(target)
+
+        assert result["is_valid"] is False
+        assert any("capsys" in err for err in result["syntax_errors"])
+
+    @pytest.mark.asyncio
+    async def test_pytest_fixture_declared_as_parameter_is_valid(self, tmp_path):
+        from app.agent.code_validator import CodeValidator
+
+        target = tmp_path / "test_hi.py"
+        target.write_text(
+            "def test_output(capsys):\n"
+            "    captured = capsys.readouterr()\n"
+            "    assert captured.out\n",
+            encoding="utf-8",
+        )
+
+        result = await CodeValidator(tmp_path).validate_single_file(target)
+
+        assert result["is_valid"] is True
+        assert result["syntax_errors"] == []
+
+    @pytest.mark.asyncio
+    async def test_pytest_fixture_bound_locally_is_not_flagged(self, tmp_path):
+        """测试里用 Mock() 自己构造的同名对象属于本地绑定，不应误报。"""
+        from app.agent.code_validator import CodeValidator
+
+        target = tmp_path / "test_hi.py"
+        target.write_text(
+            "from unittest.mock import Mock\n\n"
+            "def test_output():\n"
+            "    capsys = Mock()\n"
+            "    capsys.readouterr.return_value.out = 'ok'\n",
+            encoding="utf-8",
+        )
+
+        result = await CodeValidator(tmp_path).validate_single_file(target)
+
+        assert result["is_valid"] is True

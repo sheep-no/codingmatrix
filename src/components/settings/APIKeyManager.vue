@@ -392,6 +392,8 @@ async function testKey(token) {
 async function deleteKey(token) {
   try {
     await ElMessageBox.confirm('确定要清除此 API Key/接口密钥吗？此操作不可恢复。', '确认删除', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
       type: 'warning',
     })
     await store.deleteKey(token)

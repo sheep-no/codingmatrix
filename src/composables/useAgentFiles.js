@@ -145,11 +145,12 @@ export function useAgentFiles() {
   function selectFile(file) {
     if (!file?.path) {
       selectedFile.value = file || null
-      return
+      return selectedFile.value
     }
     selectedFile.value = file.content !== undefined
       ? file
       : generatedFiles.value.find(item => item.path === file.path) || file
+    return selectedFile.value
   }
 
   function getLanguage(filePath) {

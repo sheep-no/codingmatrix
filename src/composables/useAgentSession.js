@@ -25,6 +25,8 @@ export function useAgentSession() {
       })
     },
     loadSessionHistory: (...args) => store.loadSessionHistory(...args),
+    loadCurrentSessionId: (...args) => store.loadCurrentSessionId(...args),
+    mergeRemoteSessions: (...args) => store.mergeRemoteSessions(...args),
     createNewSession: (...args) => store.createNewSession(...args),
     switchSession: (...args) => store.switchSession(...args),
     deleteSession: (...args) => store.deleteSession(...args),

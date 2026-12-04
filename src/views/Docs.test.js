@@ -1,9 +1,11 @@
 import { mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import Docs from './Docs.vue'
 
-function mountDocs() {
+function mountDocs(options = {}) {
   return mount(Docs, {
+    ...options,
     global: {
       stubs: {
         'router-link': { template: '<a href="/"><slot /></a>' }
@@ -14,11 +16,20 @@ function mountDocs() {
 
 describe('Docs workbench guide', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/docs')
     global.IntersectionObserver = class {
       observe() {}
       unobserve() {}
       disconnect() {}
     }
+    Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+      configurable: true,
+      value: vi.fn()
+    })
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
   })
 
   it('keeps unique section ids for every sidebar link', () => {
@@ -44,5 +55,27 @@ describe('Docs workbench guide', () => {
     expect(text).toContain('Nginx 配置')
     expect(text.includes('Architect Agent')).toBe(false)
     expect(text.includes('GirlAI')).toBe(false)
+  })
+
+  it('scrolls to the section from the initial hash', async () => {
+    window.history.replaceState(null, '', '/docs#security')
+    const wrapper = mountDocs({ attachTo: document.body })
+
+    await nextTick()
+    await nextTick()
+
+    expect(HTMLElement.prototype.scrollTo).toHaveBeenCalled()
+    expect(wrapper.find('a[href="#security"]').classes()).toContain('active')
+    wrapper.unmount()
+  })
+
+  it('updates the address hash when a sidebar link is clicked', async () => {
+    const wrapper = mountDocs({ attachTo: document.body })
+
+    await wrapper.find('a[href="#security"]').trigger('click')
+
+    expect(window.location.hash).toBe('#security')
+    expect(HTMLElement.prototype.scrollTo).toHaveBeenCalled()
+    wrapper.unmount()
   })
 })

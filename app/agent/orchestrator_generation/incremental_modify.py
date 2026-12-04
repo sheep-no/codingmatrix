@@ -441,6 +441,11 @@ class IncrementalModifyMixin:
             "generated_files": self.generated_files,
             "errors": self.errors,
             "warnings": self.warnings,
+            "cost": (
+                self.cost_tracker.get_summary()
+                if getattr(self, "cost_tracker", None)
+                else {}
+            ),
             "changes": {
                 "added": len(add_files),
                 "modified": len(modify_files),
@@ -1057,6 +1062,7 @@ class IncrementalModifyMixin:
         """使用指定模型生成单个文件"""
         from app.agent.spec_first_generator import SpecFirstGenerator
         from app.agent.utils import (
+            describe_agent,
             extract_engineer_content,
             is_metadata_file,
             is_package_entry_file,
@@ -1068,7 +1074,7 @@ class IncrementalModifyMixin:
         description = file_info.get("description", f"生成 {file_path}")
         original_content = file_info.get("original_content", "")
 
-        self._report_model_info(engineer.name if hasattr(engineer, 'name') else str(engineer), model_name)
+        self._report_model_info(describe_agent(engineer), model_name)
         combined_context = {**project_context}
 
         # 注入上游文件内容

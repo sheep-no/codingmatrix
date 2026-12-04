@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useUserStore } from '../stores/user.js'
+import { TOOL_ROUTE_ALIASES } from '../utils/toolRoutes.js'
+import { rememberLoginRedirect } from '../utils/loginRedirect.js'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -15,10 +17,22 @@ const router = createRouter({
       redirect: '/agent'
     },
     {
+      path: '/projects',
+      redirect: '/agent'
+    },
+    {
+      path: '/code-review',
+      redirect: '/agent'
+    },
+    {
       path: '/workflow',
       name: 'workflow',
       component: () => import('../views/Workflow.vue'),
       meta: { requiresAuth: true }
+    },
+    {
+      path: '/workflows',
+      redirect: '/workflow'
     },
     {
       path: '/ppt-generate',
@@ -89,6 +103,14 @@ const router = createRouter({
       meta: { requiresAuth: true }
     },
     {
+      path: '/charts',
+      redirect: '/chart-editor'
+    },
+    ...Object.entries(TOOL_ROUTE_ALIASES).map(([path, tool]) => ({
+      path,
+      redirect: { path: '/', query: { tool } }
+    })),
+    {
       path: '/capabilities',
       name: 'capabilities',
       component: () => import('../views/CapabilityCenter.vue'),
@@ -104,7 +126,7 @@ const router = createRouter({
 
 export function resolveRouteAccess(to, token, permissionLevel) {
   if (to.meta.requiresAuth && !token) {
-    return { name: 'home', query: { redirect: to.fullPath } }
+    return { name: 'home', query: { redirect: to.fullPath, login_required: '1' } }
   }
 
   if (to.meta.requiresSuper && !['admin', 'superadmin'].includes(permissionLevel)) {
@@ -120,12 +142,19 @@ export function resolveRouteAccess(to, token, permissionLevel) {
 }
 
 // 路由守卫：认证 + 权限验证 (v5.0.2 修复：从 Pinia store 读取 token)
-router.beforeEach((to, from, next) => {
+router.beforeEach(async (to) => {
   const userStore = useUserStore()
-  const token = userStore.getAccessToken() || localStorage.getItem('access_token')
+  if (to.meta.requiresAuth) {
+    // 直接访问受保护页面时，先完成 refresh token 换新，避免用过期 token 误判登录态。
+    await userStore.restoreUser()
+  }
+  const token = userStore.getAccessToken()
   const permissionLevel = userStore.permissionLevel || localStorage.getItem('permission_level')
   const access = resolveRouteAccess(to, token, permissionLevel)
-  next(access === true ? undefined : access)
+  if (access?.query?.login_required === '1') {
+    rememberLoginRedirect(to.fullPath)
+  }
+  return access
 })
 
 export default router

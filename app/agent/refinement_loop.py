@@ -128,7 +128,9 @@ class RefinementLoop:
         target_model = model_name or self.default_model
         from app.agent.orchestrator import LayeredModelRouter
         model_config = LayeredModelRouter.get_model_config(target_model)
-        content = initial_content
+        from app.agent.utils import strip_leading_file_label
+
+        content = strip_leading_file_label(initial_content, file_path)
         all_issues: list[ValidationIssue] = []
         issues_fixed = 0
         blocking: list[ValidationIssue] = []
@@ -205,6 +207,9 @@ class RefinementLoop:
                     continue
 
                 new_content = self._clean_code_block(new_content)
+                from app.agent.utils import strip_leading_file_label
+
+                new_content = strip_leading_file_label(new_content, file_path)
 
                 # Step 6: 验证修复是否有效（内容确实改变了）
                 if new_content.strip() == content.strip():

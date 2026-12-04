@@ -17,6 +17,6 @@ fi
 # 创建日志目录
 mkdir -p logs
 
-# 启动应用
+# 启动应用：仅监听回环，对外统一由 Nginx / Vite 代理暴露，避免绕过入口直连后端
 echo "启动 FastAPI 应用..."
-python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000

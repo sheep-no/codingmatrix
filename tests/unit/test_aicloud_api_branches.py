@@ -445,7 +445,9 @@ async def test_get_reviews_status_filter_optional(test_db):
     )
     await test_db.commit()
 
-    all_reviews = await api.get_reviews(status_filter=None, db=test_db, user_id=40)
+    all_reviews = await api.get_reviews(
+        status_filter=None, mine=True, db=test_db, user_id=40
+    )
     assert {r.id for r in all_reviews} == {"r-a", "r-b"}
 
 
@@ -469,7 +471,7 @@ async def test_approve_missing_and_non_write(test_db, monkeypatch):
     )
     await test_db.commit()
     result = await api.approve_review_endpoint(
-        ReviewActionRequest(review_id="r-read"), db=test_db, user_id=50
+        ReviewActionRequest(review_id="r-read"), db=test_db, user_id=51
     )
     assert result["status"] == "approved"
 
@@ -488,7 +490,7 @@ async def test_approve_write_without_content_skips_disk(test_db):
     )
     await test_db.commit()
     result = await api.approve_review_endpoint(
-        ReviewActionRequest(review_id="r-empty"), db=test_db, user_id=51
+        ReviewActionRequest(review_id="r-empty"), db=test_db, user_id=52
     )
     assert result["review_id"] == "r-empty"
 
@@ -514,7 +516,7 @@ async def test_approve_write_generic_failure(test_db, monkeypatch):
     await test_db.commit()
     with pytest.raises(HTTPException) as exc:
         await api.approve_review_endpoint(
-            ReviewActionRequest(review_id="r-disk"), db=test_db, user_id=52
+            ReviewActionRequest(review_id="r-disk"), db=test_db, user_id=53
         )
     assert exc.value.status_code == 500
 
@@ -538,7 +540,7 @@ async def test_approve_returns_none_after_recheck(test_db, monkeypatch):
     monkeypatch.setattr(api, "approve_review", _none)
     with pytest.raises(HTTPException) as exc:
         await api.approve_review_endpoint(
-            ReviewActionRequest(review_id="r-gone"), db=test_db, user_id=53
+            ReviewActionRequest(review_id="r-gone"), db=test_db, user_id=54
         )
     assert exc.value.status_code == 404
 
@@ -568,7 +570,7 @@ async def test_reject_missing_and_none(test_db, monkeypatch):
     monkeypatch.setattr(api, "reject_review", _none)
     with pytest.raises(HTTPException) as exc:
         await api.reject_review_endpoint(
-            ReviewActionRequest(review_id="r-rej"), db=test_db, user_id=60
+            ReviewActionRequest(review_id="r-rej"), db=test_db, user_id=61
         )
     assert exc.value.status_code == 404
 
@@ -588,7 +590,7 @@ async def test_reject_success(test_db):
     result = await api.reject_review_endpoint(
         ReviewActionRequest(review_id="r-rej-ok", reason="no"),
         db=test_db,
-        user_id=61,
+        user_id=62,
     )
     assert result["status"] == "rejected"
 
@@ -883,7 +885,7 @@ async def test_approve_write_path_security_error_logs(test_db, monkeypatch):
 
     with pytest.raises(HTTPException) as exc:
         await api.approve_review_endpoint(
-            ReviewActionRequest(review_id="r-sec"), db=test_db, user_id=114
+            ReviewActionRequest(review_id="r-sec"), db=test_db, user_id=115
         )
     assert exc.value.status_code == 403
     assert logged

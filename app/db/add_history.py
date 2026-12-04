@@ -64,11 +64,16 @@ async def save_history_to_db(
         thinking: Optional[str] = None,
         commit: bool = True,
         metadata: Optional[dict[str, Any]] = None,
+        model: Optional[str] = None,
+        token_usage: int = 0,
+        prompt_tokens: int = 0,
+        completion_tokens: int = 0,
 ) -> int:
     """
     保存历史记录到数据库
     - 如果 conversation_id 为 None，创建新对话（并发安全）
     - 如果 conversation_id 有值，续接对话
+    - token 用量随记录落库，供 /agent/token-usage 聚合
     """
 
     lock = _conversation_id_locks.setdefault(user_id, asyncio.Lock()) \
@@ -96,6 +101,10 @@ async def save_history_to_db(
             response=response,
             thinking=thinking,
             title=prompt[:100],
+            model=model,
+            token_usage=token_usage,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
             metadata_json=json.dumps(metadata, ensure_ascii=False) if metadata else None,
         )
         db.add(history)

@@ -43,8 +43,7 @@ async def test_generate_project_error_detail_hides_internal(monkeypatch):
     async def _fail(*args, **kwargs):
         raise RuntimeError(INTERNAL)
 
-    monkeypatch.setattr(generate_endpoints, "ProjectGeneratorAgent", lambda **_: types.SimpleNamespace())
-    monkeypatch.setattr(generate_endpoints, "_build_agent_config", lambda *a, **k: None)
+    monkeypatch.setattr(generate_endpoints, "OrchestratorAgent", lambda **_: types.SimpleNamespace())
     monkeypatch.setattr(generate_endpoints, "run_workflow", _fail)
 
     with pytest.raises(HTTPException) as exc:

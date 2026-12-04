@@ -33,6 +33,25 @@ async def test_change_log_truncates_to_max(monkeypatch):
     assert manager.get_limit("free") == 4
 
 
+async def test_update_limit_rejects_unknown_roles():
+    manager = ConcurrentLimitManager()
+    original = manager.get_limit("free")
+
+    with pytest.raises(ValueError, match="未知的用户角色"):
+        await manager.update_limit("user", 12, "admin")
+
+    assert manager.get_limit("free") == original
+    assert manager._change_log == []
+
+
+async def test_update_limit_normalizes_role_name():
+    manager = ConcurrentLimitManager()
+
+    await manager.update_limit("  SUPERADMIN ", 12, "admin")
+
+    assert manager.get_limit("superadmin") == 12
+
+
 async def test_get_recommended_limits_without_monitor():
     manager = ConcurrentLimitManager()
     result = await manager.get_recommended_limits()

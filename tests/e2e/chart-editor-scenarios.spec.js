@@ -102,6 +102,15 @@ async function uploadSalesData(editorPage) {
   await expect(editorPage.locator('.data-item')).toContainText('sales.json')
 }
 
+async function uploadChineseCsv(editorPage, name = 'reload.csv') {
+  await editorPage.locator('input[type="file"]').first().setInputFiles({
+    name,
+    mimeType: 'text/csv',
+    buffer: Buffer.from('月份,销售额,利润\n1月,1200,300\n2月,1500,420\n', 'utf8'),
+  })
+  await expect(editorPage.locator('.data-item').filter({ hasText: name })).toHaveCount(1)
+}
+
 test.describe('图表编辑器浏览器场景', () => {
   test.describe.configure({ mode: 'serial' })
   test.use({ viewport: { width: 1400, height: 900 } })
@@ -140,7 +149,7 @@ test.describe('图表编辑器浏览器场景', () => {
     editor = await returnAndReopen(page, editor)
     await expect(editor.locator('.data-item')).toContainText('sales.json')
     await expect(editor.locator('.chart-preview-title')).toHaveText(title)
-    await expect(editor.getByText('需要重新选择文件')).toBeVisible()
+    await expect(editor.getByText('刷新后需重新上传文件').first()).toBeVisible()
     await expect(editor.locator('.chart-type-card', { hasText: '折线图' })).toHaveClass(/active/)
   })
 
@@ -163,7 +172,7 @@ test.describe('图表编辑器浏览器场景', () => {
     await expect(editor.getByRole('heading', { name: '图表编辑器' })).toBeVisible({ timeout: 15000 })
     await expect(editor.locator('.chart-preview-title')).toHaveText(title)
     await expect(editor.locator('.data-item')).toContainText('sales.json')
-    await expect(editor.getByText('需要重新选择文件')).toBeVisible()
+    await expect(editor.getByText('刷新后需重新上传文件').first()).toBeVisible()
 
     await uploadSalesData(editor)
     await expect(editor.locator('.data-item')).toContainText('3 行 · 2 字段')
@@ -177,5 +186,24 @@ test.describe('图表编辑器浏览器场景', () => {
     await expect(editor.locator('.chart-preview-title')).toHaveText(midTitle)
     await expect(editor.getByPlaceholder('图表标题')).toBeEnabled()
     await expect(editor.locator('.data-item')).toContainText('sales.json')
+  })
+
+  test('UTF-8 中文 CSV 表头不乱码，并可直接配置字段', async ({ page }) => {
+    test.setTimeout(90000)
+    await loginOnFrontend(page)
+    await clearChartDrafts(page)
+    await page.goto('/', { waitUntil: 'domcontentloaded' })
+
+    const editor = await openChartEditor(page)
+    await uploadChineseCsv(editor)
+    await editor.locator('.data-item').filter({ hasText: 'reload.csv' }).click()
+
+    const fieldNames = await editor.locator('#chart-xAxis option').allTextContents()
+    expect(fieldNames).toEqual(['选择字段', '月份', '销售额', '利润'])
+    await expect(editor.getByText('2 行 · 3 字段')).toBeVisible()
+
+    await editor.getByRole('button', { name: '添加图表' }).click()
+    await expect(editor.locator('.chart-preview-item')).toHaveCount(1)
+    await expect(editor.locator('.chart-container canvas')).toBeVisible()
   })
 })

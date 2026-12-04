@@ -8,6 +8,7 @@
 import threading
 
 import pytest
+from fastapi import HTTPException
 
 import app.api.v1.aiGeneratorPptx as pptx_api
 from app.utils.pptx import custom_template
@@ -39,10 +40,10 @@ async def test_upload_custom_template_parses_off_event_loop(tmp_path, monkeypatc
     # 端点在函数内导入，patch 包模块属性即可生效
     monkeypatch.setattr(custom_template, "CustomTemplateParser", _FakeParser)
 
-    result = await pptx_api.upload_custom_template(
-        file=_FakeUpload(), name="t", token={"sub": "u1"}
-    )
+    with pytest.raises(HTTPException) as exc:
+        await pptx_api.upload_custom_template(
+            file=_FakeUpload(), name="t", token={"sub": "u1"}
+        )
 
-    assert result["config"] is None
-    assert "template-offloaded" in result["message"]
+    assert exc.value.status_code == 400
     assert seen["thread"] is not threading.main_thread()

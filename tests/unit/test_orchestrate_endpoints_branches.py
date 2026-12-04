@@ -140,6 +140,12 @@ def test_generation_result_error_variants():
         )
         == "API Key 认证失败"
     )
+    assert (
+        endpoints._generation_result_error(
+            {"success": False, "validation_pending": True}
+        )
+        == "项目生成完成，静态校验通过；运行时测试未执行"
+    )
 
 
 @pytest.mark.asyncio
@@ -698,6 +704,28 @@ async def test_stream_success_reports_generation_error(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_stream_pending_validation_completes_without_error(monkeypatch, tmp_path):
+    pending = dict(
+        RESULT,
+        success=False,
+        validation_pending=True,
+        files=[{"path": "main.py"}],
+    )
+    db, sm, _, _ = _patch_stream_common(monkeypatch, tmp_path, work_result=pending)
+
+    response = await endpoints.orchestrate_project_stream(
+        OrchestratorRequest(requirement="build", enable_skills=False),
+        ConnectedRequest(),
+        {"sub": "1", "role": "user"},
+        db,
+    )
+    events = await _drain(response)
+
+    assert sm.complete_session.await_args.kwargs["errors"] is None
+    assert any('"type": "done"' in event for event in events)
+
+
+@pytest.mark.asyncio
 async def test_stream_unexpected_failure_marks_session_failed(monkeypatch, tmp_path):
     db, sm, _, _ = _patch_stream_common(
         monkeypatch, tmp_path, work_error=RuntimeError("kaboom")
@@ -1090,6 +1118,7 @@ async def test_supersede_running_generation_cancels_and_commits(monkeypatch):
 
     assert event.is_set()
     assert session.status == "cancelled"
+    assert session.lifecycle_status == "archived"
     assert session.error_message == "replaced"
     db.commit.assert_awaited_once()
     assert "sess" not in endpoints._approval_queues
@@ -1106,6 +1135,7 @@ async def test_supersede_running_generation_swallows_cleanup_errors(monkeypatch)
     await endpoints._supersede_running_generation(db, session)
 
     assert session.status == "cancelled"
+    assert session.lifecycle_status == "archived"
     db.commit.assert_awaited_once()
 
 
@@ -1186,6 +1216,8 @@ async def test_stop_project_cancels_cleans_and_reports(db, monkeypatch):
     assert event.is_set()
     sm.cancel_session.assert_awaited_once_with("2_proj")
     assert "2_proj" not in sm._active_sessions
+    refreshed = await endpoints.get_user_session("2_proj", {"sub": "2"}, db)
+    assert refreshed["lifecycle_status"] == "archived"
 
 
 @pytest.mark.asyncio
@@ -1203,6 +1235,7 @@ async def test_stop_project_reports_cleanup_failure(db, monkeypatch):
     assert result["files_deleted"] is False
     refreshed = await endpoints.get_user_session("2_fail", {"sub": "2"}, db)
     assert refreshed["error_message"] == "用户停止（文件清理失败）"
+    assert refreshed["lifecycle_status"] == "archived"
 
 
 @pytest.mark.asyncio
@@ -1283,7 +1316,7 @@ async def test_search_sessions_parses_key_value_fallback(db, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_search_sessions_llm_failure_returns_zero_scores(db, monkeypatch):
+async def test_search_sessions_llm_failure_returns_lexical_scores(db, monkeypatch):
     from types import SimpleNamespace as NS
 
     rows = [
@@ -1298,7 +1331,7 @@ async def test_search_sessions_llm_failure_returns_zero_scores(db, monkeypatch):
     response = await endpoints.search_sessions(
         SearchSessionsRequest(query="login", limit=10), {"sub": "2"}, db
     )
-    assert response.matches[0].relevance_score == 0.0
+    assert response.matches[0].relevance_score > 0.0
 
 
 @pytest.mark.asyncio
@@ -1444,6 +1477,28 @@ async def test_session_payload_reconnectable_states(monkeypatch):
 
     monkeypatch.setattr(endpoints, "_active_tasks", {})
     assert endpoints._session_payload(SimpleNamespace(**base))["reconnectable"] is False
+
+
+def test_session_payload_serializes_utc_and_legacy_pending_status():
+    base = dict(
+        session_id="s", requirement="r", status="failed", output_dir="2/s",
+        files_generated=1, files_total=1,
+        error_message="项目生成完成，静态校验通过；运行时测试未执行",
+        created_at=datetime(2026, 12, 3, 9, 13, 23, 886107),
+        last_activity_at=datetime(2026, 12, 3, 9, 20, 35, 554136),
+        completed_at=datetime(2026, 12, 3, 9, 20, 35, 554136),
+        lifecycle_status="terminal", retention_class="standard",
+        pinned=False, archived_at=None, purge_after=None,
+    )
+
+    payload = endpoints._session_payload(SimpleNamespace(**base))
+
+    # 旧数据里静态通过、运行时待验证的失败会话按已完成展示，避免状态与文案矛盾。
+    assert payload["status"] == "completed"
+    assert payload["created_at"] == "2026-12-03T09:13:23.886107Z"
+    assert payload["updated_at"] == "2026-12-03T09:20:35.554136Z"
+    assert payload["completed_at"] == "2026-12-03T09:20:35.554136Z"
+    assert payload["error_message"] is None
 
 
 # ---------------------------------------------------------------------------
@@ -1630,12 +1685,18 @@ async def test_concurrent_limit_endpoints(monkeypatch):
     max_limit = ConcurrentLimitManager.MAX_LIMIT
     with pytest.raises(HTTPException) as error:
         await endpoints.update_concurrent_limits(
-            "user", max_limit + 1, {"sub": "admin"}
+            "free", max_limit + 1, {"sub": "admin"}
         )
     assert error.value.status_code == 400
     assert str(max_limit) in error.value.detail
 
-    updated = await endpoints.update_concurrent_limits("user", 2, {"sub": "admin"})
+    with pytest.raises(HTTPException) as error:
+        await endpoints.update_concurrent_limits("user", 2, {"sub": "admin"})
+    assert error.value.status_code == 400
+    assert "角色" in error.value.detail
+    manager.update_concurrent_limit.assert_not_awaited()
+
+    updated = await endpoints.update_concurrent_limits("free", 2, {"sub": "admin"})
     assert updated["new_limit"] == 2
 
     recommended = await endpoints.get_recommended_limits({"sub": "1"})
@@ -1734,6 +1795,51 @@ async def test_session_action_rejects_bad_identity():
 
 
 @pytest.mark.asyncio
+async def test_session_action_requires_explicit_action():
+    with pytest.raises(HTTPException) as error:
+        await endpoints.session_action_endpoint(
+            "sess-1", None, {"sub": "2"}, None, payload=None
+        )
+    assert error.value.status_code == 400
+    assert "action" in error.value.detail
+
+
+@pytest.mark.asyncio
+async def test_session_action_accepts_body_action(monkeypatch):
+    _reset_state(monkeypatch)
+    monkeypatch.setattr(endpoints, "_pending_stream_owners", {"sess-1": "2"})
+    monkeypatch.setattr(endpoints, "_cancel_active_generation", AsyncMock(return_value=False))
+    sm = _sm()
+    monkeypatch.setattr(endpoints, "get_session_manager", AsyncMock(return_value=sm))
+    monkeypatch.setattr(
+        "app.utils.dynamic_concurrent.ConcurrentLimitManager",
+        lambda: SimpleNamespace(unregister_session=lambda role: None),
+    )
+
+    result = await endpoints.session_action_endpoint(
+        "sess-1", None, {"sub": "2"}, _db(_result(None)), payload={"action": "cancel"}
+    )
+
+    assert result["status"] == "cancelled"
+    sm.cancel_session.assert_awaited_once_with("sess-1")
+
+
+@pytest.mark.asyncio
+async def test_session_action_rejects_body_action_when_query_conflicts(monkeypatch):
+    _reset_state(monkeypatch)
+    monkeypatch.setattr(endpoints, "_pending_stream_owners", {"sess-1": "2"})
+    sm = _sm()
+    monkeypatch.setattr(endpoints, "get_session_manager", AsyncMock(return_value=sm))
+
+    with pytest.raises(HTTPException) as error:
+        await endpoints.session_action_endpoint(
+            "sess-1", "cancel", {"sub": "2"}, None, payload={"action": "pause"}
+        )
+    assert error.value.status_code == 400
+    sm.cancel_session.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_session_action_resume_and_unknown(monkeypatch):
     _reset_state(monkeypatch)
     monkeypatch.setattr(endpoints, "_pending_stream_owners", {"sess-1": "2"})
@@ -1806,6 +1912,7 @@ async def test_session_action_cancel_with_session_row(monkeypatch):
     assert result["files_deleted"] is True
     assert event.is_set()
     assert row.status == "cancelled"
+    assert row.lifecycle_status == "archived"
     assert row.error_message == "用户取消"
     assert "sess-1" not in sm._active_sessions
 
@@ -2428,29 +2535,51 @@ async def test_token_usage_rejects_bad_identity():
 
 @pytest.mark.asyncio
 async def test_token_usage_aggregates_rows(db):
-    totals = SimpleNamespace(
-        total_tokens=100, total_prompt_tokens=60,
-        total_completion_tokens=40, total_messages=5,
-    )
-    today = SimpleNamespace(today_tokens=10)
-    month = SimpleNamespace(month_tokens=50)
-    model_result = MagicMock()
-    model_result.all.return_value = [
-        SimpleNamespace(model="m1", model_tokens=70),
-        SimpleNamespace(model="m2", model_tokens=None),
-    ]
+    def _totals(tokens, prompt, completion):
+        return SimpleNamespace(
+            total_tokens=tokens,
+            prompt_tokens=prompt,
+            completion_tokens=completion,
+        )
+
+    def _scalar(value):
+        return SimpleNamespace(scalar=lambda: value)
+
+    def _models(rows):
+        result = MagicMock()
+        result.all.return_value = rows
+        return result
+
+    # 每张表 5 次查询：总量、消息计数、今日、本月、按模型；
+    # 顺序为 ChatHistory -> History -> AgentTokenUsage（Agent 表不计消息数）。
     db.execute = AsyncMock(side_effect=[
-        SimpleNamespace(first=lambda: totals),
-        SimpleNamespace(first=lambda: today),
-        SimpleNamespace(first=lambda: month),
-        model_result,
+        SimpleNamespace(first=lambda: _totals(100, 60, 40)),
+        _scalar(5),
+        _scalar(10),
+        _scalar(50),
+        _models([SimpleNamespace(model="m1", model_tokens=70)]),
+        SimpleNamespace(first=lambda: _totals(200, 120, 80)),
+        _scalar(3),
+        _scalar(20),
+        _scalar(90),
+        _models([SimpleNamespace(model="m1", model_tokens=30),
+                 SimpleNamespace(model="m2", model_tokens=None)]),
+        SimpleNamespace(first=lambda: _totals(21998, 15000, 6998)),
+        _scalar(6),
+        _scalar(40),
+        _models([SimpleNamespace(model="m1", model_tokens=500),
+                 SimpleNamespace(model="agent-model", model_tokens=21498)]),
     ])
 
     result = await endpoints.get_token_usage_stats({"sub": "2"}, db)
-    assert result.total_tokens == 100
-    assert result.today_tokens == 10
-    assert result.this_month_tokens == 50
-    assert result.by_model == {"m1": 70, "m2": 0}
+    assert result.total_tokens == 22298
+    assert result.prompt_tokens == 15180
+    assert result.completion_tokens == 7118
+    # Agent 生成任务的 token 不计入对话消息数。
+    assert result.total_messages == 11
+    assert result.today_tokens == 36
+    assert result.this_month_tokens == 180
+    assert result.by_model == {"m1": 600, "m2": 0, "agent-model": 21498}
 
 
 @pytest.mark.asyncio
@@ -2459,6 +2588,50 @@ async def test_token_usage_falls_back_to_defaults(db):
     monkeypatch_result = await endpoints.get_token_usage_stats({"sub": "2"}, db)
     assert monkeypatch_result.total_tokens == 0
     assert monkeypatch_result.by_model == {}
+
+
+@pytest.mark.asyncio
+async def test_token_usage_keeps_prompt_completion_consistent_with_total(db):
+    """部分历史行只写 total；聚合结果应保持 总额 = 输入 + 输出。"""
+
+    def _totals(tokens, prompt, completion):
+        return SimpleNamespace(
+            total_tokens=tokens,
+            prompt_tokens=prompt,
+            completion_tokens=completion,
+        )
+
+    def _scalar(value):
+        return SimpleNamespace(scalar=lambda: value)
+
+    def _models(rows):
+        result = MagicMock()
+        result.all.return_value = rows
+        return result
+
+    db.execute = AsyncMock(side_effect=[
+        SimpleNamespace(first=lambda: _totals(100, 0, 0)),
+        _scalar(1),
+        _scalar(0),
+        _scalar(0),
+        _models([]),
+        SimpleNamespace(first=lambda: _totals(0, 30, 20)),
+        _scalar(1),
+        _scalar(0),
+        _scalar(0),
+        _models([]),
+        SimpleNamespace(first=lambda: _totals(0, 0, 0)),
+        _scalar(0),
+        _scalar(0),
+        _models([]),
+    ])
+
+    result = await endpoints.get_token_usage_stats({"sub": "2"}, db)
+
+    assert result.total_tokens == 150
+    assert result.prompt_tokens == 30
+    assert result.completion_tokens == 120
+    assert result.total_tokens == result.prompt_tokens + result.completion_tokens
 
 
 # ---------------------------------------------------------------------------
@@ -2837,7 +3010,7 @@ async def test_search_sessions_falls_back_when_json_shape_invalid(db, monkeypatc
     response = await endpoints.search_sessions(
         SearchSessionsRequest(query="login", limit=10), {"sub": "2"}, db
     )
-    assert response.matches[0].relevance_score == 0.0
+    assert response.matches[0].relevance_score > 0.0
 
 
 @pytest.mark.asyncio

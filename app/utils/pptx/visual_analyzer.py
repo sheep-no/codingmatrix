@@ -115,19 +115,26 @@ class PPTVisualAnalyzer:
             logger.error(f"分析幻灯片 {slide_number} 失败：{e}")
             return None
 
-    async def analyze_all_slides(self) -> PPTAnalysisResult:
-        """
-        分析所有幻灯片
+    async def analyze_slides(
+        self,
+        start_slide: int = 1,
+        max_slides: Optional[int] = None,
+    ) -> PPTAnalysisResult:
+        """分析指定范围的幻灯片，供整份分析分页调用。"""
+        total_slides = len(self.renderer.prs.slides)
+        start = max(1, int(start_slide or 1))
+        start = min(start, total_slides + 1)
+        if max_slides is None:
+            end = total_slides
+        else:
+            end = min(total_slides, start + max(0, int(max_slides)) - 1)
 
-        Returns:
-            分析结果
-        """
-        result = PPTAnalysisResult(total_slides=len(self.renderer.prs.slides))
+        result = PPTAnalysisResult(total_slides=total_slides)
 
         all_fonts = set()
         all_colors = set()
 
-        for i in range(1, result.total_slides + 1):
+        for i in range(start, end + 1):
             style_info = await self.analyze_slide(i)
             if style_info:
                 result.slides.append(style_info)
@@ -141,6 +148,15 @@ class PPTVisualAnalyzer:
         result.style_summary = self._generate_style_summary(result)
 
         return result
+
+    async def analyze_all_slides(self) -> PPTAnalysisResult:
+        """
+        分析所有幻灯片
+
+        Returns:
+            分析结果
+        """
+        return await self.analyze_slides()
 
     async def _analyze_with_vision(self, image_bytes: bytes, slide_number: int) -> str:
         """

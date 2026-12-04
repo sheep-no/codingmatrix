@@ -35,8 +35,7 @@ except Exception as e:  # pragma: no cover - .env 读取失败的环境
     logging.getLogger(__name__).error(f"加载.env 文件失败：{e}")
 
 import starlette.middleware.gzip as _starlette_gzip
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
 from slowapi.middleware import SlowAPIASGIMiddleware
 from sqlalchemy import delete
@@ -78,7 +77,9 @@ from app.core.logging_config import setup_logging
 from app.db.database import async_session
 from app.db.scheduler import start_scheduler, stop_scheduler
 from app.db.session_recovery import reconcile_interrupted_sessions
+from app.middleware.cors import StrictCORSMiddleware
 from app.middleware.feature_switch import FeatureSwitchMiddleware
+from app.middleware.head_support import HeadSupportMiddleware
 from app.middleware.input_validator import InputValidatorMiddleware
 from app.middleware.rate_limiter import RateLimitMiddleware
 from app.middleware.response_start_dedup import ResponseStartDedupMiddleware
@@ -89,7 +90,9 @@ from app.utils.cache import get_cache_manager
 from app.utils.error_handler import register_exception_handlers
 from app.utils.logging import RequestLoggingMiddleware
 from app.utils.performance_monitor import setup_performance_monitoring
+from app.utils.permissions import is_admin
 from app.utils.rate_limiter import init_rate_limit
+from app.utils.security import verify_token
 
 # Alembic 迁移导入
 from migrations.runner import run_async_migrations
@@ -211,7 +214,15 @@ async def _cleanup_http_client():
     except Exception as e:
         logger.warning(f"HTTP 客户端清理失败: {e}")
 
-app = FastAPI(lifespan=lifespan, docs_url="/api/docs", redoc_url="/api/redoc", openapi_url="/api/openapi.json")
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.get("/api/openapi.json", include_in_schema=False)
+async def protected_openapi(token: dict = Depends(verify_token)):
+    """Expose the API schema to administrators only."""
+    if not is_admin(token.get("permission_level", "")):
+        raise HTTPException(status_code=403, detail="需要管理员权限")
+    return app.openapi()
 
 # 注册统一异常处理器
 register_exception_handlers(app)
@@ -222,7 +233,7 @@ register_exception_handlers(app)
 init_rate_limit(app)
 
 app.add_middleware(
-    CORSMiddleware,
+    StrictCORSMiddleware,
     allow_origins=settings.CORS_ORIGINS.split(","),
     allow_credentials=True,
     allow_methods=["*"],
@@ -262,6 +273,9 @@ _starlette_gzip.DEFAULT_EXCLUDED_CONTENT_TYPES = (
     "application/x-ndjson",
 )
 app.add_middleware(GZipMiddleware, minimum_size=500)
+
+# HEAD 探活统一复用 GET 路由，只丢弃响应体，避免 405/404 被误判为故障。
+app.add_middleware(HeadSupportMiddleware)
 
 # 性能监控中间件
 setup_performance_monitoring(app, slow_threshold=1.0)

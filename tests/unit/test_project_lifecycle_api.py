@@ -120,3 +120,31 @@ async def test_complete_project_sets_timezone_aware_completed_at(db, tmp_path, m
     assert result["status"] == "completed"
     assert session.completed_at is not None
     assert session.completed_at.tzinfo is not None
+    assert session.lifecycle_status == "terminal"
+
+
+@pytest.mark.asyncio
+async def test_complete_project_records_actual_file_count(db, tmp_path, monkeypatch):
+    from app.api.v1.ai_agent import orchestrate_endpoints
+
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    (project_dir / "index.html").write_text("<main />", encoding="utf-8")
+    monkeypatch.setattr(orchestrate_endpoints, "cleanup_session_files", lambda *_a, **_k: True)
+    session = ProjectSession(
+        session_id="2_count",
+        user_id="2",
+        requirement="hello",
+        output_dir=str(project_dir),
+        status="running",
+        lifecycle_status="active",
+    )
+    db.add(session)
+    await db.flush()
+
+    await orchestrate_endpoints.complete_project(
+        "2_count", token={"sub": "2"}, db=db
+    )
+
+    assert session.files_generated == 1
+    assert session.files_total == 1

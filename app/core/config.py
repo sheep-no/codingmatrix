@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     # 部署提交号，由部署脚本注入；/health 暴露以便核对线上版本。
     GIT_COMMIT: str = ""
     ENABLE_SCHEDULER: bool = False
+    # /health 的内存水位告警阈值，避免进程存活但即将 OOM 时仍回报 healthy。
+    MEMORY_ALERT_PERCENT: float = 90.0
+    MEMORY_CRITICAL_PERCENT: float = 95.0
 
     LOG_LEVEL: str = "INFO"
     LOG_RETENTION_DAYS: int = 30

@@ -15,6 +15,7 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 security = HTTPBearer()
+optional_security = HTTPBearer(auto_error=False)
 metrics_security = HTTPBearer(auto_error=False)
 WS_TOKEN_EXPIRED = 4001
 WS_TOKEN_REFRESH_EXPIRED = 4003
@@ -139,8 +140,8 @@ def _decode_and_validate_token(token: str, verify_expiry: bool = True) -> tuple[
     return True, payload, None, None
 
 
-async def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
-    token = credentials.credentials
+async def _verify_access_token_value(token: str) -> dict:
+    """校验 access token 并返回 payload，供必选/可选鉴权依赖复用。"""
     success, payload, error_code, error_msg = _decode_and_validate_token(token)
 
     if not success:
@@ -165,6 +166,22 @@ async def verify_token(credentials: HTTPAuthorizationCredentials = Depends(secur
     set_user_id(payload.get("sub"))
 
     return payload
+
+
+async def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
+    return await _verify_access_token_value(credentials.credentials)
+
+
+async def optional_verify_token(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(optional_security),
+) -> Optional[dict]:
+    """有 Bearer 时按正常规则校验，没有 Bearer 时返回 None。
+
+    供登出这类允许 Cookie 会话的端点使用：缺少 Bearer 不能由依赖层直接 401。
+    """
+    if credentials is None:
+        return None
+    return await _verify_access_token_value(credentials.credentials)
 
 
 async def verify_metrics_access(

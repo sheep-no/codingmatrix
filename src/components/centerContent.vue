@@ -217,6 +217,37 @@
                       <span>下载项目</span>
                     </button>
                   </div>
+
+                  <div
+                    v-if="!message.isStreaming && message.response && !message.requestError && !message.isProjectGenerator"
+                    class="message-reply-actions"
+                  >
+                    <button
+                      type="button"
+                      class="message-reply-btn"
+                      :aria-label="isCopiedMessage(message) ? '已复制回答' : '复制回答'"
+                      @click="copyMessage(message)"
+                    >
+                      <svg v-if="!isCopiedMessage(message)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <rect x="9" y="9" width="12" height="12" rx="2" />
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                      </svg>
+                      <span>{{ isCopiedMessage(message) ? '已复制' : '复制' }}</span>
+                    </button>
+                    <button
+                      v-if="message.prompt"
+                      type="button"
+                      class="message-reply-btn"
+                      aria-label="重新生成回答"
+                      @click="$emit('regenerate-message', message)"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <polyline points="23 4 23 10 17 10" />
+                        <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+                      </svg>
+                      <span>重新生成</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -277,6 +308,8 @@
     getTotalMessageHeight
   } from '@/utils/messageVirtualizer'
   import { cloneForIndexedDb } from '@/utils/cloneForIndexedDb'
+  import { neutralizePlaceholderLinks } from '@/utils/linkSanitizer'
+  import { parseServerTimestamp } from '@/utils/time'
 
   hljs.registerLanguage('python', python)
   hljs.registerLanguage('javascript', javascript)
@@ -323,7 +356,8 @@
     'syncHistory',
     'quick-prompt',
     'edit-message',
-    'retry-message'
+    'retry-message',
+    'regenerate-message'
   ])
 
   const selectedHistory = ref(null)
@@ -333,6 +367,8 @@
   const isHistoryLoaded = ref(false)
   const isUserScrolling = ref(false)
   const shouldAutoScroll = ref(true)
+  const copiedMessage = ref(null)
+  let copiedMessageTimer = null
   let userScrollTimer = null
   let copyButtonsTimer = null
   let autoSaveTimer = null
@@ -797,13 +833,14 @@
   // 渲染 Markdown
   const renderMarkdown = content => {
     if (!content) return ''
-    return DOMPurify.sanitize(marked(content))
+    return DOMPurify.sanitize(marked(neutralizePlaceholderLinks(content)))
   }
 
   // 格式化消息时间
   const formatMessageTime = timestamp => {
     if (!timestamp) return ''
-    const date = new Date(timestamp)
+    const date = parseServerTimestamp(timestamp)
+    if (!date) return ''
     const now = new Date()
     const diff = now - date
 
@@ -899,6 +936,38 @@
     link.download = `conversation-${Date.now()}.json`
     link.click()
     URL.revokeObjectURL(url)
+  }
+
+  const isCopiedMessage = message => copiedMessage.value === message
+
+  // 复制整条 AI 回答
+  const copyMessage = async message => {
+    const text = String(message.response || '')
+    if (!text) return
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text)
+      } else {
+        const textArea = document.createElement('textarea')
+        textArea.value = text
+        textArea.style.position = 'fixed'
+        textArea.style.left = '-999999px'
+        textArea.style.top = '-999999px'
+        document.body.appendChild(textArea)
+        textArea.select()
+        try {
+          if (!document.execCommand('copy')) throw new Error('浏览器拒绝了复制操作')
+        } finally {
+          document.body.removeChild(textArea)
+        }
+      }
+      copiedMessage.value = message
+      if (copiedMessageTimer) clearTimeout(copiedMessageTimer)
+      copiedMessageTimer = setTimeout(() => { copiedMessage.value = null }, 2000)
+    } catch (error) {
+      console.error('复制回答失败:', error)
+      ElMessage.error('复制失败，请手动选择文本复制')
+    }
   }
 
   // 复制代码
@@ -1065,6 +1134,7 @@
     conversationRevision++
     if (autoSaveTimer) clearTimeout(autoSaveTimer)
     if (copyButtonsTimer) clearTimeout(copyButtonsTimer)
+    if (copiedMessageTimer) clearTimeout(copiedMessageTimer)
     if (userScrollTimer) clearTimeout(userScrollTimer)
     if (titleTimer) clearInterval(titleTimer)
     if (subtitleTimer) clearInterval(subtitleTimer)
@@ -1825,6 +1895,43 @@
     background: color-mix(in srgb, var(--status-danger, #dc2626) 8%, var(--bg-secondary));
     color: var(--status-danger, #dc2626);
     font-size: 13px;
+  }
+
+  .message-reply-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 8px;
+  }
+
+  .message-reply-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 28px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-tertiary, #94a3b8);
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+
+  .message-reply-btn:hover {
+    background: var(--slate-100);
+    color: var(--slate-700);
+  }
+
+  .message-reply-btn:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+
+  .message-reply-btn svg {
+    width: 14px;
+    height: 14px;
   }
 
   .response-retry-btn {

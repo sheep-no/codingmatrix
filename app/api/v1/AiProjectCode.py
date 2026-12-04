@@ -19,7 +19,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.paths import PROJECTS_BASE_DIR
-from app.models.agent_memory import AgentSession, ModelUsageStats, ToolExecutionLog
+from app.models.agent_memory import (
+    AgentSession,
+    AgentTokenUsage,
+    ModelUsageStats,
+    ToolExecutionLog,
+)
 from app.schema.codeRequest import AgentConfig, GenerateRequest
 from app.utils.security import verify_token
 
@@ -128,6 +133,64 @@ async def update_model_stats(
         await db.commit()
     except Exception as e:
         logger.error(f"更新模型统计失败: {e}")
+
+
+async def record_agent_token_usage(
+    db: AsyncSession,
+    user_id: int,
+    session_id: str,
+    result: dict,
+) -> None:
+    """把一次 Agent 生成任务的 token 用量按模型写入统计表。
+
+    生成结果里的 cost 来自 CostTracker.get_summary()，模型维度在
+    model_tokens 中；缺失时退化为按 models_used 记一条汇总，保证总量不丢。
+    """
+    if db is None:
+        return
+    try:
+        cost = result.get("cost") or {}
+        model_tokens = cost.get("model_tokens") or {}
+        rows: list[tuple[str, int, int]] = []
+        if isinstance(model_tokens, dict):
+            for model, usage in model_tokens.items():
+                if not isinstance(usage, dict):
+                    continue
+                prompt = int(usage.get("prompt") or 0)
+                completion = int(usage.get("completion") or 0)
+                if prompt + completion <= 0:
+                    continue
+                rows.append((str(model or "agent"), prompt, completion))
+
+        total_tokens = int(cost.get("total_tokens") or result.get("total_tokens") or 0)
+        if not rows and total_tokens > 0:
+            prompt = int(cost.get("prompt_tokens") or 0)
+            completion = int(cost.get("completion_tokens") or 0)
+            models = list((result.get("models_used") or {}).values())
+            model = str(models[0]) if models else "agent"
+            rows.append((model, prompt, completion or max(total_tokens - prompt, 0)))
+
+        if not rows:
+            return
+
+        for model, prompt, completion in rows:
+            db.add(
+                AgentTokenUsage(
+                    user_id=int(user_id),
+                    session_id=session_id,
+                    model=model[:100],
+                    token_usage=prompt + completion,
+                    prompt_tokens=prompt,
+                    completion_tokens=completion,
+                )
+            )
+        await db.commit()
+    except (SQLAlchemyError, RuntimeError, ValueError, TypeError) as e:
+        logger.error(f"记录 Agent token 用量失败: {e}")
+        try:
+            await db.rollback()
+        except (SQLAlchemyError, RuntimeError):
+            pass
 
 
 async def accumulate_knowledge(

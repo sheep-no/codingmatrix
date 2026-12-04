@@ -12,8 +12,14 @@ const apiMock = vi.hoisted(() => ({
   }
 }))
 
+const apiKeyMock = vi.hoisted(() => ({
+  hasSiliconflowKey: true,
+  siliconflowKey: { token: 'fixture' },
+  ensureKeysLoaded: vi.fn()
+}))
+
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
-vi.mock('@/stores/apikey', () => ({ useApiKeyStore: () => ({ hasSiliconflowKey: true, siliconflowKey: { token: 'fixture' } }) }))
+vi.mock('@/stores/apikey', () => ({ useApiKeyStore: () => apiKeyMock }))
 vi.mock('@/utils/api/index', () => ({ api: apiMock }))
 import ImageGenerate from './ImageGenerate.vue'
 
@@ -22,6 +28,8 @@ describe('ImageGenerate interaction', () => {
   beforeEach(() => {
     sessionStorage.clear()
     vi.clearAllMocks()
+    apiKeyMock.hasSiliconflowKey = true
+    apiKeyMock.ensureKeysLoaded.mockResolvedValue(true)
     apiMock.kolors.getHistory.mockResolvedValue({ items: [] })
     apiMock.kolors.textToImage.mockResolvedValue({ images: [] })
     apiMock.kolors.imageToImage.mockResolvedValue({ images: [] })
@@ -72,6 +80,27 @@ describe('ImageGenerate interaction', () => {
     expect(wrapper.get('[aria-label="下载图片"]').exists()).toBe(true)
     expect(wrapper.get('.btn-generate').element.disabled).toBe(false)
     expect(apiMock.kolors.textToImage).toHaveBeenCalledOnce()
+  })
+
+  it('marks the task complete as soon as the API responds while the image is still loading', async () => {
+    await flushPromises()
+    let finish
+    let resolveBlob
+    apiMock.kolors.textToImage.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    apiMock.kolors.getResourceBlob.mockReturnValueOnce(new Promise(resolve => { resolveBlob = resolve }))
+    await wrapper.get('#image-prompt').setValue('海边的灯塔')
+    await wrapper.get('.btn-generate').trigger('click')
+
+    finish({ images: ['kolors_loading.png'] })
+    await flushPromises()
+
+    expect(wrapper.get('.task-status').attributes('aria-label')).toBe('已完成')
+    expect(wrapper.find('.generated-image').exists()).toBe(false)
+
+    resolveBlob(new Blob(['fixture'], { type: 'image/png' }))
+    await flushPromises()
+
+    expect(wrapper.get('.generated-image').attributes('alt')).toBe('生成作品 1')
   })
 
   it('persists the prompt and restores the canvas after a refresh', async () => {
@@ -175,5 +204,35 @@ describe('ImageGenerate interaction', () => {
     expect(wrapper.get('#image-prompt').element.value).toBe('月光下的狐狸')
     expect(wrapper.get('.mode-tab.active').text()).toContain('文生图')
     expect(wrapper.get('.btn-generate').element.disabled).toBe(false)
+  })
+
+  it('syncs api keys before blocking generation on a cold start', async () => {
+    apiKeyMock.hasSiliconflowKey = false
+    apiKeyMock.ensureKeysLoaded.mockImplementation(async () => {
+      apiKeyMock.hasSiliconflowKey = true
+      return true
+    })
+    apiMock.kolors.textToImage.mockResolvedValueOnce({ images: ['/after-sync.png'] })
+
+    await wrapper.get('#image-prompt').setValue('海边的灯塔')
+    await wrapper.get('.btn-generate').trigger('click')
+    await flushPromises()
+
+    expect(apiKeyMock.ensureKeysLoaded).toHaveBeenCalledOnce()
+    expect(apiMock.kolors.textToImage).toHaveBeenCalledOnce()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('shows the configuration hint when no api key is available after syncing', async () => {
+    apiKeyMock.hasSiliconflowKey = false
+    apiKeyMock.ensureKeysLoaded.mockResolvedValue(false)
+
+    await wrapper.get('#image-prompt').setValue('海边的灯塔')
+    await wrapper.get('.btn-generate').trigger('click')
+    await flushPromises()
+
+    expect(apiKeyMock.ensureKeysLoaded).toHaveBeenCalledOnce()
+    expect(apiMock.kolors.textToImage).not.toHaveBeenCalled()
+    expect(wrapper.get('[role="alert"]').text()).toContain('请先配置 API Key')
   })
 })

@@ -82,4 +82,21 @@ describe('admin API contract', () => {
       '/api/v2/Controller/admin/rate-limit/enabled?enabled=true'
     )
   })
+
+  it('sends reset password with the backend field name', async () => {
+    const client = {
+      post: vi.fn().mockResolvedValue(
+        response({ success: true, message: '密码已重置，请通知用户重新登录' })
+      )
+    }
+    const adminApi = createAdminClient(client)
+
+    await expect(adminApi.resetUserPassword(7, 'Secret123!')).resolves.toEqual({
+      success: true,
+      message: '密码已重置，请通知用户重新登录'
+    })
+    expect(client.post).toHaveBeenCalledWith('/api/v2/Controller/7/reset-password', {
+      new_password: 'Secret123!'
+    })
+  })
 })

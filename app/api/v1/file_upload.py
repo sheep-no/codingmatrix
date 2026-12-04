@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
@@ -20,7 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.file_validator import validate_file_path
+from app.core.file_validator import sanitize_display_filename, validate_file_path
 from app.db.database import get_db
 from app.models.file import File
 from app.schema.file_schema import FileUploadResponse
@@ -237,7 +238,12 @@ async def upload_file(
 
         # 3. 深度验证（MIME 类型、文件内容、安全性检查）
         detected_mime, safe_filename = validate_file_path(temp_path, file.filename)
-        
+
+        try:
+            display_filename = sanitize_display_filename(file.filename)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
         logger.info(f"文件验证通过 | detected_mime={detected_mime} | safe_filename={safe_filename}")
         
         # 4. 计算哈希
@@ -254,11 +260,19 @@ async def upload_file(
         existing_file = result.scalar()
         
         if existing_file:
+            if str(existing_file.user_id) != str(user_id):
+                logger.error(
+                    "文件去重命中非本人记录 | file_id=%s | owner=%s | requester=%s",
+                    existing_file.id,
+                    existing_file.user_id,
+                    user_id,
+                )
+                raise HTTPException(status_code=403, detail="无权访问该文件")
             logger.info(f"文件已存在，返回已有记录 | file_id={existing_file.id}")
             return FileUploadResponse(**existing_file.to_dict())
         
         # 生成存储路径
-        file_ext = Path(file.filename).suffix.lower()
+        file_ext = Path(display_filename).suffix.lower()
         storage_filename = f"{uuid.uuid4().hex}{file_ext}"
         storage_path = _storage_date_dir() / storage_filename
         
@@ -268,7 +282,7 @@ async def upload_file(
         
         # 创建数据库记录
         db_file = File(
-            filename=file.filename,
+            filename=display_filename,
             file_path=str(storage_path),
             file_size=total_size,
             content_type=file.content_type,
@@ -339,11 +353,24 @@ async def download_file(
     # 返回文件流
     logger.info(f"文件下载成功 | filename={db_file.filename}")
     
+    try:
+        download_name = sanitize_display_filename(db_file.filename)
+    except ValueError:
+        download_name = "download"
+    ascii_name = (
+        download_name.encode("ascii", "ignore").decode()
+        .replace('"', "_")
+        .replace("\\", "_")
+    ) or "download"
+
     return StreamingResponse(
         open(file_path, 'rb'),
         media_type=db_file.content_type or "application/octet-stream",
         headers={
-            "Content-Disposition": f'attachment; filename="{Path(db_file.filename).name}"'
+            "Content-Disposition": (
+                f'attachment; filename="{ascii_name}"; '
+                f"filename*=UTF-8''{quote(download_name)}"
+            )
         }
     )
 
@@ -372,7 +399,22 @@ async def init_chunked_upload(
     user_id = int(token.get("sub"))
     logger.info(f"初始化分片上传 | user_id={user_id} | filename={filename} | size={file_size}")
 
-    if file_size <= 0 or file_size > MAX_FILE_SIZE:
+    try:
+        display_filename = sanitize_display_filename(filename)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+    # 与合并阶段保持同一白名单，避免用户传完大文件才在 merge 被拒绝。
+    ext = Path(display_filename).suffix.lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"不支持的文件类型：{ext or '无扩展名'}。允许的类型：{', '.join(sorted(ALLOWED_EXTENSIONS))}"
+        )
+
+    if file_size <= 0:
+        raise HTTPException(status_code=400, detail="文件大小必须大于 0")
+    if file_size > MAX_FILE_SIZE:
         raise HTTPException(
             status_code=413,
             detail=f"文件大小超过限制 (最大 {MAX_FILE_SIZE // 1024 // 1024}MB)"
@@ -392,6 +434,14 @@ async def init_chunked_upload(
     existing_file = existing_result.scalar_one_or_none()
     
     if existing_file:
+        if str(existing_file.user_id) != str(user_id):
+            logger.error(
+                "秒传命中非本人记录 | file_id=%s | owner=%s | requester=%s",
+                existing_file.id,
+                existing_file.user_id,
+                user_id,
+            )
+            raise HTTPException(status_code=403, detail="无权访问该文件")
         logger.info(f"文件已存在，支持秒传 | file_id={existing_file.id}")
         return {
             "file_id": str(existing_file.id),
@@ -496,14 +546,21 @@ async def merge_chunks(
     user_id = int(token.get("sub"))
     logger.info(f"合并分片 | file_id={file_id} | filename={filename}")
 
+    try:
+        display_filename = sanitize_display_filename(filename)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
     # 与单文件上传链保持一致：先做扩展名与声明大小校验（FL2）
-    ext = Path(filename).suffix.lower()
+    ext = Path(display_filename).suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=400,
             detail=f"不支持的文件类型：{ext or '无扩展名'}。允许的类型：{', '.join(sorted(ALLOWED_EXTENSIONS))}"
         )
-    if file_size <= 0 or file_size > MAX_FILE_SIZE:
+    if file_size <= 0:
+        raise HTTPException(status_code=400, detail="文件大小必须大于 0")
+    if file_size > MAX_FILE_SIZE:
         raise HTTPException(
             status_code=413,
             detail=f"文件大小超过限制 (最大 {MAX_FILE_SIZE // 1024 // 1024}MB)"
@@ -535,7 +592,7 @@ async def merge_chunks(
         output_dir.mkdir(parents=True, exist_ok=True)
 
         # 清理文件名，防止路径穿越
-        safe_filename = Path(filename).name
+        safe_filename = display_filename
         file_path = output_dir / f"{uuid.uuid4()}_{safe_filename}"
 
         with open(file_path, 'wb') as f:
@@ -571,14 +628,14 @@ async def merge_chunks(
 
         # 内容/MIME 深度校验，避免分片链绕过单文件链的安全检查
         try:
-            validate_file_path(file_path, filename)
+            validate_file_path(file_path, display_filename)
         except ValueError as error:
             file_path.unlink()
             raise HTTPException(status_code=400, detail=f"文件内容校验失败：{error}") from error
 
         # 写入数据库
         db_file = File(
-            filename=filename,
+            filename=display_filename,
             file_path=str(file_path),
             file_size=actual_size,
             content_type=content_type,

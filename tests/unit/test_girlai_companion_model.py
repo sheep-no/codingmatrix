@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from app.agent.models import DEFAULT_FAST_MODEL
 from app.services.girlai_companion_model import CompanionModelService
 
 
@@ -26,6 +27,6 @@ async def test_select_models_maps_companion_roles(monkeypatch):
     selected = await CompanionModelService().select_models()
 
     assert selected["conversation"] == "reviewer"
-    assert selected["classification"] == "fast"
-    assert selected["memory"] == "fast"
+    assert selected["classification"] == DEFAULT_FAST_MODEL
+    assert selected["memory"] == DEFAULT_FAST_MODEL
     assert selected["fallback"] == "fallback"

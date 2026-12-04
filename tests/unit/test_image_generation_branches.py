@@ -1,6 +1,8 @@
 """image_generation 的 HTTP 生命周期、下载保护、保存与 API 重试测试。"""
 
 import base64
+from types import SimpleNamespace
+
 import httpx
 import pytest
 from fastapi import HTTPException
@@ -232,6 +234,18 @@ class TestSaveResponse:
 
         assert images == [f"data:image/jpeg;base64,{payload}"]
         assert (tmp_path / paths[0].split("/")[-1]).read_bytes() == b"bytes"
+
+    @pytest.mark.asyncio
+    async def test_large_image_returns_resource_url(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(ig, "OUTPUT_DIR", tmp_path)
+        payload = base64.b64encode(b"x" * (ig.INLINE_IMAGE_MAX_BYTES + 1)).decode()
+
+        images, paths = await ig._save_images_from_response(
+            {"data": [{"b64_json": payload}]}, "p", "png"
+        )
+
+        assert images == [f"{ig.RESOURCE_URL_PREFIX}{paths[0].split('/')[-1]}"]
+        assert not images[0].startswith("data:")
 
     @pytest.mark.asyncio
     async def test_url_download_failure_logged(self, monkeypatch, tmp_path):
@@ -486,6 +500,12 @@ class TestGenerationEntrypoints:
 
 
 class TestKolorsApi:
+    @pytest.fixture(autouse=True)
+    def _system_key(self, monkeypatch):
+        # 根 conftest 在 SILICONFLOW_API_KEY 注入前就加载了 settings，
+        # 这里显式给一个系统 Key，避免被「缺少授权」守卫提前拦截。
+        monkeypatch.setattr(ig.settings, "SILICONFLOW_API_KEY", "test-key")
+
     @pytest.mark.asyncio
     async def test_success_returns_json(self, monkeypatch):
         client = FakeClient(post_response=FakeResponse(payload={"data": []}))
@@ -620,3 +640,66 @@ class TestKolorsApi:
         assert excinfo.value.status_code == 500
         assert len(client.posts) == 1
         assert errors
+
+    @pytest.mark.asyncio
+    async def test_success_and_failure_are_recorded_in_health_metrics(self, monkeypatch):
+        recorded = []
+
+        async def _record(model, success, latency_ms, error=""):
+            recorded.append((model, success, error))
+
+        monkeypatch.setattr(
+            "app.utils.model_health.record_model_health", _record
+        )
+
+        client = FakeClient(post_response=FakeResponse(payload={"data": []}))
+        monkeypatch.setattr(ig, "get_http_client", lambda: _async(client))
+        await ig._call_kolors_api({"prompt": "x"}, httpx.Timeout(1.0))
+
+        client = FakeClient(post_response=FakeResponse(status_code=400, text="bad"))
+        monkeypatch.setattr(ig, "get_http_client", lambda: _async(client))
+        with pytest.raises(HTTPException):
+            await ig._call_kolors_api({"prompt": "x"}, httpx.Timeout(1.0))
+
+        assert recorded[0][1] is True
+        assert recorded[1][1] is False
+        assert all(model == ig.KOLORS_MODEL for model, _, _ in recorded)
+
+    @pytest.mark.asyncio
+    async def test_missing_api_key_returns_actionable_400(self, monkeypatch):
+        """空 Key 不应拼出非法 Bearer 头再包装成 502。"""
+        monkeypatch.setattr(ig.settings, "SILICONFLOW_API_KEY", "")
+        monkeypatch.setattr(ig, "_resolve_kolors_api_key", lambda token: None)
+        client = FakeClient(post_response=FakeResponse(payload={}))
+        monkeypatch.setattr(ig, "get_http_client", lambda: _async(client))
+
+        with pytest.raises(HTTPException) as excinfo:
+            await ig._call_kolors_api({}, httpx.Timeout(1.0))
+
+        assert excinfo.value.status_code == 400
+        assert "接口密钥" in excinfo.value.detail
+        assert client.posts == []
+
+    @pytest.mark.asyncio
+    async def test_resolver_falls_back_to_saved_user_key(self, monkeypatch):
+        """没有请求 token、也没有全局 Key 时，使用用户在 Key 管理中保存的 Key。"""
+        monkeypatch.setattr(ig.settings, "SILICONFLOW_API_KEY", "")
+        monkeypatch.setattr("app.utils.logging.get_user_id", lambda: "2")
+
+        class Manager:
+            def list_keys(self, user_id):
+                return [
+                    SimpleNamespace(
+                        provider="siliconflow", token="tok", enabled=True, status="verified"
+                    )
+                ]
+
+            def get_key(self, user_id, token):
+                assert (user_id, token) == ("2", "tok")
+                return "saved-key"
+
+        monkeypatch.setattr(
+            "app.services.apikey_manager.get_apikey_manager", lambda: Manager()
+        )
+
+        assert ig._resolve_kolors_api_key(None) == "saved-key"

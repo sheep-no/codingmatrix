@@ -384,6 +384,24 @@ def is_safe_filename(filename: str) -> bool:
     return True
 
 
+def sanitize_display_filename(original_filename: str | None) -> str:
+    """归一化上传文件名，供数据库/下载名等展示场景使用。
+
+    只保留最后一段文件名：``../../evil.txt`` 会变成 ``evil.txt``，
+    Windows 反斜杠路径同样处理。若归一化后为空、为 ``.``/``..`` 或包含
+    NUL 字节，则拒绝，避免把目录片段写入元数据。
+    """
+    raw = str(original_filename or "").replace("\\", "/").strip()
+    base = raw.rsplit("/", 1)[-1].strip()
+    if not base or base in {".", ".."} or "\x00" in base:
+        raise ValueError("文件名无效")
+    if any(ord(char) < 32 or ord(char) == 127 for char in base):
+        raise ValueError("文件名包含非法控制字符")
+    if len(base) > 255:
+        raise ValueError("文件名过长")
+    return base
+
+
 def generate_safe_filename(original_filename: str) -> str:
     """
     生成安全的文件名

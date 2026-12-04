@@ -38,4 +38,8 @@ window.__retryAppInitialization = () => {
 
 if (import.meta.hot) import.meta.hot.dispose(() => performanceMetrics.stop())
 
-app.mount('#app')
+// 等路由解析完首个懒加载页面再挂载，直接访问 /chart-editor 这类路由时
+// 首屏保持 index.html 的加载占位，不再出现只剩「跳到主内容」的白屏。
+router.isReady().finally(() => {
+  app.mount('#app')
+})

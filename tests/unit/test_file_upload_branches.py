@@ -57,6 +57,7 @@ def _upload(name="a.txt", content=b"hello"):
 def _file_record(**overrides):
     base = {
         "id": 5,
+        "user_id": 1,
         "filename": "a.txt",
         "file_path": "/tmp/a.txt",
         "file_size": 5,
@@ -181,6 +182,21 @@ async def test_upload_returns_existing_duplicate(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_upload_rejects_existing_file_owned_by_another_user(tmp_path, monkeypatch):
+    upload_dir = tmp_path / "uploads"
+    upload_dir.mkdir()
+    monkeypatch.setattr(file_upload, "UPLOAD_DIR", upload_dir)
+    monkeypatch.setattr(file_upload, "validate_file_upload", lambda file: None)
+    monkeypatch.setattr(file_upload, "validate_file_path", lambda p, n: ("text/plain", "a.txt"))
+    db = _DB([_Result(_file_record(user_id=2))])
+
+    with pytest.raises(HTTPException) as exc:
+        await file_upload.upload_file(_upload(), None, {"sub": "1"}, db)
+
+    assert exc.value.status_code == 403
+
+
+@pytest.mark.asyncio
 async def test_upload_rejects_stream_exceeding_limit(tmp_path, monkeypatch):
     upload_dir = tmp_path / "uploads"
     upload_dir.mkdir()
@@ -254,13 +270,61 @@ async def test_download_streams_file(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_download_header_strips_control_characters(tmp_path):
+    target = tmp_path / "safe.txt"
+    target.write_bytes(b"hello")
+    record = _file_record(
+        file_path=str(target),
+        filename='evil"\r\nX-Injected: 1.txt',
+        content_type=None,
+    )
+
+    response = await file_upload.download_file(5, {"sub": "1"}, _DB([_Result(record)]))
+    disposition = response.headers["Content-Disposition"]
+
+    assert "\r" not in disposition
+    assert "\n" not in disposition
+    assert "X-Injected" not in disposition
+
+
+@pytest.mark.asyncio
+async def test_download_header_encodes_unicode_filename(tmp_path):
+    target = tmp_path / "chinese.txt"
+    target.write_bytes(b"hello")
+    record = _file_record(file_path=str(target), filename="报告 最终.txt", content_type=None)
+
+    response = await file_upload.download_file(5, {"sub": "1"}, _DB([_Result(record)]))
+    disposition = response.headers["Content-Disposition"]
+
+    assert "filename*=UTF-8''" in disposition
+    assert "%E6%8A%A5%E5%91%8A" in disposition
+
+
+@pytest.mark.asyncio
 async def test_init_chunked_rejects_bad_sizes():
-    for size in (0, file_upload.MAX_FILE_SIZE + 1):
+    for size in (0, -5):
         with pytest.raises(HTTPException) as exc:
             await file_upload.init_chunked_upload(
                 "a.txt", size, "hash", None, {"sub": "1"}, _DB()
             )
-        assert exc.value.status_code == 413
+        assert exc.value.status_code == 400
+
+    with pytest.raises(HTTPException) as exc:
+        await file_upload.init_chunked_upload(
+            "a.txt", file_upload.MAX_FILE_SIZE + 1, "hash", None, {"sub": "1"}, _DB()
+        )
+    assert exc.value.status_code == 413
+
+
+@pytest.mark.asyncio
+async def test_init_chunked_rejects_unsupported_extension(tmp_path, monkeypatch):
+    monkeypatch.setattr(file_upload, "CHUNKS_DIR", tmp_path / ".chunks")
+    with pytest.raises(HTTPException) as exc:
+        await file_upload.init_chunked_upload(
+            "big.bin", 10, "hash", None, {"sub": "1"}, _DB()
+        )
+    assert exc.value.status_code == 400
+    assert "不支持的文件类型" in exc.value.detail
 
 
 @pytest.mark.asyncio
@@ -273,6 +337,20 @@ async def test_init_chunked_returns_existing_file(tmp_path, monkeypatch):
     )
     assert result["status"] == "exists"
     assert result["file_id"] == "5"
+
+
+@pytest.mark.asyncio
+async def test_init_chunked_rejects_existing_file_owned_by_another_user(tmp_path, monkeypatch):
+    chunks = tmp_path / ".chunks"
+    monkeypatch.setattr(file_upload, "CHUNKS_DIR", chunks)
+    existing = _file_record(user_id=2)
+
+    with pytest.raises(HTTPException) as exc:
+        await file_upload.init_chunked_upload(
+            "a.txt", 10, "hash", 3, {"sub": "1"}, _DB([_Result(existing)])
+        )
+
+    assert exc.value.status_code == 403
 
 
 @pytest.mark.asyncio
@@ -361,7 +439,14 @@ async def test_merge_rejects_bad_extension_and_size(tmp_path, monkeypatch):
 
     with pytest.raises(HTTPException) as exc:
         await file_upload.merge_chunks("fid", "a.txt", "hash", 0, None, None, {"sub": "1"}, _DB())
-    assert exc.value.status_code == 413
+    assert exc.value.status_code == 400
+
+    for size in (-1, -5):
+        with pytest.raises(HTTPException) as exc:
+            await file_upload.merge_chunks(
+                "fid", "a.txt", "hash", size, None, None, {"sub": "1"}, _DB()
+            )
+        assert exc.value.status_code == 400
 
 
 def _prepare_chunks(tmp_path, monkeypatch, *, uploaded=(0,), chunks=(b"hello",), total=1):
@@ -461,3 +546,37 @@ async def test_merge_success_cleans_chunks_and_returns_record(tmp_path, monkeypa
     assert result["file"]["id"] == 9
     assert not chunk_dir.exists()
     assert db.commits == 1
+
+
+@pytest.mark.asyncio
+async def test_merge_sanitizes_path_traversal_filename(tmp_path, monkeypatch):
+    upload_dir, chunk_dir = _prepare_chunks(tmp_path, monkeypatch, chunks=(b"hello",))
+    digest = hashlib.sha256(b"hello").hexdigest()
+    monkeypatch.setattr(file_upload, "validate_file_path", lambda p, n: ("text/plain", n))
+
+    class _OkDB(_DB):
+        async def refresh(self, obj):
+            from datetime import datetime
+            self.refreshes += 1
+            obj.id = 9
+            obj.created_at = datetime(2026, 1, 1)
+
+    db = _OkDB()
+
+    result = await file_upload.merge_chunks(
+        "fid", "../../evil_chunk.txt", digest, 5, "text/plain", None, {"sub": "1"}, db
+    )
+
+    assert result["file"]["filename"] == "evil_chunk.txt"
+    assert db.added[0].filename == "evil_chunk.txt"
+    assert ".." not in db.added[0].file_path
+    assert not chunk_dir.exists()
+
+
+@pytest.mark.asyncio
+async def test_merge_rejects_filename_without_basename(tmp_path, monkeypatch):
+    _prepare_chunks(tmp_path, monkeypatch, chunks=(b"hello",))
+    with pytest.raises(HTTPException) as exc:
+        await file_upload.merge_chunks("fid", "..", "hash", 5, None, None, {"sub": "1"}, _DB())
+    assert exc.value.status_code == 400
+    assert exc.value.detail == "文件名无效"

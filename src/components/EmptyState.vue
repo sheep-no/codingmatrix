@@ -31,7 +31,7 @@
         </button>
       </div>
 
-      <p class="idle-hint">Ctrl + Enter 发送 · Shift + Enter 换行</p>
+      <p class="idle-hint">Enter 发送 · Shift + Enter 换行</p>
     </div>
   </div>
 </template>

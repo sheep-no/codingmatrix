@@ -85,6 +85,20 @@ def test_parse_response_extracts_json_from_prose():
     assert [node.id for node in graph.nodes] == ["n1"]
 
 
+def test_parse_response_infers_code_output_variable_from_downstream():
+    response = _llm_response(
+        '{"nodes": ['
+        '{"id": "n1", "type": "code_execution", "params": {"code": "print(1)"}, "depends_on": []},'
+        '{"id": "n2", "type": "data_transform", '
+        '"params": {"operation": "template", "input_variable": "files"}, "depends_on": ["n1"]}'
+        ']}'
+    )
+
+    graph = _decomposer()._parse_response(response, "test")
+
+    assert graph.nodes[0].params["output_variable"] == "files"
+
+
 def test_system_prompt_is_not_a_class_attribute():
     """提示词改为实例化时加载，模块导入不再读盘。"""
     assert "SYSTEM_PROMPT" not in TaskDecomposer.__dict__
@@ -176,6 +190,20 @@ def test_summary_returns_execution_order_copy():
     summary["execution_order"].append("intruder")
 
     assert aggregator.get_execution_order() == ["A"]
+
+
+def test_summary_completion_rate_counts_only_successful_nodes():
+    graph = _graph(["A", "B"])
+    aggregator = ResultAggregator("agg", graph)
+    aggregator.record_result("A", NodeResult.success_result(data={}))
+    aggregator.record_skipped("B", "boom", skip_reason="failure")
+
+    summary = aggregator.get_workflow_summary()
+
+    assert summary["completed_nodes"] == 1
+    assert summary["successful_nodes"] == 1
+    assert summary["skipped_nodes"] == 1
+    assert summary["completion_rate"] == 0.5
 
 
 def test_context_params_is_a_copy():

@@ -19,6 +19,7 @@ export const useApiKeyStore = defineStore('apikey', () => {
   const publicKey = ref('')
   const modelOverrides = ref({})
   const loading = ref(false)
+  let keysSyncPromise = null
 
   // Computed
   const siliconflowKey = computed(() => {
@@ -212,6 +213,25 @@ export const useApiKeyStore = defineStore('apikey', () => {
   }
 
   /**
+   * 确保 Key 列表已从后端同步（同一时刻只发一次请求）
+   * 未登录或网络异常时保留本地缓存并返回 false，由调用方决定后续提示
+   */
+  async function ensureKeysLoaded() {
+    if (keysSyncPromise) return keysSyncPromise
+    keysSyncPromise = (async () => {
+      try {
+        await listKeys()
+        return true
+      } catch {
+        return false
+      } finally {
+        keysSyncPromise = null
+      }
+    })()
+    return keysSyncPromise
+  }
+
+  /**
    * 启用/禁用 API Key
    */
   async function toggleEnabled(token, enabled) {
@@ -319,6 +339,7 @@ export const useApiKeyStore = defineStore('apikey', () => {
     testKey,
     deleteKey,
     listKeys,
+    ensureKeysLoaded,
     toggleEnabled,
     updateContextLengths,
     setModelOverride,

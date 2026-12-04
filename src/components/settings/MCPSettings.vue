@@ -213,7 +213,11 @@ async function toggleServer(name) {
 
 async function deleteServer(name) {
   try {
-    await ElMessageBox.confirm(`确定删除 MCP 服务「${name}」？`, '确认删除', { type: 'warning' })
+    await ElMessageBox.confirm(`确定删除 MCP 服务「${name}」？`, '确认删除', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
     const res = await api.delete(`${API}/servers/${name}`)
     if (res.ok) {
       ElMessage.success(`已删除 ${name}`)

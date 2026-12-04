@@ -141,9 +141,6 @@
               <span v-if="companionState.degradedCapabilities.length" class="companion-degraded">
                 文字模式
               </span>
-              <span v-else-if="companionState.capabilities.voice_input" class="companion-voice-ready">
-                可接收转写
-              </span>
             </div>
 
             <div v-if="companionState.memories.length" class="memory-consent-panel">
@@ -371,7 +368,28 @@
   const isAutoHide = ref(false)
   let pipWindowRef = null
   const windowPosition = ref({ x: 100, y: 100 })
-  const windowSize = ref({ width: 460, height: 520 })
+  const DEFAULT_WINDOW_SIZE = { width: 460, height: 520 }
+  const MIN_WINDOW_WIDTH = 300
+  const MIN_WINDOW_HEIGHT = 400
+
+  // 窄屏下固定 460px 会超出视口，按可用空间收缩，保证整窗可见。
+  const fitWindowToViewport = () => {
+    const width = Math.min(
+      DEFAULT_WINDOW_SIZE.width,
+      Math.max(MIN_WINDOW_WIDTH, window.innerWidth - 32)
+    )
+    const height = Math.min(
+      DEFAULT_WINDOW_SIZE.height,
+      Math.max(MIN_WINDOW_HEIGHT, window.innerHeight - 32)
+    )
+    windowSize.value = { width, height }
+    windowPosition.value = {
+      x: Math.max(8, window.innerWidth - width - 16),
+      y: Math.max(8, window.innerHeight - height - 16)
+    }
+  }
+
+  const windowSize = ref({ ...DEFAULT_WINDOW_SIZE })
   const dragOffset = ref({ x: 0, y: 0 })
   const resizeOffset = ref({ x: 0, y: 0 })
   const isConnected = ref(false)
@@ -853,42 +871,7 @@
       <button class="send-button" id="sendButton">发送</button>
     </div>
   </div>
-<script>
-let isLoading = false;
-const avatarSrc = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>');
-
-function escapeHtml(t){const d=document.createElement('div');d.textContent=t;return d.innerHTML}
-
-function renderMessages(msgs){
-  const el=document.getElementById('chatMessages');
-  el.innerHTML=msgs.map(m=>{
-    if(m.role==='assistant')return '<div class="message assistant"><div class="message-avatar"><img src="'+avatarSrc+'" /></div><div class="message-content">'+escapeHtml(m.content)+'</div></div>';
-    return '<div class="message user"><div class="message-avatar"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" width="20" height="20"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div><div class="message-content">'+escapeHtml(m.content)+'</div></div>';
-  }).join('');
-  if(isLoading)el.innerHTML+='<div class="message assistant"><div class="message-avatar"><img src="'+avatarSrc+'" /></div><div class="message-content typing"><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span></div></div>';
-  el.scrollTop=el.scrollHeight;
-}
-
-function sendMessage(text){
-  if(!text.trim()||isLoading)return;
-  isLoading=true;
-  window.opener.postMessage({type:'girlai-send',prompt:text},'*');
-}
-
-document.getElementById('sendButton').onclick=function(){
-  const inp=document.getElementById('chatInput');
-  sendMessage(inp.value);inp.value='';
-};
-document.getElementById('chatInput').onkeydown=function(e){
-  if(e.key==='Enter'){const inp=e.target;sendMessage(inp.value);inp.value='';}
-};
-
-window.addEventListener('message',function(e){
-  if(e.data&&e.data.type==='girlai-history'){renderMessages(e.data.messages);}
-  if(e.data&&e.data.type==='girlai-response'){isLoading=false;}
-});
-
-window.opener.postMessage({type:'girlai-ready'},'*');
+<script src="${window.location.origin}/pip-chat.js">
 <` + `/script>
 <` + `/body>
 <` + `/html>`)
@@ -929,8 +912,8 @@ window.opener.postMessage({type:'girlai-ready'},'*');
             chatHistory.value.push({ role: 'assistant', content: data.message, timestamp: Date.now() })
             messageTimestamps.value.push(Date.now())
             currentOffset.value += 2
-          } catch {
-            chatHistory.value.push({ role: 'assistant', content: '网络错误，请检查连接后重试。', timestamp: Date.now() })
+          } catch (error) {
+            chatHistory.value.push({ role: 'assistant', content: error?.message || '消息发送失败，请稍后重试。', timestamp: Date.now() })
           } finally {
             isLoading.value = false
             saveChatHistory()
@@ -988,8 +971,8 @@ window.opener.postMessage({type:'girlai-ready'},'*');
     isAutoHide.value = false
     isMinimized.value = false
 
-    if (windowPosition.value.x < 100) {
-      windowPosition.value.x = 100
+    if (windowPosition.value.x < 16) {
+      windowPosition.value.x = 16
     }
   }
 
@@ -1020,7 +1003,10 @@ window.opener.postMessage({type:'girlai-ready'},'*');
     const windowHeight = isMinimized.value ? 60 : windowSize.value.height
 
     windowPosition.value = {
-      x: Math.max(0, Math.min(newX, screenWidth - windowSize.value.width)),
+      x: Math.max(
+        -windowSize.value.width + 80,
+        Math.min(newX, screenWidth - windowSize.value.width)
+      ),
       y: Math.max(0, Math.min(newY, screenHeight - windowHeight))
     }
   }
@@ -1112,7 +1098,9 @@ window.opener.postMessage({type:'girlai-ready'},'*');
   const checkAutoHide = () => {
     if (isMinimized.value) return
 
-    const shouldHide = windowPosition.value.x < 100
+    // 仅当窗口被拖出左边界时才收起；初始布局在窄屏下也贴近左侧，
+    // 用固定 100px 阈值会让窗口一打开就缩成侧条。
+    const shouldHide = windowPosition.value.x < 0
 
     if (shouldHide !== isAutoHide.value) {
       isAutoHide.value = shouldHide
@@ -1200,7 +1188,6 @@ window.opener.postMessage({type:'girlai-ready'},'*');
 
     inputMessage.value = ''
     isLoading.value = true
-    isConnected.value = false
     saveChatHistory()
 
     await nextTick()
@@ -1224,13 +1211,15 @@ window.opener.postMessage({type:'girlai-ready'},'*');
     } catch (error) {
       console.error('调用 GirlAi API 失败:', error)
       const errorTimestamp = Date.now()
+      // 拿到 HTTP 状态说明后端可达，故障出在 AI 子服务；只有真正拿不到响应
+      // 才把面板标记为离线，避免把服务端 502/504 误报成用户网络问题。
+      isConnected.value = Boolean(error?.status)
       chatHistory.value.push({
         role: 'assistant',
-        content: '网络错误，请检查连接后重试。',
+        content: error?.message || '消息发送失败，请稍后重试。',
         timestamp: errorTimestamp
       })
       messageTimestamps.value.push(errorTimestamp)
-      isConnected.value = false
     } finally {
       isLoading.value = false
 
@@ -1321,21 +1310,21 @@ window.opener.postMessage({type:'girlai-ready'},'*');
   onMounted(() => {
     loadChatHistory()
     loadCustomCharacters()
-    loadCompanionState().catch(() => {})
+    // 面板顶部的在线/离线反映「陪伴服务是否可达」，进入面板时先按状态接口判断，
+    // 避免服务正常却一直显示「离线」直到发出第一条消息。
+    loadCompanionState()
+      .then(() => { isConnected.value = true })
+      .catch(() => { isConnected.value = false })
     loadCompanionMemories().catch(() => {})
 
-    const screenWidth = window.innerWidth
-    const screenHeight = window.innerHeight
-    windowPosition.value = {
-      x: Math.max(16, screenWidth - windowSize.value.width - 24),
-      y: Math.max(16, screenHeight - windowSize.value.height - 24)
-    }
+    fitWindowToViewport()
 
     document.addEventListener('mousemove', checkAutoHide)
     document.addEventListener('mousemove', onDrag)
     document.addEventListener('mouseup', stopDrag)
     document.addEventListener('mousemove', onResize)
     document.addEventListener('mouseup', stopResize)
+    window.addEventListener('resize', fitWindowToViewport)
 
     currentOffset.value = chatHistory.value.length
 
@@ -1350,6 +1339,7 @@ window.opener.postMessage({type:'girlai-ready'},'*');
     document.removeEventListener('mouseup', stopDrag)
     document.removeEventListener('mousemove', onResize)
     document.removeEventListener('mouseup', stopResize)
+    window.removeEventListener('resize', fitWindowToViewport)
 
     document.removeEventListener('visibilitychange', handleVisibilityChange)
     window.removeEventListener('storage', handleStorage)

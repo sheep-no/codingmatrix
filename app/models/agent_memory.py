@@ -144,3 +144,21 @@ class ModelUsageStats(Base):
     __table_args__ = (
         Index("ix_model_stats_user_model", "user_id", "model_key", unique=True),
     )
+
+
+class AgentTokenUsage(Base):
+    """Agent 每次生成任务按模型记录的 token 用量。
+
+    ChatHistory/History 只覆盖问答链路，Agent 生成任务的 token 消耗需要单独
+    落库，才能被 /agent/token-usage 等统计接口纳入。
+    """
+    __tablename__ = "agent_token_usage"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("user.id"), nullable=False, index=True)
+    session_id = Column(String(100), index=True)
+    model = Column(String(100), index=True)
+    token_usage = Column(Integer, default=0)
+    prompt_tokens = Column(Integer, default=0)
+    completion_tokens = Column(Integer, default=0)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)

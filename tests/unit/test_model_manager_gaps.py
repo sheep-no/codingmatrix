@@ -44,6 +44,36 @@ def test_get_current_default_model_id_falls_back(monkeypatch):
     assert module.get_current_default_model_id() == "static"
 
 
+def test_get_current_default_model_id_prefers_persisted_config(monkeypatch):
+    class _Manager:
+        def get_defaults(self):
+            return {"chat": "qwen3-8b"}
+
+    monkeypatch.setattr(
+        "app.services.model_config_manager.get_model_config_manager",
+        lambda: _Manager(),
+    )
+    monkeypatch.setattr(module, "MODEL_REGISTRY", {"qwen3-8b": _model("qwen3-8b")})
+    monkeypatch.setattr(module, "get_default_model", MagicMock(side_effect=AssertionError))
+
+    assert module.get_current_default_model_id() == "qwen3-8b"
+
+
+def test_get_current_default_model_id_ignores_unknown_persisted_model(monkeypatch):
+    class _Manager:
+        def get_defaults(self):
+            return {"chat": "removed-model"}
+
+    monkeypatch.setattr(
+        "app.services.model_config_manager.get_model_config_manager",
+        lambda: _Manager(),
+    )
+    monkeypatch.setattr(module, "MODEL_REGISTRY", {"qwen3-8b": _model("qwen3-8b")})
+    monkeypatch.setattr(module, "get_default_model", lambda: SimpleNamespace(id="fallback"))
+
+    assert module.get_current_default_model_id() == "fallback"
+
+
 async def test_list_models_filters_free_only(monkeypatch):
     monkeypatch.setattr(module, "MODEL_REGISTRY", {
         "free": _model("free", is_free=True),
@@ -114,6 +144,16 @@ async def test_get_model_info_marks_default(monkeypatch):
     result = await module.get_model_info("m1")
 
     assert result.is_default is True
+
+
+async def test_list_models_exposes_model_type(monkeypatch):
+    monkeypatch.setattr(module, "MODEL_REGISTRY", {"m1": _model("m1")})
+    monkeypatch.setattr(module, "get_default_model", lambda: SimpleNamespace(id="m1"))
+    monkeypatch.setattr(module, "_model_type", lambda model_id: "embedding")
+
+    result = await module.list_models()
+
+    assert result.models[0].model_type == "embedding"
 
 
 async def test_list_capabilities_lists_values():

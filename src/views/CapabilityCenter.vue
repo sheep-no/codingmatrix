@@ -38,19 +38,20 @@
       <textarea id="vision-prompt" v-model="visionPrompt" placeholder="例如：描述图片中的布局、文字和颜色"></textarea>
        <LoadingState v-if="panelStates.vision.loading" label="正在处理图片..." />
        <ErrorState v-else-if="panelStates.vision.error" :message="panelStates.vision.error" @retry="runVision(lastVisionOperation)" />
+       <p v-if="!visionFile" class="hint">请先选择一张图片，下面的操作按钮才会启用。</p>
        <div class="actions">
-        <button class="primary" :disabled="!visionFile || panelStates.vision.loading" @click="runVision('analyze')">分析图片</button>
-        <button :disabled="!visionFile || panelStates.vision.loading" @click="runVision('ocr')">OCR/文字识别</button>
-        <button :disabled="!visionFile || panelStates.vision.loading" @click="runVision('code')">截图转代码</button>
-        <button :disabled="!visionFile || panelStates.vision.loading" @click="runVision('safety')">安全检查</button>
+        <button type="button" class="primary" :disabled="!visionFile || panelStates.vision.loading" @click="runVision('analyze')">分析图片</button>
+        <button type="button" :disabled="!visionFile || panelStates.vision.loading" @click="runVision('ocr')">OCR/文字识别</button>
+        <button type="button" :disabled="!visionFile || panelStates.vision.loading" @click="runVision('code')">截图转代码</button>
+        <button type="button" :disabled="!visionFile || panelStates.vision.loading" @click="runVision('safety')">安全检查</button>
       </div>
        <pre v-if="result && !panelStates.vision.error">{{ result }}</pre>
     </section>
 
       <section v-else-if="activeTab === 'skills'" class="panel">
-      <div class="panel-title"><h2>Skills/技能</h2><button @click="loadSkills(true)">刷新</button></div>
+      <div class="panel-title"><h2>Skills/技能</h2><button type="button" @click="loadSkills(true)">刷新</button></div>
       <div class="form-grid">
-        <label class="field-label">名称<input v-model="skill.name" placeholder="为 Skill 命名" /></label>
+        <label class="field-label">名称<input v-model="skill.name" placeholder="字母或汉字开头，可含数字、下划线、连字符" /></label>
         <label class="field-label">分类
           <select v-model="skill.category" aria-label="Skill/技能分类">
             <option value="workflow">工作流</option>
@@ -65,36 +66,50 @@
         <label class="field-label full-width">描述<input v-model="skill.description" placeholder="说明它的用途" /></label>
         <label class="field-label full-width">说明内容<textarea v-model="skill.content" placeholder="编写技能说明和执行步骤"></textarea></label>
       </div>
-      <button class="primary" :disabled="busy || !skill.name || !skill.content" @click="saveSkill">上传 Skill/技能</button>
+      <button type="button" class="primary" :disabled="busy || !skill.name.trim() || !skill.content.trim() || !skillNameValid" @click="saveSkill">上传 Skill/技能</button>
+       <p v-if="!skill.name.trim() || !skill.content.trim()" class="hint">填写「名称」和「说明内容」后即可上传 Skill/技能。</p>
+       <p v-else-if="!skillNameValid" class="hint" role="alert">名称需以字母或汉字开头，可含字母、数字、汉字、下划线、连字符，长度 1-64。</p>
+       <p v-if="skillsActionError" class="action-error" role="alert">{{ skillsActionError }}</p>
        <LoadingState v-if="panelStates.skills.loading" label="正在加载 Skills/技能..." />
        <ErrorState v-else-if="panelStates.skills.error" :message="panelStates.skills.error" @retry="loadSkills(true)" />
        <div v-for="item in skills" :key="item.name" class="list-row">
-         <span>{{ item.name }} · {{ item.category }}</span>
-         <button @click="removeSkill(item.name)">删除</button>
+         <span>{{ item.name }} · {{ item.source === 'workspace' ? '内置' : item.category }}</span>
+         <button v-if="item.source !== 'workspace'" type="button" @click="removeSkill(item.name)">删除</button>
        </div>
-       <div v-if="!panelStates.skills.loading && !panelStates.skills.error && skills.length === 0" class="empty">暂无 Skills/技能</div>
+       <div v-if="!panelStates.skills.loading && !panelStates.skills.error && skills.length === 0" class="empty">
+         暂无自定义 Skills/技能。可上传一个，或使用 Agent 工作台内置技能。
+       </div>
     </section>
 
     <section v-else-if="activeTab === 'host'" class="panel">
-      <div class="panel-title"><h2>Agent Host/主机会话</h2><button @click="loadHosts(true)">刷新</button></div>
+      <div class="panel-title"><h2>Agent Host/主机会话</h2><button type="button" @click="loadHosts(true)">刷新</button></div>
        <LoadingState v-if="panelStates.host.loading" label="正在加载 Agent Host/主机会话..." />
        <ErrorState v-else-if="panelStates.host.error" :message="panelStates.host.error" @retry="loadHosts(true)" />
-       <div v-else-if="hosts.length === 0" class="empty">暂无在线 Agent Host/主机会话</div>
+       <div v-else-if="hosts.length === 0" class="empty">
+         暂无在线 Agent Host/主机会话。用 VS Code 扩展连接后，主机会话会出现在这里。
+       </div>
       <div v-for="host in hosts" :key="host.session_id" class="list-row column">
         <strong>{{ host.workspace_id }}</strong>
         <span>{{ host.session_id }} · {{ hostStatusLabel(host.control_status) }}</span>
         <div class="actions">
-          <button @click="controlHost(host.session_id, 'pause')">暂停</button>
-          <button @click="controlHost(host.session_id, 'resume')">恢复</button>
-          <button @click="controlHost(host.session_id, 'cancel')">取消</button>
-          <button @click="readActions(host.session_id)">查看待执行动作</button>
+          <button type="button" @click="controlHost(host.session_id, 'pause')">暂停</button>
+          <button type="button" @click="controlHost(host.session_id, 'resume')">恢复</button>
+          <button type="button" @click="controlHost(host.session_id, 'cancel')">取消</button>
+          <button type="button" @click="readActions(host.session_id)">查看待执行动作</button>
         </div>
       </div>
+      <p v-if="hostActionError" class="action-error" role="alert">{{ hostActionError }}</p>
       <pre v-if="hostActions">{{ hostActions }}</pre>
     </section>
 
     <section v-else-if="activeTab === 'knowledge'" class="panel">
-      <div class="panel-title"><h2>知识库</h2><button @click="loadKnowledgeDocs(true)">刷新</button></div>
+      <div class="panel-title">
+        <h2>知识库</h2>
+        <div class="actions">
+          <button v-if="failedKnowledgeDocs.length" type="button" @click="clearFailedKnowledgeDocs">清理失败文档</button>
+          <button type="button" @click="loadKnowledgeDocs(true)">刷新</button>
+        </div>
+      </div>
       <div v-if="permissionDenied" class="permission-notice" role="status">
         <strong>需要管理员权限</strong>
         <p>{{ permissionMessage() }}</p>
@@ -105,20 +120,30 @@
          <input type="file" accept=".txt,.md,.pdf,.docx,.py,.js,.ts,.json,.yaml,.yml,.csv,.log" @change="uploadKnowledge" />
        </label>
       <form class="search-form" @submit.prevent="searchKnowledge">
-        <input v-model="knowledgeQuery" aria-label="搜索知识库内容" placeholder="搜索知识库内容" />
-        <button type="submit">搜索</button>
+        <input v-model="knowledgeQuery" aria-label="搜索知识库内容" placeholder="搜索知识库内容" :disabled="knowledgeSearching" />
+        <button type="submit" :disabled="knowledgeSearching">{{ knowledgeSearching ? '检索中...' : '搜索' }}</button>
       </form>
+      <p v-if="knowledgeSearching" class="hint" role="status">正在检索知识库...</p>
+      <p v-if="knowledgeActionError" class="action-error" role="alert">{{ knowledgeActionError }}</p>
       <div v-if="knowledgeSearchResults.length" class="search-results">
         <h3>搜索结果</h3>
         <div v-for="item in knowledgeSearchResults" :key="item.id || item.chunk_id" class="result-row">
           {{ item.content || item.text || item.filename }}
         </div>
       </div>
+      <p v-else-if="knowledgeSearched" class="hint" role="status">未找到相关内容，换个关键词试试。</p>
        <LoadingState v-if="panelStates.knowledge.loading" label="正在加载知识库..." />
        <ErrorState v-else-if="panelStates.knowledge.error" :message="panelStates.knowledge.error" @retry="loadKnowledgeDocs(true)" />
-       <div v-for="doc in knowledgeDocs" :key="doc.id" class="list-row">
-        <span>{{ doc.filename }} · {{ doc.chunk_count || 0 }} 个片段</span>
-        <button @click="removeKnowledgeDoc(doc.id)">删除</button>
+      <div v-for="doc in knowledgeDocs" :key="doc.id" class="list-row">
+        <span>
+          {{ doc.filename }} · {{ doc.chunk_count || 0 }} 个片段
+          <span v-if="doc.status === 'failed'" class="doc-badge">处理失败</span>
+          <small v-if="doc.status === 'failed'" class="doc-error">{{ doc.error_message || '处理失败' }}</small>
+        </span>
+        <div class="actions">
+          <button v-if="doc.status === 'failed'" type="button" @click="retryKnowledgeDoc(doc)">重试</button>
+          <button type="button" @click="removeKnowledgeDoc(doc.id)">删除</button>
+        </div>
       </div>
        <div v-if="!panelStates.knowledge.loading && !panelStates.knowledge.error && knowledgeDocs.length === 0" class="empty">暂无知识库文档</div>
       </template>
@@ -136,16 +161,37 @@
         <option value="javascript">JavaScript</option>
         <option value="go">Go</option>
       </select>
+      <label class="field-label">执行超时
+        <select v-model.number="sandboxTimeout" aria-label="执行超时时间">
+          <option :value="5">5 秒</option>
+          <option :value="10">10 秒</option>
+          <option :value="20">20 秒</option>
+          <option :value="30">30 秒</option>
+        </select>
+      </label>
       <textarea v-model="sandboxCode" class="code-input" aria-label="要执行的代码" placeholder="输入要执行的代码" spellcheck="false"></textarea>
+       <p class="hint">超时时间最长 30 秒，默认 10 秒。</p>
        <LoadingState v-if="panelStates.sandbox.loading" label="正在执行代码..." />
        <ErrorState v-else-if="panelStates.sandbox.error" :message="panelStates.sandbox.error" @retry="executeSandboxCode" />
+       <p v-if="!sandboxCode.trim()" class="hint">请先输入要执行的代码，运行按钮才会启用。</p>
        <div class="actions">
-         <button class="primary" :disabled="panelStates.sandbox.loading || !sandboxCode.trim()" @click="executeSandboxCode">运行代码</button>
+         <button type="button" class="primary" :disabled="panelStates.sandbox.loading || !sandboxCode.trim()" @click="executeSandboxCode">运行代码</button>
        </div>
        <pre v-if="sandboxResult && !panelStates.sandbox.error">{{ sandboxResult }}</pre>
       </template>
     </section>
     </div>
+    </div>
+
+    <div v-if="pendingConfirm" class="confirm-backdrop" role="presentation" @click.self="resolveConfirm(false)">
+      <div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
+        <h3 id="confirm-title">请确认</h3>
+        <p>{{ pendingConfirm.message }}</p>
+        <div class="actions">
+          <button type="button" @click="resolveConfirm(false)">取消</button>
+          <button type="button" class="primary" @click="resolveConfirm(true)">确定</button>
+        </div>
+      </div>
     </div>
   </main>
 </template>
@@ -154,6 +200,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { api } from '@/utils/api/index'
 import { useUserStore } from '@/stores/user'
+import { useApiKeyStore } from '@/stores/apikey'
 import LoadingState from '@/components/LoadingState.vue'
 import ErrorState from '@/components/ErrorState.vue'
 
@@ -166,6 +213,7 @@ const tabs = [
 ]
 const activeTab = ref('vision')
 const userStore = useUserStore()
+const apiKeyStore = useApiKeyStore()
 const canManageAicloud = computed(() => userStore.isAdmin)
 const activeRequiresAdmin = computed(() => Boolean(tabs.find(tab => tab.id === activeTab.value)?.requiresAdmin))
 const permissionDenied = computed(() => activeRequiresAdmin.value && !canManageAicloud.value)
@@ -198,13 +246,25 @@ function hostStatusLabel(status) {
 const skills = ref([])
 const hosts = ref([])
 const hostActions = ref('')
+const skillsActionError = ref('')
+const hostActionError = ref('')
 const knowledgeDocs = ref([])
 const knowledgeQuery = ref('')
 const knowledgeSearchResults = ref([])
+const knowledgeSearched = ref(false)
+const knowledgeSearching = ref(false)
+const knowledgeActionError = ref('')
+const failedKnowledgeDocs = computed(() =>
+  knowledgeDocs.value.filter(doc => doc.status === 'failed')
+)
 const sandboxLanguage = ref('python')
 const sandboxCode = ref('')
 const sandboxResult = ref('')
+const sandboxTimeout = ref(10)
 const skill = ref({ name: '', category: 'other', description: '', content: '' })
+// 与后端 custom_skill_manager._validate_name 保持一致：首字符为字母或汉字。
+const SKILL_NAME_PATTERN = /^\p{L}[\p{L}\p{N}_-]{0,63}$/u
+const skillNameValid = computed(() => SKILL_NAME_PATTERN.test(skill.value.name.trim()))
 const loadedPanels = new Set()
 const panelStates = reactive({
   vision: { loading: false, error: '' },
@@ -213,6 +273,21 @@ const panelStates = reactive({
   host: { loading: false, error: '' },
   knowledge: { loading: false, error: '' }
 })
+
+// 预览环境常把页面放进不带 allow-modals 的 iframe，window.confirm 会静默返回 false，
+// 删除按钮因此看起来「点了没反应」。用页面内对话框替代，保证任何环境都能确认。
+const pendingConfirm = ref(null)
+let confirmResolver = null
+function requestConfirm(message) {
+  pendingConfirm.value = { message }
+  return new Promise(resolve => { confirmResolver = resolve })
+}
+function resolveConfirm(result) {
+  pendingConfirm.value = null
+  const resolve = confirmResolver
+  confirmResolver = null
+  resolve?.(result)
+}
 
 function setVisionFile(event) { visionFile.value = event.target.files?.[0] || null }
 function dropVisionFile(event) {
@@ -224,17 +299,22 @@ function dropKnowledgeFile(event) {
 }
 
 async function runVision(operation) {
-  if (!visionFile.value || panelStates.vision.loading) return
+  if (panelStates.vision.loading) return
+  if (!visionFile.value) {
+    panelStates.vision.error = '请先选择一张图片再开始处理。'
+    return
+  }
   lastVisionOperation.value = operation
   panelStates.vision.loading = true
   panelStates.vision.error = ''
   result.value = ''
   try {
+    const apiKeyToken = apiKeyStore.siliconflowKey?.token
     const calls = {
-      analyze: () => api.analyzeImage(visionFile.value, visionPrompt.value),
-      ocr: () => api.recognizeImageText(visionFile.value),
-      code: () => api.generateCodeFromImage(visionFile.value, visionPrompt.value),
-      safety: () => api.checkImageSafety(visionFile.value)
+      analyze: () => api.analyzeImage(visionFile.value, visionPrompt.value, undefined, apiKeyToken),
+      ocr: () => api.recognizeImageText(visionFile.value, apiKeyToken),
+      code: () => api.generateCodeFromImage(visionFile.value, visionPrompt.value, apiKeyToken),
+      safety: () => api.checkImageSafety(visionFile.value, apiKeyToken)
     }
     result.value = JSON.stringify(await calls[operation](), null, 2)
   } catch (error) {
@@ -247,17 +327,55 @@ async function loadSkills(force = false) {
   panelStates.skills.loading = true
   panelStates.skills.error = ''
   try {
-    skills.value = await api.listSkills()
+    const [custom, workspace] = await Promise.all([
+      api.listSkills(),
+      typeof api.listWorkspaceSkills === 'function'
+        ? api.listWorkspaceSkills().catch(() => [])
+        : []
+    ])
+    const customSkills = (Array.isArray(custom) ? custom : []).map(item => ({
+      ...item,
+      source: 'user'
+    }))
+    const names = new Set(customSkills.map(item => item.name))
+    const builtinSkills = (Array.isArray(workspace) ? workspace : [])
+      .filter(item => item?.name && !names.has(item.name))
+      .map(item => ({ ...item, category: '内置', source: 'workspace' }))
+    skills.value = [...customSkills, ...builtinSkills]
     loadedPanels.add('skills')
   } catch (error) {
     panelStates.skills.error = error.message || 'Skills/技能加载失败，请重试。'
   } finally { panelStates.skills.loading = false }
 }
-async function saveSkill() { busy.value = true; try { await api.uploadSkill(skill.value); skill.value = { name: '', category: 'other', description: '', content: '' }; await loadSkills() } finally { busy.value = false } }
+async function saveSkill() {
+  skillsActionError.value = ''
+  busy.value = true
+  try {
+    const payload = {
+      ...skill.value,
+      name: skill.value.name.trim(),
+      content: skill.value.content.trim(),
+      description: skill.value.description.trim()
+    }
+    await api.uploadSkill(payload)
+    skill.value = { name: '', category: 'other', description: '', content: '' }
+    // 上传后强制回源，否则命中已加载缓存时新 Skill 不会出现在列表中。
+    await loadSkills(true)
+  } catch (error) {
+    skillsActionError.value = error?.message || '上传 Skill/技能失败，请重试。'
+  } finally {
+    busy.value = false
+  }
+}
 async function removeSkill(name) {
-  if (!window.confirm(`确认删除 Skill「${name}」吗？`)) return
-  await api.deleteSkill(name)
-  await loadSkills(true)
+  if (!(await requestConfirm(`确认删除 Skill「${name}」吗？`))) return
+  skillsActionError.value = ''
+  try {
+    await api.deleteSkill(name)
+    await loadSkills(true)
+  } catch (error) {
+    skillsActionError.value = error?.message || '删除 Skill/技能失败，请重试。'
+  }
 }
 async function loadHosts(force = false) {
   if (loadedPanels.has('host') && !force) return
@@ -270,8 +388,23 @@ async function loadHosts(force = false) {
     panelStates.host.error = error.message || 'Agent Host/主机会话加载失败，请重试。'
   } finally { panelStates.host.loading = false }
 }
-async function controlHost(sessionId, action) { await api.controlAgentHostSession(sessionId, action); await loadHosts(true) }
-async function readActions(sessionId) { hostActions.value = JSON.stringify(await api.getAgentHostActions(sessionId), null, 2) }
+async function controlHost(sessionId, action) {
+  hostActionError.value = ''
+  try {
+    await api.controlAgentHostSession(sessionId, action)
+    await loadHosts(true)
+  } catch (error) {
+    hostActionError.value = error?.message || '操作 Agent Host/主机会话失败，请重试。'
+  }
+}
+async function readActions(sessionId) {
+  hostActionError.value = ''
+  try {
+    hostActions.value = JSON.stringify(await api.getAgentHostActions(sessionId), null, 2)
+  } catch (error) {
+    hostActionError.value = error?.message || '读取待执行动作失败，请重试。'
+  }
+}
 async function loadKnowledgeDocs(force = false) {
   if (!canManageAicloud.value) return
   if (loadedPanels.has('knowledge') && !force) return
@@ -288,26 +421,96 @@ async function loadKnowledgeDocs(force = false) {
 async function uploadKnowledge(event) {
   const file = event.target.files?.[0]
   if (!file) return
+  knowledgeActionError.value = ''
   busy.value = true
-  try { await api.uploadKnowledge(file); await loadKnowledgeDocs(true) } finally { busy.value = false; event.target.value = '' }
+  try {
+    await api.uploadKnowledge(file)
+    await loadKnowledgeDocs(true)
+  } catch (error) {
+    knowledgeActionError.value = error?.message || '向量化失败，请重试。'
+    // 失败记录本身也会落库，刷新后让用户看到具体失败原因，而不是只剩一条提示。
+    await loadKnowledgeDocs(true)
+  } finally {
+    busy.value = false
+    event.target.value = ''
+  }
 }
 async function removeKnowledgeDoc(id) {
-  if (!window.confirm('确认删除这份知识库文档吗？')) return
-  await api.deleteKnowledgeDoc(id)
-  await loadKnowledgeDocs(true)
+  if (!(await requestConfirm('确认删除这份知识库文档吗？'))) return
+  knowledgeActionError.value = ''
+  try {
+    await api.deleteKnowledgeDoc(id)
+    await loadKnowledgeDocs(true)
+  } catch (error) {
+    knowledgeActionError.value = error?.message || '删除文档失败，请重试。'
+  }
+}
+async function retryKnowledgeDoc(doc) {
+  knowledgeActionError.value = ''
+  busy.value = true
+  try {
+    await api.retryKnowledgeDoc(doc.id)
+    await loadKnowledgeDocs(true)
+  } catch (error) {
+    knowledgeActionError.value = error?.message || '重试文档处理失败，请稍后再试。'
+    await loadKnowledgeDocs(true)
+  } finally {
+    busy.value = false
+  }
+}
+async function clearFailedKnowledgeDocs() {
+  if (!failedKnowledgeDocs.value.length) return
+  if (!(await requestConfirm(`确认删除 ${failedKnowledgeDocs.value.length} 份处理失败的文档吗？`))) return
+  knowledgeActionError.value = ''
+  busy.value = true
+  try {
+    for (const doc of failedKnowledgeDocs.value) {
+      await api.deleteKnowledgeDoc(doc.id)
+    }
+    await loadKnowledgeDocs(true)
+  } catch (error) {
+    knowledgeActionError.value = error?.message || '清理失败文档失败，请重试。'
+  } finally {
+    busy.value = false
+  }
 }
 async function searchKnowledge() {
   const query = knowledgeQuery.value.trim()
-  knowledgeSearchResults.value = query ? ((await api.searchKnowledge(query))?.results || []) : []
+  knowledgeActionError.value = ''
+  if (!query) {
+    knowledgeSearchResults.value = []
+    knowledgeSearched.value = false
+    return
+  }
+  knowledgeSearching.value = true
+  try {
+    // 页面展示的是 aicloud 知识库文档，检索必须走同一套分块索引（/aicloud/knowledge/search）。
+    // 根级 api.searchKnowledge 指向 /agent/knowledge/search（knowledge_entries 表），与上传数据不同源。
+    const payload = await api.aicloud.searchKnowledge(query)
+    knowledgeSearchResults.value = payload?.results || []
+    knowledgeSearched.value = true
+  } catch (error) {
+    knowledgeSearchResults.value = []
+    knowledgeSearched.value = false
+    knowledgeActionError.value = error?.message || '搜索知识库失败，请重试。'
+  } finally {
+    knowledgeSearching.value = false
+  }
 }
 async function executeSandboxCode() {
-  if (!canManageAicloud.value) return
-  if (!sandboxCode.value.trim()) return
+  if (!canManageAicloud.value) {
+    panelStates.sandbox.error = permissionMessage()
+    return
+  }
+  if (!sandboxCode.value.trim()) {
+    panelStates.sandbox.error = '请先输入要执行的代码。'
+    return
+  }
   panelStates.sandbox.loading = true
   panelStates.sandbox.error = ''
   sandboxResult.value = ''
   try {
-    const response = await api.executeCode(sandboxCode.value, sandboxLanguage.value)
+    const response = await api.executeCode(sandboxCode.value, sandboxLanguage.value, sandboxTimeout.value)
     sandboxResult.value = JSON.stringify(response, null, 2)
   } catch (error) {
     panelStates.sandbox.error = error.message || '代码执行失败，请重试。'
@@ -369,12 +572,29 @@ textarea { min-height: 100px; resize: vertical; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
 .list-row { justify-content: space-between; padding: 18px 0; border-top: 1px solid var(--control-border); overflow-wrap: break-word; }
 .list-row button { flex-shrink: 0; }
+.doc-error { display: block; margin-top: 4px; color: var(--status-danger); font-size: 12px; }
+.doc-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.12);
+  color: var(--status-danger);
+  font-size: 11px;
+}
 .list-row.column { align-items: flex-start; flex-direction: column; }
 pre { overflow: auto; overflow-wrap: anywhere; padding: 20px; border-radius: 8px; background: #111827; color: #d1fae5; white-space: pre-wrap; font-size: 13px; line-height: 1.8; }
 .empty { color: var(--content-secondary); padding: 36px 16px; text-align: center; background: var(--surface-app); border-radius: 8px; margin-top: 20px; }
+.hint { margin: 8px 0 0; color: var(--content-muted); font-size: 13px; }
+.action-error { margin: 8px 0 0; color: var(--status-danger); font-size: 13px; }
 .search-results { margin: 12px 0 20px; }
 .search-results h3 { margin: 0 0 8px; }
 .result-row { padding: 14px 0; border-top: 1px solid var(--control-border); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+.confirm-backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgb(15 23 42 / 55%); }
+.confirm-dialog { width: min(420px, 100%); padding: 24px; border: 1px solid var(--control-border); border-radius: 12px; background: var(--surface-raised); box-shadow: var(--shadow-xl); }
+.confirm-dialog h3 { margin: 0 0 10px; }
+.confirm-dialog p { margin: 0; color: var(--content-secondary); line-height: 1.7; }
+.confirm-dialog .actions { justify-content: flex-end; margin-bottom: 0; }
 .code-input { min-height: 220px; font-family: monospace; }
 .drop-zone { position: relative; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; min-height: 140px; margin: 20px 0; padding: 20px; text-align: center; overflow-wrap: break-word; border: 1px dashed var(--control-border); border-radius: 10px; color: var(--content-secondary); background: var(--surface-app); cursor: pointer; transition: border-color var(--motion-fast), color var(--motion-fast), background var(--motion-fast); }
 .drop-zone strong { color: var(--content-primary); max-width: 100%; }

@@ -71,7 +71,12 @@ class ResultAggregator:
         """
         return self._node_results.get(node_id)
 
-    def record_skipped(self, node_id: str, reason: str = None) -> None:
+    def record_skipped(
+        self,
+        node_id: str,
+        reason: str = None,
+        skip_reason: str = "conditional",
+    ) -> None:
         """
         记录被跳过的节点（如条件分支未选中）
 
@@ -85,7 +90,7 @@ class ResultAggregator:
         self._node_results[node_id] = NodeResult(
             success=True,
             data={"skipped": True, "reason": reason},
-            metadata={"skipped": True},
+            metadata={"skipped": True, "skip_reason": skip_reason},
         )
         self._node_contexts[node_id] = self._build_node_context(node_id)
         logger.info(f"[{self.workflow_id}] 跳过节点: node={node_id}, reason={reason}")
@@ -185,14 +190,14 @@ class ResultAggregator:
 
     def get_completion_rate(self) -> float:
         """
-        获取完成率
+        获取完成率（成功节点 / 总节点）
 
         Returns:
             完成率 (0.0 - 1.0)
         """
         if not self.task_graph.nodes:
             return 1.0
-        return len(self._node_results) / len(self.task_graph.nodes)
+        return len(self.get_successful_results()) / len(self.task_graph.nodes)
 
     def get_execution_order(self) -> List[str]:
         """
@@ -253,7 +258,11 @@ class ResultAggregator:
             if dep_node:
                 output_variable = (dep_node.params or {}).get("output_variable")
                 if output_variable and output_variable not in context:
-                    context[output_variable] = result.data if result.success else None
+                    metadata = result.metadata or {}
+                    if result.success and "output_variable_value" in metadata:
+                        context[output_variable] = metadata["output_variable_value"]
+                    else:
+                        context[output_variable] = result.data if result.success else None
 
         return context
 
@@ -265,16 +274,17 @@ class ResultAggregator:
             执行摘要字典
         """
         total = len(self.task_graph.nodes)
-        completed = len(self._node_results)
         successful = len(self.get_successful_results())
         failed = len(self.get_failed_results())
         skipped = len(self.get_skipped_results())
+        completed = successful
+        pending = total - successful - failed - skipped
 
         return {
             "workflow_id": self.workflow_id,
             "total_nodes": total,
             "completed_nodes": completed,
-            "pending_nodes": total - completed,
+            "pending_nodes": max(0, pending),
             "successful_nodes": successful,
             "failed_nodes": failed,
             "skipped_nodes": skipped,

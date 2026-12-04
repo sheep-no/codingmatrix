@@ -23,6 +23,42 @@ class TaskType(str, Enum):
     DATA_TRANSFORM = "data_transform"
 
 
+class FileOperation(str, Enum):
+    """file_processing 节点支持的操作。"""
+
+    READ = "read"
+    WRITE = "write"
+    COPY = "copy"
+    MOVE = "move"
+    DELETE = "delete"
+    CREATE_DIR = "create_dir"
+    LIST_DIR = "list_dir"
+
+
+FILE_OPERATION_ALIASES = {
+    "create": FileOperation.WRITE.value,
+    "create_file": FileOperation.WRITE.value,
+    "write_file": FileOperation.WRITE.value,
+    "save": FileOperation.WRITE.value,
+    "mkdir": FileOperation.CREATE_DIR.value,
+    "make_dir": FileOperation.CREATE_DIR.value,
+    "create_directory": FileOperation.CREATE_DIR.value,
+    "ls": FileOperation.LIST_DIR.value,
+    "list": FileOperation.LIST_DIR.value,
+    "remove": FileOperation.DELETE.value,
+    "rm": FileOperation.DELETE.value,
+    "rename": FileOperation.MOVE.value,
+    "cp": FileOperation.COPY.value,
+    "mv": FileOperation.MOVE.value,
+}
+
+
+def normalize_file_operation(value: Any) -> str:
+    """统一 file_processing 操作名，例如 create -> write、mkdir -> create_dir。"""
+    operation = str(value or "").strip().lower()
+    return FILE_OPERATION_ALIASES.get(operation, operation)
+
+
 class TaskStatus(str, Enum):
     """任务状态枚举"""
     PENDING = "pending"

@@ -11,6 +11,7 @@ Workflow Executor - 工作流执行器
 
 import asyncio
 import logging
+import time
 from collections import deque
 from typing import Any, Callable, Dict, List, Optional, Set
 
@@ -114,6 +115,7 @@ class WorkflowExecutor:
         self._state_machine: Optional[WorkflowStateMachine] = None
         self._aggregator: Optional[ResultAggregator] = None
         self._running_tasks: Dict[str, asyncio.Task] = {}
+        self._node_started_at: Dict[str, float] = {}
         self._cancel_event: Optional[asyncio.Event] = None
         self._cleanup_callbacks: List[Callable] = []
 
@@ -351,7 +353,7 @@ class WorkflowExecutor:
                 logger.info(f"[{node_id}] 跳过失败节点")
                 return NodeResult.success_result(
                     data={"skipped": True, "reason": last_error},
-                    metadata={"skipped": True}
+                    metadata={"skipped": True, "skip_reason": "failure"}
                 )
             else:
                 return NodeResult.error_result(error=last_error)
@@ -388,6 +390,7 @@ class WorkflowExecutor:
         )
         self._aggregator = ResultAggregator(workflow_id, self.task_graph)
         self._cancel_event = asyncio.Event()
+        self._node_started_at = {}
 
         self._state_machine.start_workflow()
 
@@ -434,6 +437,7 @@ class WorkflowExecutor:
                         self._execute_node(node_id, context, self._cancel_event)
                     )
                     self._running_tasks[node_id] = task
+                    self._node_started_at[node_id] = time.monotonic()
 
                 # 走到这里时 running 必非空：可执行节点会在上面的 while 中至少加入一个
                 if running:  # pragma: no branch
@@ -457,15 +461,32 @@ class WorkflowExecutor:
                             if task.cancelled():
                                 # 任务被 cancel() 主动取消，本次执行按取消收尾
                                 self._running_tasks.pop(node_id, None)
+                                self._node_started_at.pop(node_id, None)
                                 running.discard(node_id)
                                 continue
                             result = task.result()
                             self._running_tasks.pop(node_id)
                             running.remove(node_id)
+                            started_at = self._node_started_at.pop(node_id, None)
+                            if started_at is not None:
+                                metadata = dict(getattr(result, "metadata", None) or {})
+                                metadata["duration_seconds"] = round(
+                                    time.monotonic() - started_at, 3
+                                )
+                                result.metadata = metadata
 
                             self._aggregator.record_result(node_id, result)
 
-                            if result.success:
+                            metadata = getattr(result, "metadata", None) or {}
+                            if result.success and metadata.get("skipped"):
+                                skipped.add(node_id)
+                                self._state_machine.skip_node(
+                                    node_id,
+                                    (result.data or {}).get("reason")
+                                    if isinstance(result.data, dict)
+                                    else metadata.get("skip_reason"),
+                                )
+                            elif result.success:
                                 completed.add(node_id)
                                 self._state_machine.complete_node(node_id, result.data)
                                 if self._node_map[node_id].type == TaskType.CONDITIONAL:
@@ -479,6 +500,7 @@ class WorkflowExecutor:
                             if on_node_complete:
                                 on_node_complete(node_id, result)
 
+                self._skip_blocked_descendants(skipped, failed, on_node_skip)
                 await asyncio.sleep(0.01)
 
         except asyncio.CancelledError:
@@ -501,6 +523,32 @@ class WorkflowExecutor:
             "status": self._state_machine.get_status().value,
             "summary": summary,
         }
+
+    def _skip_blocked_descendants(
+        self,
+        skipped: Set[str],
+        failed: Set[str],
+        on_node_skip: Optional[Callable[[str], None]],
+    ) -> None:
+        """跳过依赖已跳过或已失败节点的下游节点，避免残留 pending。"""
+        blocked = skipped | failed
+        if not blocked:
+            return
+
+        for node_id in self._compute_topological_order():
+            if self._state_machine.get_node_status(node_id) != TaskStatus.PENDING:
+                continue
+            node = self._node_map[node_id]
+            if not any(dep in blocked for dep in node.depends_on):
+                continue
+            reason = "Dependency skipped or failed"
+            self._state_machine.skip_node(node_id, reason)
+            skipped.add(node_id)
+            self._aggregator.record_skipped(
+                node_id, reason, skip_reason="dependency"
+            )
+            if on_node_skip:
+                on_node_skip(node_id)
 
     async def _cleanup(self) -> None:
         """清理资源"""

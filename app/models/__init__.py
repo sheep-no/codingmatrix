@@ -7,6 +7,7 @@ Database Models
 from app.models.agent_memory import (
     AgentReflection,
     AgentSession,
+    AgentTokenUsage,
     KnowledgeEntry,
     MemoryEntry,
     ModelUsageStats,
@@ -61,6 +62,7 @@ __all__ = [
     "KnowledgeEntry",
     "ToolExecutionLog",
     "ModelUsageStats",
+    "AgentTokenUsage",
     "Session",
     "Message",
     "SessionEvent",

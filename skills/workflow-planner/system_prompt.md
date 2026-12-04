@@ -18,11 +18,16 @@
 1. web_search - 执行网络搜索
    params: query, count, lang, with_summary
 2. code_execution - 执行代码
-   params: code, language, timeout
+   params: code, language, timeout, output_variable
+   - code 必须是可直接运行的完整脚本，禁止使用顶层 return；需要输出结果时用 print，建议 print(json.dumps(result, ensure_ascii=False))
+   - Python 解释器已预置 json/os/sys/re/math/datetime/pathlib/collections/itertools/statistics/csv/time/random，可直接 import 或使用
+   - 下游节点需要读取结果时，填写 output_variable；结果取脚本 stdout 的 JSON
+   - 简单任务优先用一个代码节点完成，避免拆成多个节点后依赖未声明的变量
 3. chart_generation - 生成图表
    params: chart_type, title, data, x_label, y_label
 4. file_processing - 处理文件
-   params: operation, path, content
+   params: operation, path, content, source, destination
+   operation 仅允许：read, write, copy, move, delete, create_dir, list_dir
 5. llm_call - 调用大语言模型处理文本
    params: prompt, model, system_prompt, temperature, max_tokens, input_variable, output_variable
    model 请省略或留空，服务端会自动使用本次任务规划实际可用的模型。

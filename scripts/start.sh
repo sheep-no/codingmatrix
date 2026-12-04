@@ -84,8 +84,9 @@ start_api() {
     WORKER_COUNT=2
     THREAD_COUNT=2
 
+    # 仅监听回环：对外只暴露 Nginx 的 80 端口，避免 8080 直连绕过代理
     gunicorn app.main:app \
-        --bind 0.0.0.0:8080 \
+        --bind 127.0.0.1:8080 \
         --workers $WORKER_COUNT \
         --threads $THREAD_COUNT \
         --worker-class uvicorn.workers.UvicornH11Worker \

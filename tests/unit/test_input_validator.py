@@ -141,6 +141,28 @@ async def test_xss_payload_in_json_key_is_rejected():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload",
+    (
+        "<details open ontoggle=alert(1)>",
+        "<body onpageshow=alert(1)>",
+        "<div onpointerover=alert(1)>",
+    ),
+)
+async def test_xss_tag_event_attribute_is_rejected(payload):
+    """标签内任意 on* 事件属性都要拦截，避免 details/body 等标签绕过。"""
+    body = json.dumps({"description": payload}).encode()
+
+    reached, messages = await _run(
+        "/api/v1/skills/upload", body, content_type="application/json"
+    )
+
+    assert reached is False
+    assert messages[0]["status"] == 400
+    assert "xss" in json.loads(messages[1]["body"])["details"]["detected_issues"]
+
+
+@pytest.mark.asyncio
 async def test_malformed_content_length_does_not_crash():
     body = json.dumps({"name": "ok"}).encode()
     scope = {

@@ -76,6 +76,7 @@
               </button>
             </div>
           </div>
+          <p v-if="uploadedFile" class="upload-hint file-mode-hint">将根据上传文件生成大纲，可先审阅再生成</p>
           <input ref="fileInputRef" type="file" accept=".txt,.md,.pdf,.docx,.doc,.py,.js,.ts,.json,.yaml,.yml,.csv,.log" style="display:none" @change="handleFileSelect" />
         </div>
 
@@ -110,7 +111,7 @@
                 </div>
                 <div class="template-name">{{ tpl.name }}</div>
                 <p class="template-description">{{ tpl.description || '模板描述暂缺' }}</p>
-                <p class="template-description template-scene">场景：{{ tpl.scenarios?.length ? tpl.scenarios.map(scenarioLabel).join('、') : '场景信息暂缺' }}</p>
+                <p v-if="tpl.scenarios?.length" class="template-description template-scene">场景：{{ tpl.scenarios.map(scenarioLabel).join('、') }}</p>
               </button>
             </div>
             <p v-if="templateListError" class="template-hint" role="status">模板注册表暂不可用，当前显示备用配色。
@@ -139,7 +140,7 @@
                   <option value="20">约 20 页</option>
                 </select>
               </label>
-              <p class="option-hint">默认按主题复杂度自动决定页数，也可指定大致页数作为参考。</p>
+              <p class="option-hint">自动模式下会识别主题里写明的页数（如「4 页」）；也可在此直接选择。生成时按该页数创建大纲（含封面），若在大纲阶段手动增删页面，以最终大纲为准。</p>
             </div>
             <div class="option-item">
               <label class="option-label">
@@ -168,6 +169,10 @@
 
         </div>
         <div class="config-footer">
+        <p v-if="outlineDrafting" class="outline-inline-status" role="status">
+          <span>{{ outlineStages[outlineStageIndex] }}</span>
+          <span>已用时 {{ formattedOutlineElapsed }}</span>
+        </p>
         <button
           v-if="!generating && workflowStep === 1"
           class="generate-btn"
@@ -185,17 +190,17 @@
           取消生成
         </button>
 
-        <div v-else-if="workflowStep === 3 && !generatedFileUrl" class="quality-mode-panel">
-          <div class="workflow-heading"><span>第 3 步：选择质量模式</span></div>
+        <div v-else-if="workflowStep >= 2 && !generatedFileUrl" class="quality-mode-panel">
+          <div class="workflow-heading"><span>质量模式</span></div>
           <label v-for="mode in qualityModes" :key="mode.id" class="quality-mode-option">
             <input v-model="qualityMode" type="radio" :value="mode.id" />
             <span><strong>{{ mode.name }}</strong><small>{{ mode.description }}</small></span>
           </label>
-          <p class="quality-mode-hint">选择后点击下方「开始生成 PPT」。</p>
+          <p class="quality-mode-hint">选择后，在大纲面板点击「批准并开始生成」。</p>
         </div>
 
         <TaskFeedbackPanel
-          :feedback="taskFeedbackState"
+          :feedback="taskFeedbackDisplay"
           :connection-status="taskFeedbackConnection"
           :visible="hasTaskFeedback"
           :actions="taskFeedbackActions"
@@ -209,6 +214,14 @@
           <div class="spinner-ring"></div>
           <h3>正在生成大纲</h3>
           <p>{{ outlineStages[outlineStageIndex] }}</p>
+          <div class="progress-bar indeterminate" aria-hidden="true">
+            <div class="progress-fill"></div>
+          </div>
+          <p class="progress-elapsed" role="timer">
+            已用时 {{ formattedOutlineElapsed }}，{{ uploadedFile ? '文件模式通常需要 1-3 分钟' : '通常需要 30-90 秒' }}
+          </p>
+          <p v-if="outlineStatusHint" class="progress-hint">{{ outlineStatusHint }}</p>
+          <button class="outline-cancel-drafting" type="button" @click="cancelOutlineDrafting">取消大纲生成</button>
           <ol class="stage-list">
             <li v-for="(stage, index) in outlineStages" :key="stage" :class="{ done: index < outlineStageIndex, current: index === outlineStageIndex }">
               {{ stage }}
@@ -224,13 +237,14 @@
 
         <div v-else-if="workflowStep >= 2 && !generating && !generatedFileUrl" class="outline-review-panel">
           <div class="workflow-heading">
-            <span>{{ workflowStep === 3 ? '第 3 步：确认质量并开始生成' : '第 2 步：审阅大纲' }}</span>
+            <span>第 2 步：审阅大纲并开始生成</span>
             <div class="workflow-heading-actions">
-              <span class="outline-total">当前 {{ outlineSlides.length }} 页内容（另加封面）</span>
+              <span class="outline-total">总页数 {{ outlineSlides.length + 1 }}（含封面）</span>
               <span class="workflow-version">v{{ outlineDraft?.version || 1 }}</span>
               <button class="outline-add-btn" type="button" :disabled="outlineSlides.length >= 49" @click="addOutlineSlide">新增页面</button>
             </div>
           </div>
+          <p v-if="slideCountNotice" class="outline-count-notice" role="status">{{ slideCountNotice }}</p>
           <div class="outline-board">
             <div v-for="(slide, index) in outlineSlides" :key="slide.id" class="outline-slide-editor">
               <span class="outline-index">{{ index + 1 }}</span>
@@ -276,15 +290,7 @@
           </div>
           <div class="outline-review-actions">
             <button v-if="workflowStep === 2" class="generate-btn outline-approve-btn" :disabled="outlineSaving || !outlineCanApprove" @click="approveOutline">
-              {{ outlineSaving ? '正在保存...' : '批准大纲并继续' }}
-            </button>
-            <button
-              v-if="workflowStep === 3"
-              class="generate-btn outline-generate-btn"
-              :disabled="generating"
-              @click="generateApprovedOutline"
-            >
-              开始生成 PPT
+              {{ outlineSaving ? '正在保存...' : '批准并开始生成' }}
             </button>
           </div>
         </div>
@@ -293,20 +299,21 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
             <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
           </svg>
-          <p>输入主题后，系统会生成大纲、排版和配图</p>
+          <p>{{ uploadedFile ? '将根据上传文件生成大纲，可先审阅再生成' : '输入主题后，系统会生成大纲、排版和配图' }}</p>
         </div>
 
         <div v-else-if="generating && !generatedFileUrl" class="generation-live">
           <div class="progress-section">
             <div class="progress-header">
               <span class="progress-title">正在生成 PPT</span>
-              <span class="progress-percentage">{{ generationPercent }}%</span>
+              <span class="progress-percentage">{{ generationPercent === null ? '生成中' : `${generationPercent}%` }}</span>
             </div>
-            <div class="progress-bar">
-              <div class="progress-fill" :style="{ width: generationPercent + '%' }"></div>
+            <div class="progress-bar" :class="{ indeterminate: generationPercent === null }">
+              <div class="progress-fill" :style="generationPercent === null ? {} : { width: generationPercent + '%' }"></div>
             </div>
-            <p class="progress-step">{{ progressState?.step || 'starting' }}</p>
-            <p class="progress-message">{{ progressState?.message || '正在准备生成任务...' }}</p>
+            <p class="progress-step">{{ generationStage }}</p>
+            <p class="progress-message">{{ progressState?.message || '正在生成，通常需要 1-3 分钟' }}</p>
+            <p class="progress-elapsed" role="timer">已用时 {{ formattedElapsed }}</p>
           </div>
           <ol class="generation-slide-list">
             <li
@@ -322,6 +329,9 @@
 
         <div v-else-if="generatedFileUrl" class="success-container">
           <h3>生成成功！</h3>
+          <p v-if="generationSource === 'approved_outline'" class="generation-source-note">
+            本次按已批准的大纲渲染页面，大纲由 AI 生成并已人工确认，因此出片很快。
+          </p>
           <div class="success-actions">
             <button class="download-link" @click="downloadPpt">
               下载 PPTX 文件
@@ -332,58 +342,16 @@
             <button class="preview-btn" @click="goToPreview">
               在线预览
             </button>
-            <button class="modify-btn" @click="showModifyPanel = !showModifyPanel">
-              {{ showModifyPanel ? '收起修改' : '修改 PPT' }}
+            <button class="modify-btn" @click="goToPreview('edit')">
+              修改 PPT
             </button>
-          </div>
-
-          <!-- 修改面板 -->
-          <div v-if="showModifyPanel" class="modify-panel">
-            <div class="modify-input-group">
-              <textarea
-                v-model="modifyInput"
-                placeholder="输入修改需求，例如：&#10;- 把第三页的标题改成 XXX&#10;- 将背景色改成蓝色&#10;- 添加一页关于...的内容"
-                rows="3"
-                :disabled="isModifying"
-              ></textarea>
-              <div class="modify-actions">
-                <button
-                  class="btn-analyze"
-                  :disabled="isModifying"
-                  @click="handleAnalyze"
-                >
-                  分析 PPT
-                </button>
-                <button
-                  class="btn-apply"
-                  :disabled="!modifyInput.trim() || isModifying"
-                  @click="handleModify"
-                >
-                  {{ isModifying ? '修改中...' : '应用修改' }}
-                </button>
-              </div>
-            </div>
-
-            <!-- 修改历史 -->
-            <div v-if="modifyHistory.length > 0" class="modify-history">
-              <h4>修改历史</h4>
-              <div
-                v-for="(item, index) in modifyHistory"
-                :key="index"
-                class="history-item"
-              >
-                <span class="history-index">{{ index + 1 }}.</span>
-                <span class="history-input">{{ item.input }}</span>
-                <span class="history-time">{{ formatTime(item.timestamp) }}</span>
-              </div>
-            </div>
           </div>
         </div>
 
         <div v-else-if="generatedSlides.length" class="slides-preview">
           <div v-for="(slide, index) in generatedSlides" :key="index" class="slide-card">
             <div class="slide-header">
-              <span class="slide-number">第 {{ index + 1 }} 页</span>
+              <span class="slide-number">第 {{ index + 2 }} 页</span>
               <span class="slide-type">{{ slideTypeLabel(slide.type || slide.slide_type) }}</span>
             </div>
             <h3>{{ slide.title }}</h3>
@@ -407,6 +375,10 @@
             </svg>
           </button>
         </div>
+        <div v-if="undoDelete" class="history-undo-bar" role="status">
+          <span>已删除《{{ undoDelete.title }}》</span>
+          <button type="button" @click="undoDeletedHistory">撤销</button>
+        </div>
         <div class="history-panel-body">
           <div v-if="loadingHistory" class="history-loading">加载中...</div>
           <div v-else-if="historyError" class="history-empty" role="alert">
@@ -421,14 +393,14 @@
                 <span class="history-card-time">{{ historyTime(item) }}</span>
               </div>
               <div class="history-card-meta">
-                <span>{{ item.slide_count || '-' }} 页</span>
+                <span>{{ historySlideCount(item) }} 页</span>
                 <span>{{ item.has_file === false ? '无成品文件' : '可预览' }}</span>
               </div>
               <div class="history-card-actions">
                 <button class="history-action-btn history-preview-btn" type="button" :disabled="item.has_file === false" @click="previewHistory(item)">预览</button>
-                <button class="history-action-btn history-load-btn" type="button" @click="loadFromHistory(item)">加载</button>
+                <button class="history-action-btn history-load-btn" type="button" :disabled="loadingHistoryId === item.task_id" @click="loadFromHistory(item)">{{ loadingHistoryId === item.task_id ? '加载中...' : historyActionLabel(item) }}</button>
                 <button class="history-action-btn" type="button" :disabled="item.has_file === false" @click="downloadHistory(item.task_id)">下载</button>
-                <button class="history-action-btn delete" type="button" @click="deleteHistory(item.task_id)">删除</button>
+                <button class="history-action-btn delete" type="button" @click="deleteHistory(item)">删除</button>
               </div>
             </div>
           </div>
@@ -443,7 +415,7 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useApiKeyStore } from '@/stores/apikey'
 import { api } from '@/utils/api/index'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useTokenManager } from '@/utils/tokenManager'
 import { useTaskFeedback } from '@/composables/useTaskFeedback'
 import TaskFeedbackPanel from '@/components/TaskFeedbackPanel.vue'
@@ -480,13 +452,24 @@ const qualityModes = [
 const generating = ref(false)
 const generatedSlides = ref([])
 const generatedFileUrl = ref('')
+const generationSource = ref('')
 const progressState = ref(null)
+const generationStartedAt = ref(null)
+const generationElapsedMs = ref(0)
+let generationTicker = null
 const PPT_SESSION_KEY = 'ppt-generate-session-v1'
 const outlineStages = ['分析主题与受众', '检索参考资料', '起草页面结构', '整理可编辑大纲']
+const OUTLINE_STAGE_THRESHOLDS = [0, 12000, 30000, 60000]
 const outlineStageIndex = ref(0)
-let outlineStageTimer = null
+let outlineStagePinned = false
+const outlineStartedAt = ref(null)
+const outlineElapsedMs = ref(0)
+let outlineTicker = null
 let outlineAbort = null
 let outlineRequestId = 0
+const OUTLINE_TIMEOUT_MS = 5 * 60 * 1000
+let outlineTimeoutTimer = null
+let outlineTimedOut = false
 const taskFeedback = useTaskFeedback('ppt')
 const taskFeedbackState = taskFeedback.feedback
 const taskFeedbackConnection = taskFeedback.connectionStatus
@@ -497,6 +480,12 @@ const taskFeedbackActions = computed(() => {
   if (status === 'failed' || status === 'paused') return [{ key: 'retry', label: '重新生成', variant: 'primary' }]
   if (status === 'completed') return [{ key: 'preview', label: '在线预览', variant: 'primary' }, { key: 'download', label: '下载 PPTX' }]
   return []
+})
+
+const taskFeedbackDisplay = computed(() => {
+  const state = taskFeedbackState.value
+  if (generationStartedAt.value === null) return state
+  return { ...state, elapsedMs: Math.max(state.elapsedMs || 0, generationElapsedMs.value) }
 })
 
 function handleTaskFeedbackAction(action) {
@@ -519,13 +508,11 @@ const showHistoryPanel = ref(false)
 const historyList = ref([])
 const loadingHistory = ref(false)
 const historyError = ref('')
+const loadingHistoryId = ref('')
+const undoDelete = ref(null)
 
 // 增量修改相关状态
 const currentTaskId = ref('')
-const showModifyPanel = ref(false)
-const modifyInput = ref('')
-const isModifying = ref(false)
-const modifyHistory = ref([])
 
 const templates = ref([
   { id: 'modern', name: '现代简约', color: 'linear-gradient(135deg, #2563eb 0%, #3b82f6 100%)' },
@@ -544,6 +531,8 @@ let reconnectTimer = null
 let reconnectAttempts = 0
 let intentionalSocketClose = false
 const MAX_RECONNECT_ATTEMPTS = 3
+const TASK_POLL_INTERVAL = 3000
+let taskPollTimer = null
 
 async function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob)
@@ -577,14 +566,93 @@ const canGenerate = computed(() => {
   return (topic.value.trim().length > 0 || uploadedFile.value) && topic.value.length <= 2000
 })
 
+// 下拉框为「自动」时，从主题文字里识别用户明确写出的页数，例如「一份 4 页的培训 PPT」。
+const TOPIC_SLIDE_COUNT_PATTERN = /(\d{1,2})\s*页/
+function slideCountFromTopic(text) {
+  const match = String(text || '').match(TOPIC_SLIDE_COUNT_PATTERN)
+  if (!match) return null
+  const value = Number(match[1])
+  return Number.isFinite(value) && value >= 1 && value <= 50 ? value : null
+}
+
+const requestedSlideCount = computed(() => {
+  if (slideCount.value !== 'auto') {
+    const explicit = Number(slideCount.value)
+    return Number.isFinite(explicit) && explicit > 0 ? explicit : null
+  }
+  return slideCountFromTopic(topic.value)
+})
+
+const slideCountNotice = computed(() => {
+  const requested = requestedSlideCount.value
+  if (!requested || workflowStep.value < 2) return ''
+  const actualTotal = outlineSlides.value.length + 1
+  if (actualTotal === requested) return ''
+  return `已按主题优化为总页数 ${actualTotal}（含封面），与要求的 ${requested} 页不同，可手动调整页面或重新生成。`
+})
+
 const outlineCanApprove = computed(() => outlineSlides.value.length > 0 && outlineSlides.value.every(isOutlineSlideValid))
 
+// 后端渲染阶段只上报阶段文案，没有稳定的百分比区间；此时用不定长进度条，
+// 避免把 8% 当作真实进度长时间冻结后直接跳到 100%。
 const generationPercent = computed(() => {
   const raw = progressState.value?.progress
-  if (raw == null) return 8
+  if (raw == null) return null
   const value = raw <= 1 ? raw * 100 : raw
-  return Math.max(8, Math.min(100, Math.round(value)))
+  const rounded = Math.round(value)
+  if (rounded <= 0 || rounded >= 100) return rounded >= 100 ? 100 : null
+  return Math.min(100, Math.max(1, rounded))
 })
+
+const GENERATION_STAGE_LABELS = {
+  starting: '正在创建任务',
+  pending: '排队等待处理',
+  running: '正在渲染页面',
+  rendering: '正在渲染页面',
+  assets: '正在准备素材',
+  planning: '正在规划内容',
+  completed: '生成完成',
+}
+
+const generationStage = computed(() => {
+  const stage = progressState.value?.step
+  if (!stage) return '正在创建任务'
+  return GENERATION_STAGE_LABELS[stage] || stage
+})
+
+function formatDuration(durationMs) {
+  const totalSeconds = Math.floor(durationMs / 1000)
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = String(totalSeconds % 60).padStart(2, '0')
+  return `${minutes}:${seconds}`
+}
+
+const formattedElapsed = computed(() => formatDuration(generationElapsedMs.value))
+const formattedOutlineElapsed = computed(() => formatDuration(outlineElapsedMs.value))
+const outlineStatusHint = computed(() => {
+  if (outlineElapsedMs.value >= 60000) return '正在深度生成完整大纲，长文档耗时更长，请保持页面打开'
+  if (outlineElapsedMs.value >= 30000) return '正在整理页面结构和要点，复杂主题会多花一些时间'
+  return ''
+})
+
+function startGenerationTimer(startedAt = null) {
+  stopGenerationTimer()
+  const start = Number.isFinite(startedAt) ? startedAt : Date.now()
+  generationStartedAt.value = start
+  generationElapsedMs.value = Math.max(0, Date.now() - start)
+  generationTicker = setInterval(() => {
+    if (generationStartedAt.value) {
+      generationElapsedMs.value = Math.max(0, Date.now() - generationStartedAt.value)
+    }
+  }, 1000)
+}
+
+function stopGenerationTimer() {
+  if (generationTicker !== null) {
+    clearInterval(generationTicker)
+    generationTicker = null
+  }
+}
 
 const currentRenderingIndex = computed(() => {
   const message = progressState.value?.message || ''
@@ -688,10 +756,18 @@ function goBack() {
   router.push('/')
 }
 
-function goToPreview() {
+function goToPreview(mode = '') {
   const fromUrl = String(generatedFileUrl.value || '').match(/\/pptx\/download\/([^/?#]+)/)
   const pptId = currentTaskId.value || fromUrl?.[1] || ''
-  if (pptId) router.push(`/ppt-preview/${pptId}`)
+  if (!pptId) {
+    ElMessage.warning('还没有可修改的成品，请先完成生成')
+    return
+  }
+  if (mode === 'edit') {
+    router.push({ path: `/ppt-preview/${pptId}`, query: { panel: 'edit' } })
+    return
+  }
+  router.push(`/ppt-preview/${pptId}`)
 }
 
 async function downloadPdf() {
@@ -786,6 +862,11 @@ function historyTitle(item) {
   return item?.title || item?.topic || '未命名'
 }
 
+function historyActionLabel(item) {
+  if (item?.outline_id) return '载入大纲'
+  return item?.has_file === false ? '载入主题' : '打开成品'
+}
+
 function historyTime(item) {
   if (!item?.created_at) return ''
   const date = new Date(item.created_at)
@@ -802,7 +883,8 @@ async function loadHistory() {
   historyError.value = ''
   try {
     const result = await api.ppt.getHistory(1, 20)
-    historyList.value = result.records || []
+    historyList.value = (result.records || []).map(item => ({ ...item }))
+    hydrateHistorySlideCounts(historyList.value)
   } catch (e) {
     historyList.value = []
     historyError.value = e.message || '加载历史失败'
@@ -811,19 +893,87 @@ async function loadHistory() {
   }
 }
 
-function loadFromHistory(item) {
-  topic.value = item.topic || item.title || ''
-  if (item.template || item.template_id) {
-    selectedTemplate.value = item.template || item.template_id
+function historySlideCount(item) {
+  const actual = Number(item.actual_slide_count)
+  return Number.isFinite(actual) && actual > 0 ? actual : (item.slide_count || '-')
+}
+
+async function hydrateHistorySlideCounts(records) {
+  await Promise.all(records.map(async item => {
+    if (!item.task_id || item.has_file === false) return
+    try {
+      const slides = await api.ppt.getPPTSlides(item.task_id)
+      const actual = Number(slides?.slide_count)
+      if (Number.isFinite(actual) && actual > 0) item.actual_slide_count = actual
+    } catch {
+      // 单条预览数据不可用时保留历史接口返回的页数。
+    }
+  }))
+}
+
+async function loadFromHistory(item) {
+  loadingHistoryId.value = item.task_id || ''
+  try {
+    if (item.task_id && item.has_file !== false && item.actual_slide_count == null) {
+      try {
+        const slides = await api.ppt.getPPTSlides(item.task_id)
+        const actual = Number(slides?.slide_count)
+        if (Number.isFinite(actual) && actual > 0) item.actual_slide_count = actual
+      } catch {
+        // 页数同步失败不影响加载已生成的文件。
+      }
+    }
+
+    topic.value = item.topic || item.title || ''
+    if (item.template || item.template_id) {
+      selectedTemplate.value = item.template || item.template_id
+    }
+    slideCount.value = item.slide_count ? String(item.slide_count) : 'auto'
+    if (item.outline_id) {
+      try {
+        const outline = await api.ppt.getOutline(item.outline_id, item.outline_version || undefined)
+        outlineDraft.value = outline
+        outlineSlides.value = normalizeOutlineSlides(outline.slides)
+        automaticSelection.value = false
+        if (outline.template_id) selectedTemplate.value = outline.template_id
+        outlineDrafting.value = false
+        outlineSaving.value = false
+        generating.value = false
+        currentTaskId.value = ''
+        generatedFileUrl.value = ''
+        generatedSlides.value = []
+        generationSource.value = ''
+        templateRecommendation.value = null
+        workflowStep.value = 2
+        loadRecommendation()
+        showHistoryPanel.value = false
+        ElMessage.success('已载入历史大纲，可修改后重新生成')
+        return
+      } catch {
+        // 旧记录的大纲可能已清理，继续回退到成品或主题恢复。
+      }
+    }
+    if (item.task_id && item.has_file !== false) {
+      currentTaskId.value = item.task_id
+      generatedFileUrl.value = `/api/v1/pptx/download/${item.task_id}`
+      generating.value = false
+    } else {
+      // 没有成品文件的旧记录只恢复主题，先清掉上一份成功结果，避免用户以为改了当前这份。
+      currentTaskId.value = ''
+      generatedFileUrl.value = ''
+      generatedSlides.value = []
+      generationSource.value = ''
+      generating.value = false
+    }
+    showHistoryPanel.value = false
+    if (item.has_file === false) {
+      ElMessage.info('已恢复主题内容，这份历史记录没有成品文件，可重新生成')
+    } else {
+      ElMessage.success('已加载历史记录')
+    }
+  } finally {
+    loadingHistoryId.value = ''
   }
-  slideCount.value = item.slide_count ? String(item.slide_count) : 'auto'
-  if (item.task_id && item.has_file !== false) {
-    currentTaskId.value = item.task_id
-    generatedFileUrl.value = `/api/v1/pptx/download/${item.task_id}`
-    generating.value = false
-  }
-  showHistoryPanel.value = false
-  ElMessage.success('已加载历史记录')
 }
 
 function previewHistory(item) {
@@ -832,8 +982,24 @@ function previewHistory(item) {
   router.push(`/ppt-preview/${item.task_id}`)
 }
 
-async function deleteHistory(taskId) {
-  if (!window.confirm('删除后无法恢复，确定删除这份 PPT？')) return
+function clearUndoDelete() {
+  if (undoDelete.value?.timer) clearTimeout(undoDelete.value.timer)
+  undoDelete.value = null
+}
+
+async function deleteHistory(item) {
+  const taskId = typeof item === 'string' ? item : item?.task_id
+  if (!taskId) return
+  const title = typeof item === 'string' ? '这份 PPT' : historyTitle(item)
+  try {
+    await ElMessageBox.confirm(
+      '删除后可在提示条中撤销，确定删除这份 PPT？',
+      '删除 PPT',
+      { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' },
+    )
+  } catch {
+    return
+  }
   try {
     const result = await api.ppt.deleteHistory(taskId)
     if (!result?.success) {
@@ -841,9 +1007,32 @@ async function deleteHistory(taskId) {
       return
     }
     historyList.value = historyList.value.filter(h => h.task_id !== taskId)
-    ElMessage.success('已删除')
+    clearUndoDelete()
+    undoDelete.value = {
+      trashId: result.trash_id,
+      taskId,
+      title,
+      timer: setTimeout(() => {
+        if (undoDelete.value?.taskId === taskId) undoDelete.value = null
+      }, 8000),
+    }
+    ElMessage.success('已删除，可在 8 秒内撤销')
   } catch (e) {
     ElMessage.error('删除失败：' + e.message)
+  }
+}
+
+async function undoDeletedHistory() {
+  const pending = undoDelete.value
+  if (!pending?.trashId) return
+  if (pending.timer) clearTimeout(pending.timer)
+  try {
+    await api.ppt.restoreHistory(pending.trashId)
+    undoDelete.value = null
+    await loadHistory()
+    ElMessage.success('已撤销删除')
+  } catch (e) {
+    ElMessage.error('撤销失败：' + e.message)
   }
 }
 
@@ -867,8 +1056,9 @@ function scheduleWebSocketReconnect(taskId) {
   if (!generating.value || intentionalSocketClose || reconnectTimer !== null) return
   reconnectAttempts += 1
   if (reconnectAttempts > MAX_RECONNECT_ATTEMPTS) {
-    generating.value = false
-    taskFeedback.markDisconnected('任务连接恢复失败，生成上下文和已接收进度已保留')
+    // WebSocket 恢复失败时保留任务状态，改用 REST 轮询等待终态。
+    startTaskPolling(taskId)
+    taskFeedback.markDisconnected('进度连接已断开，正在通过任务状态接口继续同步')
     return
   }
 
@@ -893,12 +1083,110 @@ function applyPptResult(rawResult) {
       currentTaskId.value = pid
       generatedFileUrl.value = `/api/v1/pptx/download/${pid}`
     }
+    generationSource.value = resultData.generation_source || ''
   } catch (error) {
     console.warn('解析结果数据失败:', error)
   }
 }
 
+function stopTaskPolling() {
+  if (taskPollTimer !== null) {
+    clearInterval(taskPollTimer)
+    taskPollTimer = null
+  }
+}
+
+function applyPolledTaskStatus(task) {
+  if (!task || !generating.value) return
+  const status = String(task.status || '').toLowerCase()
+  if (['success', 'completed', 'failed', 'timeout', 'cancelled'].includes(status)) {
+    const createdAt = parseTaskTime(task.created_at)
+    const completedAt = parseTaskTime(task.completed_at)
+    if (Number.isFinite(createdAt) && Number.isFinite(completedAt) && completedAt >= createdAt) {
+      generationElapsedMs.value = Math.max(generationElapsedMs.value, completedAt - createdAt)
+    }
+  } else if (generationStartedAt.value === null) {
+    const createdAt = parseTaskTime(task.created_at)
+    if (Number.isFinite(createdAt)) startGenerationTimer(createdAt)
+  }
+  const message = task.progress_message || ''
+  if (message) {
+    progressState.value = {
+      progress: typeof task.progress === 'number' ? task.progress / 100 : progressState.value?.progress ?? null,
+      step: progressState.value?.step || status,
+      message,
+    }
+  }
+  if (status === 'success' || status === 'completed') {
+    finishGenerationSuccess(task.result)
+  } else if (status === 'failed' || status === 'timeout') {
+    finishGenerationFailure(task.error_message || 'PPT 生成失败')
+  } else if (status === 'cancelled') {
+    stopTaskPolling()
+    stopGenerationTimer()
+    generating.value = false
+    progressState.value = null
+    taskFeedback.update({ status: 'cancelled', step: 'cancelled', nextAction: '调整内容后重新生成' })
+  }
+}
+
+function parseTaskTime(value) {
+  if (!value) return NaN
+  const text = String(value).trim().replace(' ', 'T')
+  // Backend task timestamps are naive UTC; add Z so other timezones stay correct.
+  return Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(text) ? text : `${text}Z`)
+}
+
+function fetchTaskStatus(taskId) {
+  // createTaskClient 是展开挂载的，根级 api.getTask 才是实际方法；兼容命名空间写法。
+  if (typeof api.getTask === 'function') return api.getTask(taskId)
+  if (typeof api.task?.getTask === 'function') return api.task.getTask(taskId)
+  return Promise.resolve(null)
+}
+
+function startTaskPolling(taskId) {
+  if (!hasTaskStatusApi()) return
+  stopTaskPolling()
+  taskPollTimer = setInterval(() => {
+    if (!generating.value) {
+      stopTaskPolling()
+      return
+    }
+    fetchTaskStatus(taskId).then(applyPolledTaskStatus).catch(() => {})
+  }, TASK_POLL_INTERVAL)
+}
+
+function hasTaskStatusApi() {
+  return typeof api.getTask === 'function' || typeof api.task?.getTask === 'function'
+}
+
+function finishGenerationSuccess(result) {
+  stopTaskPolling()
+  stopGenerationTimer()
+  if (generationStartedAt.value !== null) {
+    generationElapsedMs.value = Math.max(0, Date.now() - generationStartedAt.value)
+  }
+  taskFeedback.complete({
+    stage: 'PPT 生成完成',
+    progress: 100,
+    elapsedMs: generationElapsedMs.value,
+    nextAction: '预览或下载演示文稿',
+  })
+  generating.value = false
+  applyPptResult(result)
+  closeWebSocket()
+}
+
+function finishGenerationFailure(message) {
+  stopTaskPolling()
+  stopGenerationTimer()
+  taskFeedback.fail(message || '生成失败', { stage: 'PPT 生成失败', nextAction: '检查内容后重新生成' })
+  generating.value = false
+  closeWebSocket()
+}
+
 function connectWebSocket(taskId) {
+  const wsTaskId = taskId
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   const token = getToken()
   const params = new URLSearchParams({ token: token || '' })
@@ -930,19 +1218,15 @@ function connectWebSocket(taskId) {
       }
 
       if (normalized.status === 'completed') {
-        taskFeedback.complete({ stage: 'PPT 生成完成', progress: 100, nextAction: '预览或下载演示文稿' })
-        generating.value = false
-        applyPptResult(resultFromPptEvent(data))
-        closeWebSocket()
+        finishGenerationSuccess(resultFromPptEvent(data))
         ElMessage.success('PPT 生成完成！')
       } else if (normalized.status === 'failed') {
-        taskFeedback.fail(normalized.error || '生成失败', { stage: 'PPT 生成失败', nextAction: '检查内容后重新生成' })
-        generating.value = false
-        closeWebSocket()
+        finishGenerationFailure(normalized.error || data.error || data.message || '未知错误')
         ElMessage.error('生成失败：' + (data.error || data.message || '未知错误'))
       } else if (normalized.status === 'paused' && ['cancelled', 'canceled', 'stopped'].includes(
         String(data.status ?? data.step ?? data.payload?.status ?? data.payload?.step ?? '').toLowerCase()
       )) {
+        stopGenerationTimer()
         taskFeedback.update({ status: 'cancelled', step: 'cancelled', nextAction: '调整内容后重新生成' })
         generating.value = false
         closeWebSocket()
@@ -953,7 +1237,10 @@ function connectWebSocket(taskId) {
   }
 
   ws.onerror = () => {
-    if (generating.value && !intentionalSocketClose) taskFeedback.markReconnecting('PPT 进度连接中断，正在恢复')
+    if (generating.value && !intentionalSocketClose) {
+      taskFeedback.markReconnecting('PPT 进度连接中断，正在恢复')
+      startTaskPolling(wsTaskId)
+    }
   }
   ws.onclose = (event) => {
     ws = null
@@ -966,8 +1253,8 @@ function applyOutlineStreamEvent(event) {
   if (event.type === 'stage') {
     const index = typeof event.index === 'number' ? event.index : outlineStages.indexOf(event.label)
     if (index >= 0) {
+      outlineStagePinned = true
       outlineStageIndex.value = index
-      stopOutlineStages()
     }
     return
   }
@@ -991,6 +1278,9 @@ function isOutlineRequestCanceled(error) {
 async function handleGenerate({ resume = false } = {}) {
   if (!canGenerate.value || generating.value) return
   if (!apiKeyStore.hasSiliconflowKey) {
+    await apiKeyStore.ensureKeysLoaded?.()
+  }
+  if (!apiKeyStore.hasSiliconflowKey) {
     ElMessage.error('请先配置 API Key/接口密钥后再使用')
     router.push('/settings')
     return
@@ -1007,6 +1297,7 @@ async function handleGenerate({ resume = false } = {}) {
         const uploaded = await api.uploadFile(uploadedFile.value)
         uploadedMaterialId.value = uploaded.id
       }
+      if (requestId !== outlineRequestId) return
       const outlinePayload = {
         topic: topic.value.trim() || uploadedFile.value?.name || '未命名演示',
         description: topic.value.trim(),
@@ -1014,27 +1305,42 @@ async function handleGenerate({ resume = false } = {}) {
         api_key_token: apiKeyStore.siliconflowKey?.token || null,
         material_file_ids: uploadedMaterialId.value ? [uploadedMaterialId.value] : [],
       }
-      if (slideCount.value !== 'auto') outlinePayload.num_slides = parseInt(slideCount.value, 10)
+      if (requestedSlideCount.value) outlinePayload.num_slides = requestedSlideCount.value
       outlineAbort?.abort()
       outlineAbort = typeof AbortController === 'function' ? new AbortController() : null
+      outlineTimedOut = false
+      if (outlineTimeoutTimer !== null) clearTimeout(outlineTimeoutTimer)
+      outlineTimeoutTimer = setTimeout(() => {
+        outlineTimedOut = true
+        outlineAbort?.abort()
+      }, OUTLINE_TIMEOUT_MS)
       persistSession()
       const draft = await api.ppt.createOutline(outlinePayload, {
         signal: outlineAbort?.signal,
         onEvent: applyOutlineStreamEvent,
       })
+      if (requestId !== outlineRequestId) return
       outlineDraft.value = draft
       automaticSelection.value = selectedTemplate.value === 'auto'
       if (draft.template_id) selectedTemplate.value = draft.template_id
       recommendationTopic.value = topic.value.trim() || uploadedFile.value?.name || '未命名演示'
       templateRecommendation.value = null
-      loadRecommendation()
       outlineSlides.value = normalizeOutlineSlides(draft.slides)
+      outlineDrafting.value = false
       workflowStep.value = 2
       ElMessage.success('大纲已生成，请审阅页面结构')
+      loadRecommendation()
     } catch (e) {
-      if (isOutlineRequestCanceled(e)) return
+      if (isOutlineRequestCanceled(e)) {
+        if (outlineTimedOut) ElMessage.error('大纲生成超时，请重试或减少上传文件内容')
+        return
+      }
       ElMessage.error('大纲生成失败：' + e.message)
     } finally {
+      if (outlineTimeoutTimer !== null) {
+        clearTimeout(outlineTimeoutTimer)
+        outlineTimeoutTimer = null
+      }
       if (requestId === outlineRequestId) {
         stopOutlineStages()
         outlineDrafting.value = false
@@ -1043,6 +1349,20 @@ async function handleGenerate({ resume = false } = {}) {
     }
     return
   }
+}
+
+function cancelOutlineDrafting() {
+  if (!outlineDrafting.value) return
+  outlineRequestId += 1
+  outlineAbort?.abort()
+  if (outlineTimeoutTimer !== null) {
+    clearTimeout(outlineTimeoutTimer)
+    outlineTimeoutTimer = null
+  }
+  stopOutlineStages()
+  outlineDrafting.value = false
+  outlineSaving.value = false
+  ElMessage.info('已取消大纲生成')
 }
 
 async function approveOutline() {
@@ -1055,7 +1375,8 @@ async function approveOutline() {
     outlineDraft.value = approved
     outlineSlides.value = normalizeOutlineSlides(approved.slides)
     workflowStep.value = 3
-    ElMessage.success('大纲已批准，请确认质量后开始生成')
+    ElMessage.success('大纲已批准，正在开始生成')
+    await generateApprovedOutline()
   } catch (e) {
     ElMessage.error('大纲审批失败：' + e.message)
   } finally {
@@ -1068,7 +1389,9 @@ async function generateApprovedOutline() {
   generating.value = true
   generatedSlides.value = []
   generatedFileUrl.value = ''
-  progressState.value = { progress: 0, step: 'starting', message: '正在创建任务...' }
+  generationSource.value = ''
+  progressState.value = { progress: null, step: 'starting', message: '正在创建任务...' }
+  startGenerationTimer()
   reconnectAttempts = 0
   intentionalSocketClose = false
   taskFeedback.reset()
@@ -1096,7 +1419,7 @@ async function generateApprovedOutline() {
       const formData = new FormData()
       formData.append('file', uploadedFile.value)
       formData.append('template', selectedTemplate.value)
-      formData.append('slide_count', parseInt(slideCount.value))
+      formData.append('slide_count', String(requestedSlideCount.value ?? 10))
       formData.append('output_format', outputFormat.value)
       formData.append('extra_prompt', topic.value.trim())
       formData.append('api_key_token', apiKeyStore.siliconflowKey?.token || '')
@@ -1114,7 +1437,7 @@ async function generateApprovedOutline() {
       const fullPrompt = buildFullPrompt()
       result = await api.ppt.createPptTask(fullPrompt, null, apiKeyStore.siliconflowKey?.token, {
         template_id: selectedTemplate.value,
-        slide_count: parseInt(slideCount.value),
+        slide_count: requestedSlideCount.value ?? 10,
         auto_images: autoImages.value,
         enable_animation: enableAnimation.value,
         output_format: outputFormat.value,
@@ -1125,16 +1448,19 @@ async function generateApprovedOutline() {
     if (result && result.task_id) {
       currentTaskId.value = result.task_id
       connectWebSocket(result.task_id)
+      startTaskPolling(result.task_id)
       ElMessage.success('任务已创建，正在生成中...')
     } else {
       ElMessage.error('创建 PPT 任务失败，请稍后重试')
       taskFeedback.fail('创建 PPT 任务失败，请稍后重试', { stage: '任务创建失败', nextAction: '检查内容后重新生成' })
+      stopGenerationTimer()
       generating.value = false
     }
   } catch (e) {
     console.error('PPT 生成失败:', e)
     ElMessage.error('生成失败：' + e.message)
     taskFeedback.fail(e, { stage: '任务创建失败', nextAction: '检查内容后重新生成' })
+    stopGenerationTimer()
     progressState.value = null
     generating.value = false
   }
@@ -1144,12 +1470,15 @@ async function handleCancel() {
   if (!generating.value) return
   try {
     await api.ppt.cancelPptTask(currentTaskId.value)
+    stopTaskPolling()
     closeWebSocket()
+    stopGenerationTimer()
     generating.value = false
     progressState.value = null
     taskFeedback.update({ status: 'cancelled', step: 'cancelled', nextAction: '调整内容后重新生成' })
     ElMessage.info('已取消生成')
   } catch {
+    stopGenerationTimer()
     generating.value = false
   }
 }
@@ -1162,76 +1491,35 @@ function buildFullPrompt() {
 
   let prompt = `${topic.value.trim()}\n\n`
   prompt += `模板风格：${tpl?.name || '默认'}\n`
-  prompt += slideCount.value === 'auto' ? '幻灯片数量：按主题自动决定\n' : `幻灯片数量：${slideCount.value}页\n`
+  prompt += requestedSlideCount.value ? `幻灯片数量：${requestedSlideCount.value}页\n` : '幻灯片数量：按主题自动决定\n'
   if (features.length > 0) prompt += `特殊要求：${features.join('、')}\n`
   return prompt
 }
 
-// 分析 PPT 状态
-async function handleAnalyze() {
-  if (!currentTaskId.value) return
-
-  try {
-    const result = await api.ppt.analyzePpt(currentTaskId.value)
-    if (result) {
-      ElMessage.success('分析完成，可在下方输入修改需求')
-    }
-  } catch (e) {
-    ElMessage.error('分析失败：' + e.message)
-  }
-}
-
-// 应用修改
-async function handleModify() {
-  if (!modifyInput.value.trim() || !currentTaskId.value) return
-
-  isModifying.value = true
-  try {
-    const result = await api.ppt.modifyPpt(
-      currentTaskId.value,
-      modifyInput.value.trim(),
-      apiKeyStore.siliconflowKey?.token,
-      true
-    )
-
-    if (result.success) {
-      currentTaskId.value = result.task_id
-      generatedFileUrl.value = result.download_url
-
-      modifyHistory.value.push({
-        input: modifyInput.value.trim(),
-        message: result.message,
-        timestamp: new Date()
-      })
-
-      modifyInput.value = ''
-      ElMessage.success('修改成功！')
-    } else {
-      ElMessage.warning(result.message || '修改失败')
-    }
-  } catch (e) {
-    ElMessage.error('修改失败：' + e.message)
-  } finally {
-    isModifying.value = false
-  }
-}
-
-function formatTime(date) {
-  return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-}
-
 function startOutlineStages() {
   stopOutlineStages()
+  outlineStagePinned = false
   outlineStageIndex.value = 0
-  outlineStageTimer = setInterval(() => {
-    if (outlineStageIndex.value < outlineStages.length - 1) outlineStageIndex.value += 1
-  }, 1600)
+  outlineStartedAt.value = Date.now()
+  outlineElapsedMs.value = 0
+  outlineTicker = setInterval(() => {
+    if (outlineStartedAt.value !== null) {
+      outlineElapsedMs.value = Math.max(0, Date.now() - outlineStartedAt.value)
+      if (!outlineStagePinned) {
+        let index = 0
+        OUTLINE_STAGE_THRESHOLDS.forEach((threshold, thresholdIndex) => {
+          if (outlineElapsedMs.value >= threshold) index = thresholdIndex
+        })
+        outlineStageIndex.value = index
+      }
+    }
+  }, 1000)
 }
 
 function stopOutlineStages() {
-  if (outlineStageTimer !== null) {
-    clearInterval(outlineStageTimer)
-    outlineStageTimer = null
+  if (outlineTicker !== null) {
+    clearInterval(outlineTicker)
+    outlineTicker = null
   }
 }
 
@@ -1253,7 +1541,9 @@ function persistSession() {
       outlineStageIndex: outlineStageIndex.value,
       uploadedMaterialId: uploadedMaterialId.value,
       generating: generating.value,
+      generationStartedAt: generationStartedAt.value,
       generatedFileUrl: generatedFileUrl.value,
+      generationSource: generationSource.value,
       generatedSlides: generatedSlides.value,
       currentTaskId: currentTaskId.value,
       progressState: progressState.value,
@@ -1289,9 +1579,11 @@ function applySession(saved) {
   outlineStageIndex.value = Number.isInteger(saved.outlineStageIndex) ? saved.outlineStageIndex : 0
   outlineDrafting.value = Boolean(saved.outlineDrafting && !saved.outlineDraft)
   generatedFileUrl.value = saved.generatedFileUrl || ''
+  generationSource.value = saved.generationSource || ''
   generatedSlides.value = saved.generatedSlides || []
   currentTaskId.value = saved.currentTaskId || ''
   progressState.value = saved.progressState || null
+  generationStartedAt.value = Number.isFinite(saved.generationStartedAt) ? saved.generationStartedAt : null
   generating.value = Boolean(saved.generating && saved.currentTaskId && !saved.generatedFileUrl)
 }
 
@@ -1301,19 +1593,34 @@ watch(
   { deep: true },
 )
 
-onMounted(() => {
+onMounted(async () => {
   loadTemplates()
   if (typeof route.query.task_id === 'string' && route.query.task_id) {
     currentTaskId.value = route.query.task_id
     generating.value = true
     taskFeedback.reset()
     taskFeedback.start({ status: 'running', step: '正在恢复 PPT 导出进度', progress: 0 })
+    // Seed the elapsed timer from the task timestamp before the socket can
+    // deliver a terminal event, otherwise restored decks show "耗时 0:00".
+    const task = await fetchTaskStatus(currentTaskId.value).catch(() => null)
+    const status = String(task?.status || '').toLowerCase()
+    const createdAt = parseTaskTime(task?.created_at)
+    const completedAt = parseTaskTime(task?.completed_at)
+    if (['success', 'completed', 'failed', 'timeout', 'cancelled'].includes(status)) {
+      if (Number.isFinite(createdAt) && Number.isFinite(completedAt) && completedAt >= createdAt) {
+        generationElapsedMs.value = completedAt - createdAt
+      }
+    } else {
+      startGenerationTimer(Number.isFinite(createdAt) ? createdAt : Date.now())
+    }
     connectWebSocket(currentTaskId.value)
+    startTaskPolling(currentTaskId.value)
     return
   }
   const saved = restoreSession()
   if (saved) applySession(saved)
   if (generating.value && currentTaskId.value) {
+    startGenerationTimer(generationStartedAt.value)
     taskFeedback.reset()
     taskFeedback.start({
       status: 'running',
@@ -1321,6 +1628,7 @@ onMounted(() => {
       progress: generationPercent.value,
     })
     connectWebSocket(currentTaskId.value)
+    startTaskPolling(currentTaskId.value)
     return
   }
   if (outlineDrafting.value && canGenerate.value) {
@@ -1331,8 +1639,15 @@ onMounted(() => {
 onUnmounted(() => {
   outlineRequestId += 1
   outlineAbort?.abort()
+  if (outlineTimeoutTimer !== null) {
+    clearTimeout(outlineTimeoutTimer)
+    outlineTimeoutTimer = null
+  }
   stopOutlineStages()
+  stopTaskPolling()
+  stopGenerationTimer()
   closeWebSocket()
+  clearUndoDelete()
 })
 </script>
 
@@ -1428,6 +1743,23 @@ onUnmounted(() => {
   background: var(--bg-secondary);
   overflow-y: auto;
   max-height: 46vh;
+}
+
+.outline-inline-status {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.outline-inline-status span:first-child {
+  color: var(--text-primary);
+  font-weight: 600;
 }
 
 .config-footer .quality-mode-panel {
@@ -1634,6 +1966,17 @@ onUnmounted(() => {
   margin-inline: auto;
 }
 
+.outline-count-notice {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.25);
+  border-radius: 6px;
+}
+
 .outline-board {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1677,6 +2020,22 @@ onUnmounted(() => {
 .outline-drafting h3 {
   margin: 0;
   font-size: 20px;
+}
+
+.outline-cancel-drafting {
+  align-self: flex-start;
+  padding: 7px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.outline-cancel-drafting:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
 }
 
 .stage-list,
@@ -1850,8 +2209,18 @@ onUnmounted(() => {
 
 .progress-bar { height: 6px; background: var(--bg-primary); border-radius: 3px; overflow: hidden; margin-bottom: 8px; }
 .progress-fill { height: 100%; background: linear-gradient(90deg, var(--color-primary), #3b82f6); border-radius: 3px; transition: width 0.3s ease; }
+.progress-bar.indeterminate .progress-fill {
+  width: 35%;
+  animation: progress-indeterminate 1.4s ease-in-out infinite;
+}
+@keyframes progress-indeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(320%); }
+}
 .progress-step { font-size: 12px; font-weight: 600; color: var(--color-primary); margin-bottom: 2px; }
 .progress-message { font-size: 12px; color: var(--text-secondary); }
+.progress-elapsed { font-size: 12px; color: var(--text-secondary); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.progress-hint { font-size: 12px; color: var(--text-secondary); margin: 0; line-height: 1.5; }
 
 .preview-panel {
   flex: 1;
@@ -1891,6 +2260,7 @@ onUnmounted(() => {
 }
 
 .success-container a { color: var(--color-primary); text-decoration: underline; }
+.generation-source-note { max-width: 460px; margin: 0 auto 16px; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
 
 .slides-preview {
   display: grid;
@@ -1958,126 +2328,6 @@ onUnmounted(() => {
   color: var(--color-primary);
 }
 
-.modify-panel {
-  width: 100%;
-  max-width: 600px;
-  margin-top: 24px;
-  padding: 20px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  text-align: left;
-}
-
-.modify-input-group textarea {
-  width: 100%;
-  padding: 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font-size: 14px;
-  font-family: inherit;
-  resize: vertical;
-  transition: border-color 0.2s;
-}
-
-.modify-input-group textarea:focus {
-  outline: none;
-  border-color: var(--color-primary);
-}
-
-.modify-input-group textarea:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.modify-actions {
-  display: flex;
-  gap: 12px;
-  margin-top: 12px;
-}
-
-.btn-analyze {
-  padding: 8px 16px;
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  color: var(--text-primary);
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.btn-analyze:hover:not(:disabled) {
-  background: var(--hover-bg);
-  border-color: var(--color-primary);
-}
-
-.btn-apply {
-  padding: 8px 16px;
-  background: linear-gradient(135deg, var(--color-primary) 0%, #3b82f6 100%);
-  color: white;
-  border: none;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.btn-apply:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
-}
-
-.btn-apply:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.modify-history {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border-color);
-}
-
-.modify-history h4 {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  margin-bottom: 12px;
-}
-
-.history-item {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 8px 0;
-  font-size: 13px;
-  color: var(--text-secondary);
-  border-bottom: 1px solid var(--border-color);
-}
-
-.history-item:last-child {
-  border-bottom: none;
-}
-
-.history-index {
-  font-weight: 600;
-  color: var(--color-primary);
-  min-width: 20px;
-}
-
-.history-input {
-  flex: 1;
-}
-
-.history-time {
-  font-size: 12px;
-  color: var(--text-tertiary);
-}
-
 /* 文件上传区域 */
 .optional { color: var(--text-tertiary); font-weight: 400; }
 
@@ -2105,6 +2355,7 @@ onUnmounted(() => {
 .upload-placeholder svg { opacity: 0.5; }
 .upload-placeholder p { font-size: 14px; margin: 0; }
 .upload-hint { font-size: 12px; color: var(--text-tertiary); }
+.file-mode-hint { margin: 6px 0 0; color: var(--color-primary); }
 
 .file-info {
   display: flex;
@@ -2188,6 +2439,30 @@ onUnmounted(() => {
 
 .history-panel-header h3 { margin: 0; font-size: 16px; }
 
+.history-undo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 16px 0;
+  padding: 9px 12px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+}
+
+.history-undo-bar button {
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-primary);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
 .close-btn {
   padding: 4px;
   border: none;
@@ -2223,7 +2498,9 @@ onUnmounted(() => {
 .history-card-header {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
   margin-bottom: 8px;
 }
 
@@ -2234,10 +2511,11 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: min(220px, 55%);
+  min-width: 0;
+  max-width: min(260px, 62%);
 }
 
-.history-card-time { font-size: 12px; color: var(--text-tertiary); }
+.history-card-time { flex-shrink: 0; margin-left: auto; font-size: 12px; color: var(--text-tertiary); }
 
 .history-card-meta {
   display: flex;
@@ -2249,6 +2527,7 @@ onUnmounted(() => {
 
 .history-card-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -2275,15 +2554,18 @@ button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-
   .page-header { padding: 14px 16px; flex-wrap: wrap; }
   .header-hint { display: none; }
   .page-content { display: flex; flex-direction: column; overflow: auto; }
-  .config-panel { width: 100%; min-width: 0; border-right: 0; border-bottom: 1px solid var(--border-color); padding: 20px 16px; overflow: visible; }
+  .config-panel { flex: 0 0 auto; width: 100%; min-width: 0; border-right: 0; border-bottom: 1px solid var(--border-color); padding: 20px 16px; overflow: visible; }
   .config-scroll { overflow: visible; min-height: auto; }
+  /* 纵向堆叠时预览面板让出自然高度；否则会被左侧表单挤成 0 高，成功卡片和「修改 PPT」按钮落到视口外。 */
+  .preview-panel { flex: 0 0 auto; min-height: 420px; overflow: visible; }
+  .loading-container, .success-container { height: auto; min-height: 320px; }
   .result-panel { min-height: 420px; padding: 20px 16px; }
   .template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 480px) {
   .template-grid { grid-template-columns: 1fr; }
   .workflow-heading { align-items: flex-start; flex-direction: column; }
-  .workflow-heading-actions, .outline-slide-actions, .modify-actions { flex-wrap: wrap; }
+  .workflow-heading-actions, .outline-slide-actions { flex-wrap: wrap; }
   .history-panel { width: min(400px, 100vw); }
 }
 </style>

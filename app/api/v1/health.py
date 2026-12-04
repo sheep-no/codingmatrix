@@ -51,13 +51,67 @@ def _release_info() -> dict:
     }
 
 
+def _read_meminfo() -> dict:
+    """读取 Linux 内存水位；不可用时返回空字典。"""
+    values: dict[str, int] = {}
+    try:
+        with open("/proc/meminfo", "r", encoding="ascii") as meminfo:
+            for line in meminfo:
+                key, _, rest = line.partition(":")
+                parts = rest.split()
+                if parts and parts[0].isdigit():
+                    values[key] = int(parts[0]) * 1024
+    except OSError:
+        return {}
+    total = values.get("MemTotal", 0)
+    available = values.get("MemAvailable")
+    if available is None:
+        available = (
+            values.get("MemFree", 0)
+            + values.get("Buffers", 0)
+            + values.get("Cached", 0)
+        )
+    if total <= 0:
+        return {}
+    return {"total": total, "available": max(available, 0)}
+
+
+def _memory_status(meminfo: dict | None = None) -> dict | None:
+    """把内存水位转换为 health 响应中的可告警状态。"""
+    snapshot = meminfo if meminfo is not None else _read_meminfo()
+    if not snapshot:
+        return None
+    total = snapshot.get("total", 0)
+    available = snapshot.get("available", 0)
+    if total <= 0:
+        return None
+    used = max(total - available, 0)
+    percent = round(used / total * 100, 1)
+    if percent >= settings.MEMORY_CRITICAL_PERCENT:
+        status = "critical"
+    elif percent >= settings.MEMORY_ALERT_PERCENT:
+        status = "warning"
+    else:
+        status = "ok"
+    return {
+        "status": status,
+        "percent": percent,
+        "total_bytes": total,
+        "used_bytes": used,
+        "available_bytes": available,
+        "available_megabytes": available // 1024 // 1024,
+        "alert_percent": settings.MEMORY_ALERT_PERCENT,
+        "critical_percent": settings.MEMORY_CRITICAL_PERCENT,
+    }
+
+
 @router.get("", summary="基础健康检查")
 async def health_check():
     """
     基础健康检查
 
     返回:
-    - status: healthy/unhealthy
+    - status: healthy/degraded/unhealthy
     - timestamp: 检查时间
     - version: 应用版本
     """
@@ -67,11 +121,25 @@ async def health_check():
 
         status = "healthy" if (db_ok and redis_ok) else "unhealthy"
 
-        return {
+        memory = _memory_status()
+        warnings = []
+        if memory and memory["status"] != "ok":
+            if status == "healthy":
+                status = "degraded"
+            warnings.append(
+                f"内存使用率 {memory['percent']}%，"
+                f"可用 {memory['available_megabytes']} MB，"
+                f"阈值 {memory['alert_percent']}% / {memory['critical_percent']}%"
+            )
+        payload = {
             "status": status,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             **_release_info(),
+            "warnings": warnings,
         }
+        if memory:
+            payload["memory"] = memory
+        return payload
     except Exception as e:
         logger.error(f"健康检查异常: {e}")
         return {

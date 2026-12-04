@@ -833,6 +833,9 @@
 
     // 检查 API Key 配置
     if (!apiKeyStore.hasSiliconflowKey) {
+      await apiKeyStore.ensureKeysLoaded?.()
+    }
+    if (!apiKeyStore.hasSiliconflowKey) {
       ElMessage.error('请先配置 API Key/接口密钥后再使用')
       router.push('/settings')
       return

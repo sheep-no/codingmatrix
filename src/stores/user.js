@@ -84,6 +84,7 @@ export const useUserStore = defineStore(
       // 清除按浏览器持久化的 Agent 页面数据，避免注销后
       // 同一浏览器上的其他账户复用上一账户的会话历史与提示词
       localStorage.removeItem('agent_project_sessions')
+      localStorage.removeItem('agent_current_session_id')
       localStorage.removeItem('project_generator_state')
 
       // 清除 API Key / 供应商 / 模型覆盖缓存，避免下一账户在请求完成前
@@ -114,39 +115,65 @@ export const useUserStore = defineStore(
     }
 
     /**
-     * 从 localStorage 恢复用户信息（应用初始化时调用）
-     * 注意：access token 不会恢复，需要通过 refresh token 重新获取
+     * 从本地缓存与 access token 恢复用户信息（应用初始化时调用）
      */
-    function restoreUser() {
+    async function restoreUser() {
       const storedUsername = localStorage.getItem('username')
       const storedEmail = localStorage.getItem('email')
+      const storedPermission = localStorage.getItem('permission_level')
+      const applyTokenIdentity = () => {
+        const payload = tokenManager.getTokenPayload?.()
+        const nextUsername = payload?.username || storedUsername || payload?.email || ''
+        const nextEmail = payload?.email || storedEmail || ''
+        const nextPermission = payload?.permission_level || storedPermission || 'normal'
 
-      if (storedUsername) {
-        username.value = storedUsername
-        email.value = storedEmail || ''
-        permissionLevel.value = localStorage.getItem('permission_level') || 'normal'
-
-        if (tokenManager.getToken() && tokenManager.isTokenValid()) {
-          isLoggedIn.value = true
-          return true
+        if (nextUsername) {
+          username.value = nextUsername
+          localStorage.setItem('username', nextUsername)
         }
-
-        isLoggedIn.value = false
-        tokenManager.refreshAccessToken().then((ok) => {
-          if (ok && tokenManager.getToken()) {
-            isLoggedIn.value = true
-          } else if (!tokenManager.getToken()) {
-            clearUser()
-          }
-        }).catch(() => {
-          if (!tokenManager.getToken()) {
-            clearUser()
-          }
-        })
-
-        return !!tokenManager.getToken()
+        if (nextEmail) {
+          email.value = nextEmail
+          localStorage.setItem('email', nextEmail)
+        }
+        permissionLevel.value = nextPermission
+        localStorage.setItem('permission_level', nextPermission)
       }
 
+      if (tokenManager.getToken() && tokenManager.isTokenValid()) {
+        applyTokenIdentity()
+        isLoggedIn.value = true
+        return true
+      }
+
+      isLoggedIn.value = false
+      const hasSessionHint = Boolean(
+        storedUsername ||
+        storedEmail ||
+        storedPermission ||
+        localStorage.getItem('access_token') ||
+        sessionStorage.getItem('_token')
+      )
+      // 匿名首屏没有可恢复的会话：不请求 /refresh，避免无意义的 401 噪音。
+      if (!hasSessionHint) {
+        return false
+      }
+
+      let refreshed = false
+      try {
+        refreshed = await tokenManager.refreshAccessToken()
+      } catch {
+        refreshed = false
+      }
+
+      if (refreshed && tokenManager.getToken()) {
+        applyTokenIdentity()
+        isLoggedIn.value = true
+        return true
+      }
+
+      if (!tokenManager.getToken()) {
+        clearUser()
+      }
       return false
     }
 

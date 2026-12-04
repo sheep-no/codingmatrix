@@ -491,6 +491,10 @@ class IntegrityValidator:
                 continue
             if not file_path.endswith('.py') or file_path.endswith('__init__.py'):
                 continue
+            # 测试模块不是包的业务接口，re-export 会把 pytest 用例
+            # （test_add_* 等）暴露成包符号，运行/导入时产生噪声。
+            if self._is_test_module(file_path):
+                continue
 
             # 提取模块名
             module_name = Path(file_path).stem
@@ -506,6 +510,17 @@ class IntegrityValidator:
             lines.append('# This package has no public exports yet\n')
 
         return '\n'.join(lines) + '\n'
+
+    @staticmethod
+    def _is_test_module(file_path: str) -> bool:
+        path = Path(file_path)
+        name = path.name
+        return (
+            name.startswith("test_")
+            or name.endswith("_test.py")
+            or "tests" in path.parts
+            or "__tests__" in path.parts
+        )
 
     def _generate_index_content(self, index_path: str, generated_files: dict[str, str]) -> str:
         """生成真实的 index.ts/js 内容：扫描同目录模块并 re-export"""

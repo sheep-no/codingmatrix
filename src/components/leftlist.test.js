@@ -20,13 +20,15 @@ const chatDbMock = vi.hoisted(() => ({
   deleteConversation: vi.fn()
 }))
 
+const routerMock = vi.hoisted(() => ({ push: vi.fn() }))
+
 vi.mock('@/utils/api/index', () => ({ api: apiMock }))
 vi.mock('@/utils/chatDatabase', () => ({ chatDB: chatDbMock }))
 vi.mock('@/stores/user', () => ({
   useUserStore: () => userState
 }))
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn() })
+  useRouter: () => routerMock
 }))
 vi.mock('element-plus', () => ({
   ElMessage: { error: vi.fn(), success: vi.fn() },
@@ -34,6 +36,7 @@ vi.mock('element-plus', () => ({
 }))
 
 import Leftlist from './leftlist.vue'
+import { consumeLoginRedirect } from '@/utils/loginRedirect'
 
 function jsonResponse(data, ok = true) {
   return {
@@ -49,7 +52,10 @@ function mountLeftlist() {
     global: {
       stubs: {
         ThemeSwitcher: true,
-        LoginDialog: true,
+        LoginDialog: {
+          props: ['visible'],
+          template: '<div class="login-dialog" :data-visible="String(visible)"></div>'
+        },
         VirtualHistoryList: {
           props: ['items', 'searchKeyword'],
           template: `<div class="virtual-history">
@@ -74,6 +80,7 @@ describe('搜索历史记录', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     localStorage.clear()
+    sessionStorage.clear()
     apiMock.post.mockReset()
     apiMock.delete.mockReset()
     apiMock.deleteChatHistory.mockReset()
@@ -82,6 +89,7 @@ describe('搜索历史记录', () => {
     apiMock.logout.mockResolvedValue(true)
     chatDbMock.deleteConversation.mockReset()
     chatDbMock.deleteConversation.mockResolvedValue(true)
+    routerMock.push.mockReset()
     userState.isLoggedIn = true
     userState.restoreUser.mockReturnValue(false)
     apiMock.post.mockResolvedValue(jsonResponse({ items: [], total: 0 }))
@@ -97,6 +105,7 @@ describe('搜索历史记录', () => {
 
     expect(wrapper.get('.search-box').exists()).toBe(true)
     expect(wrapper.get('.search-input').attributes('placeholder')).toBe('搜索历史记录...')
+    expect(wrapper.emitted('useTool')).toEqual([['searchHistory']])
     wrapper.unmount()
   })
 
@@ -118,6 +127,64 @@ describe('搜索历史记录', () => {
     const entry = wrapper.findAll('[role="menuitem"]').find(node => node.text().includes('任务队列'))
     await entry.trigger('click')
     expect(wrapper.emitted('useTool')).toEqual([['taskQueue']])
+    wrapper.unmount()
+  })
+
+  it('greys out toolkit entries for guests and prompts login on click', async () => {
+    userState.isLoggedIn = false
+    const wrapper = mountLeftlist()
+    await wrapper.get('#toolkit').trigger('click')
+
+    expect(wrapper.get('#toolkit-menu').classes()).toContain('is-guest')
+    expect(wrapper.get('.toolkit-guest-hint').text()).toContain('登录')
+
+    const entry = wrapper.findAll('[role="menuitem"]').find(node => node.text().includes('任务队列'))
+    await entry.trigger('click')
+
+    expect(wrapper.emitted('useTool')).toBeUndefined()
+    expect(wrapper.get('.login-dialog').attributes('data-visible')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('prompts login instead of silently redirecting for guest workspace tools', async () => {
+    userState.isLoggedIn = false
+    const wrapper = mountLeftlist()
+    await wrapper.get('#toolkit').trigger('click')
+
+    const entry = wrapper.findAll('[role="menuitem"]').find(node => node.text().includes('PPT 生成'))
+    await entry.trigger('click')
+
+    expect(routerMock.push).not.toHaveBeenCalled()
+    expect(wrapper.get('.login-dialog').attributes('data-visible')).toBe('true')
+    expect(consumeLoginRedirect()).toBe('/ppt-generate')
+    wrapper.unmount()
+  })
+
+  it('navigates in-page instead of opening a tab that leaves the home route behind', async () => {
+    const openSpy = vi.spyOn(window, 'open')
+    const wrapper = mountLeftlist()
+    await wrapper.get('#toolkit').trigger('click')
+
+    const entry = wrapper.findAll('[role="menuitem"]').find(node => node.text().includes('图表编辑器'))
+    await entry.trigger('click')
+
+    expect(openSpy).not.toHaveBeenCalled()
+    expect(routerMock.push).toHaveBeenCalledWith('/chart-editor')
+    openSpy.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('keeps workspace tool entries on the same tab', async () => {
+    const openSpy = vi.spyOn(window, 'open')
+    const wrapper = mountLeftlist()
+    await wrapper.get('#toolkit').trigger('click')
+
+    const entry = wrapper.findAll('[role="menuitem"]').find(node => node.text().includes('PPT 生成'))
+    await entry.trigger('click')
+
+    expect(openSpy).not.toHaveBeenCalled()
+    expect(routerMock.push).toHaveBeenCalledWith('/ppt-generate')
+    openSpy.mockRestore()
     wrapper.unmount()
   })
 

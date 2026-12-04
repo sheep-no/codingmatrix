@@ -156,6 +156,44 @@ describe('chat source rendering', () => {
   })
 })
 
+describe('assistant reply actions', () => {
+  const mountReply = () => mount(CenterContent, {
+    props: {
+      conversationId: 'reply',
+      conversationHistory: [{ id: 7, prompt: '解释闭包', response: '闭包会记住外层作用域。' }]
+    },
+    global: { stubs: { MessageList: { template: '<div><slot :message="messages[0]" /></div>', props: ['messages'] } } }
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    delete navigator.clipboard
+  })
+
+  it('regenerates an assistant answer from its prompt', async () => {
+    const wrapper = mountReply()
+    const button = wrapper.findAll('.message-reply-btn').find(item => item.text().includes('重新生成'))
+    expect(button).toBeTruthy()
+    await button.trigger('click')
+    expect(wrapper.emitted('regenerate-message')).toHaveLength(1)
+    expect(wrapper.emitted('regenerate-message')[0][0]).toMatchObject({ id: 7, prompt: '解释闭包' })
+    wrapper.unmount()
+  })
+
+  it('copies the assistant answer and confirms the action', async () => {
+    vi.stubGlobal('isSecureContext', true)
+    const writeText = vi.fn().mockResolvedValue()
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    const wrapper = mountReply()
+    const button = wrapper.findAll('.message-reply-btn').find(item => item.text().includes('复制'))
+    await button.trigger('click')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(writeText).toHaveBeenCalledWith('闭包会记住外层作用域。')
+    expect(button.text()).toContain('已复制')
+    wrapper.unmount()
+  })
+})
+
 describe('code block copy', () => {
   const CODE_RESPONSE = '示例：\n\n```js\nconst answer = 42\n```\n'
   let execCommand

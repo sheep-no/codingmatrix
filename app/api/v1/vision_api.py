@@ -3,29 +3,44 @@
 """
 import base64
 import binascii
+import asyncio
 import logging
 import tempfile
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
 from fastapi import File as FastAPIFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.utils.security import verify_token
 from app.utils.vision import (
     MAX_IMAGE_SIZE,
-    OCR_MODEL,
     SUPPORTED_IMAGE_FORMATS,
     analyze_image,
     check_image_safety,
-    extract_text_from_image,
+    extract_text_result_from_image,
     generate_code_from_image,
 )
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vision", tags=["视觉模型"])
+
+# 接口层兜底上限，比 utils.vision 的 60s 整链预算略宽，用于覆盖临时文件与解析开销。
+# 底层 call_llm 自带多层重试，缺少这里会让单个请求被拖到数分钟。
+VISION_API_TIMEOUT = 75.0
+
+
+async def _run_with_deadline(awaitable, timeout: float = VISION_API_TIMEOUT):
+    """在接口层再加一道硬超时，避免底层多层重试把请求拖到数分钟。"""
+    try:
+        return await asyncio.wait_for(awaitable, timeout=timeout)
+    except (asyncio.TimeoutError, TimeoutError):
+        raise HTTPException(
+            status_code=504,
+            detail=f"图片处理超过 {timeout:.0f}s 未完成，请稍后重试或更换图片。",
+        )
 
 
 # ==================== Request/Response Models ====================
@@ -48,10 +63,13 @@ class OCRResponse(BaseModel):
 
 class CodeFromImageResponse(BaseModel):
     """UI 截图转代码响应"""
-    description: str
-    technology_stack: list
-    code_structure: str
-    raw_description: str
+    success: bool = True
+    description: str = ""
+    technology_stack: list = Field(default_factory=list)
+    code_structure: str = ""
+    raw_description: str = ""
+    error_code: Optional[str] = None
+    error_message: Optional[str] = None
 
 
 class SafetyCheckResponse(BaseModel):
@@ -66,17 +84,17 @@ class SafetyCheckResponse(BaseModel):
 @router.post("/analyze", response_model=AnalyzeImageResponse)
 async def api_analyze_image(
     file: Optional[UploadFile] = FastAPIFile(None),
-    prompt: Optional[str] = "请详细描述这张图片的内容",
-    image_url: Optional[str] = None,
-    model: Optional[str] = None,
+    prompt: Optional[str] = Form("请详细描述这张图片的内容"),
+    image_url: Optional[str] = Form(None),
+    model: Optional[str] = Form(None),
+    api_key_token: Optional[str] = Form(None),
     token: dict = Depends(verify_token),
 ):
     """
     分析图片内容
 
-    支持两种方式：
-    1. multipart/form-data: 上传 file + prompt 字段
-    2. JSON body: image_url 字段（base64 data URI）
+    multipart/form-data 字段：file 或 image_url（base64 data URI），
+    以及可选的 prompt、model、api_key_token。
 
     视觉模型会自动降级，确保可用性。
     """
@@ -137,7 +155,14 @@ async def api_analyze_image(
                 raise HTTPException(status_code=400, detail="image_url 仅支持 base64 data URI 格式")
 
         # 调用视觉分析
-        result = await analyze_image(image_path, prompt=prompt, model=model)
+        result = await _run_with_deadline(
+            analyze_image(
+                image_path,
+                prompt=prompt,
+                model=model,
+                api_key_token=api_key_token,
+            )
+        )
 
         return AnalyzeImageResponse(
             description=result["description"],
@@ -162,6 +187,7 @@ async def api_analyze_image(
 @router.post("/ocr", response_model=OCRResponse)
 async def api_ocr(
     file: UploadFile = FastAPIFile(...),
+    api_key_token: Optional[str] = Form(None),
     token: dict = Depends(verify_token),
 ):
     """
@@ -189,9 +215,11 @@ async def api_ocr(
             tmp.flush()
             image_path = tmp.name
 
-        text = await extract_text_from_image(image_path)
+        result = await _run_with_deadline(
+            extract_text_result_from_image(image_path, api_key_token=api_key_token)
+        )
 
-        return OCRResponse(text=text, model_used=OCR_MODEL)
+        return OCRResponse(text=result["text"], model_used=result["model_used"])
 
     except HTTPException:
         raise
@@ -209,7 +237,8 @@ async def api_ocr(
 @router.post("/code-from-image", response_model=CodeFromImageResponse)
 async def api_code_from_image(
     file: UploadFile = FastAPIFile(...),
-    requirement: str = "",
+    requirement: str = Form(""),
+    api_key_token: Optional[str] = Form(None),
     token: dict = Depends(verify_token),
 ):
     """
@@ -237,13 +266,29 @@ async def api_code_from_image(
             tmp.flush()
             image_path = tmp.name
 
-        result = await generate_code_from_image(image_path, requirement=requirement)
+        result = await _run_with_deadline(
+            generate_code_from_image(
+                image_path,
+                requirement=requirement,
+                api_key_token=api_key_token,
+            )
+        )
+
+        if result.get("error_code"):
+            error_code = result["error_code"]
+            raise HTTPException(
+                status_code=503 if error_code == "UI_ANALYSIS_FAILED" else 422,
+                detail=result.get("error_message") or "截图转代码失败",
+            )
 
         return CodeFromImageResponse(
+            success=result.get("success", True),
             description=result["description"],
             technology_stack=result["technology_stack"],
             code_structure=result["code_structure"],
             raw_description=result["raw_description"],
+            error_code=result.get("error_code"),
+            error_message=result.get("error_message"),
         )
 
     except HTTPException:
@@ -262,6 +307,7 @@ async def api_code_from_image(
 @router.post("/check-safety", response_model=SafetyCheckResponse)
 async def api_check_safety(
     file: UploadFile = FastAPIFile(...),
+    api_key_token: Optional[str] = Form(None),
     token: dict = Depends(verify_token),
 ):
     """
@@ -289,7 +335,9 @@ async def api_check_safety(
             tmp.flush()
             image_path = tmp.name
 
-        result = await check_image_safety(image_path)
+        result = await _run_with_deadline(
+            check_image_safety(image_path, api_key_token=api_key_token)
+        )
 
         return SafetyCheckResponse(
             safe=result["safe"],

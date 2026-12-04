@@ -428,6 +428,65 @@ async def test_multi_depth_respects_disabled_search(monkeypatch):
     search.assert_not_called()
 
 
+@pytest.mark.asyncio
+async def test_empty_search_adds_explicit_no_source_rule(monkeypatch):
+    class Search:
+        async def search_with_sources(self, **_kwargs):
+            return "搜索暂时不可用", []
+
+    monkeypatch.setattr(Aicode, "FreeWebSearch", Search)
+    _install_search_stubs(monkeypatch)
+
+    context, sources, did_search, _, warnings = await _build_context(
+        1, "2026年12月有哪些AI行业大新闻", _Db(), None, None, 3,
+        search_mode="on", search_depth="shallow",
+    )
+
+    assert did_search is True
+    assert sources == []
+    assert warnings
+    assert "本轮联网检索未返回任何可核验来源" in context
+    assert "禁止编造具体新闻" in context
+
+
+@pytest.mark.asyncio
+async def test_stream_buffers_unsourced_fabricated_answer(monkeypatch):
+    fabricated = (
+        "第 1 轮搜索未获得有效结果，将使用已有资料回答。\n"
+        "2026年12月5日 全球AI大会推出国际AI伦理标准，据 TechCrunch 报道。"
+    )
+
+    async def context(**_kwargs):
+        return "", [], True, False, []
+
+    async def fake_call_llm(**_kwargs):
+        async def gen():
+            yield json.dumps({
+                "choices": [{"delta": {"content": fabricated}}],
+            }, ensure_ascii=False)
+
+        return gen()
+
+    monkeypatch.setattr(Aicode, "_build_context", context)
+    monkeypatch.setattr(Aicode, "call_llm", fake_call_llm)
+    monkeypatch.setattr(
+        Aicode, "fit_context",
+        lambda *_args, **_kwargs: (
+            None,
+            SimpleNamespace(max_output_tokens=1000),
+        ),
+    )
+    monkeypatch.setattr(Aicode, "save_history_to_db", AsyncMock(return_value=7))
+    monkeypatch.setattr(Aicode, "_append_shared_chat_messages", AsyncMock())
+
+    stream = Aicode.stream_response("1", "2026年12月AI新闻", "model", None, _Db(), None)
+    payload = "".join([chunk async for chunk in stream])
+
+    assert "TechCrunch" not in payload
+    assert "2026年12月5日" not in payload
+    assert "未检索到相关内容" in payload
+
+
 def test_search_depth_contract_and_followup_query_bounds():
     assert CodeRequest(prompt="q").search_depth == "shallow"
     with pytest.raises(ValidationError):
@@ -543,3 +602,20 @@ async def test_empty_first_search_retries_with_new_queries(monkeypatch):
     assert sources[0]["url"].endswith("/bulletin")
     assert "公报" in context
     assert warnings == []
+
+
+def test_neutralize_placeholder_links_downgrades_fake_sources():
+    answer = "参考 [来源：Git 与 SVN](https://example.com/git-svn-difference) 即可。"
+    assert (
+        Aicode._neutralize_placeholder_links(answer)
+        == "参考 来源：Git 与 SVN（来源链接不可用） 即可。"
+    )
+
+
+def test_neutralize_placeholder_links_keeps_real_sources():
+    answer = "见 [Python 3.13](https://docs.python.org/3.13/whatsnew/3.13.html)。"
+    assert Aicode._neutralize_placeholder_links(answer) == answer
+
+
+def test_neutralize_placeholder_links_handles_empty():
+    assert Aicode._neutralize_placeholder_links("") == ""

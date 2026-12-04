@@ -57,6 +57,38 @@ def _get_embedding_cache_key(text: str, model: str) -> str:
     return hashlib.sha256(raw.encode('utf-8')).hexdigest()[:16]
 
 
+def _resolve_embedding_api_key() -> Optional[str]:
+    """解析文本向量化使用的 SiliconFlow Key。
+
+    优先环境变量中的全局 Key；未配置时回落到当前请求用户在 API Key 管理中
+    保存的 SiliconFlow Key。此前只读全局 Key，导致 UI 里配置了 Key 的用户
+    上传知识库仍报「SiliconFlow API Key 未配置」。
+    """
+    if settings.SILICONFLOW_API_KEY:
+        return settings.SILICONFLOW_API_KEY
+
+    from app.utils.logging import get_user_id
+
+    user_id = get_user_id()
+    if not user_id:
+        return None
+    try:
+        from app.services.apikey_manager import get_apikey_manager
+
+        manager = get_apikey_manager()
+        for meta in manager.list_keys(str(user_id)):
+            if meta.provider != "siliconflow":
+                continue
+            if not meta.enabled or meta.status == "invalid":
+                continue
+            api_key = manager.get_key(str(user_id), meta.token)
+            if api_key:
+                return api_key
+    except (RuntimeError, ValueError, KeyError, AttributeError, OSError) as e:
+        logger.warning(f"读取用户 SiliconFlow Key 失败: {e}")
+    return None
+
+
 def _evict_memory_cache() -> None:
     """内存缓存超限时按 LRU 强制淘汰，不因最旧项未过期而停止。"""
     while len(_embedding_memory_cache) > _EMBEDDING_CACHE_MAXSIZE:
@@ -111,6 +143,7 @@ async def get_embedding(text: str, model: str = DEFAULT_EMBEDDING_MODEL) -> list
     - 磁盘缓存（24 小时 TTL）
     - 避免重复 API 调用
     """
+    _ensure_embedding_model_enabled(model)
     cache_key = _get_embedding_cache_key(text, model)
 
     # 1. 检查内存缓存
@@ -133,13 +166,14 @@ async def get_embedding(text: str, model: str = DEFAULT_EMBEDDING_MODEL) -> list
         return disk_vector
 
     # 3. 调用 API
-    if not settings.SILICONFLOW_API_KEY:
+    api_key = _resolve_embedding_api_key()
+    if not api_key:
         raise HTTPException(
             status_code=401,
             detail="SiliconFlow API Key 未配置，请在 Settings → API Key 管理中添加（用于文本向量化）",
         )
     headers = {
-        "Authorization": f"Bearer {settings.SILICONFLOW_API_KEY}",
+        "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json"
     }
     data = {
@@ -148,16 +182,29 @@ async def get_embedding(text: str, model: str = DEFAULT_EMBEDDING_MODEL) -> list
     }
     # 复用模块级共享客户端，避免每次调用都建连/断连
     client = await get_http_client()
-    resp = await client.post(
-        f"{settings.SILICONFLOW_BASE_URL}/embeddings",
-        headers=headers,
-        json=data,
-        timeout=Timeout(30.0, connect=10.0),
-    )
+    started_at = time.time()
+    try:
+        resp = await client.post(
+            f"{settings.SILICONFLOW_BASE_URL}/embeddings",
+            headers=headers,
+            json=data,
+            timeout=Timeout(30.0, connect=10.0),
+        )
+    except Exception as exc:
+        await _record_embedding_health(model, False, started_at, str(exc))
+        raise
     if resp.status_code != 200:
+        await _record_embedding_health(
+            model, False, started_at, f"HTTP {resp.status_code}"
+        )
         raise HTTPException(status_code=resp.status_code, detail=f"Embedding 失败: {resp.text}")
-    result = resp.json()
-    vector = result["data"][0]["embedding"]
+    try:
+        result = resp.json()
+        vector = result["data"][0]["embedding"]
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        await _record_embedding_health(model, False, started_at, str(exc))
+        raise HTTPException(status_code=502, detail="Embedding 响应结构异常") from exc
+    await _record_embedding_health(model, True, started_at)
 
     # 4. 保存到缓存
     _embedding_memory_cache[cache_key] = vector
@@ -176,3 +223,34 @@ async def get_embedding(text: str, model: str = DEFAULT_EMBEDDING_MODEL) -> list
         _clean_expired_disk_cache()
 
     return vector
+
+
+def _ensure_embedding_model_enabled(model: str) -> None:
+    """嵌入模型被管理员禁用时快速失败，并给出可操作提示。"""
+    try:
+        from app.services.model_config_manager import get_model_config_manager
+
+        configured = get_model_config_manager().get_model_by_name(model)
+        if configured is not None and not configured.enabled:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"文本向量化模型 {model} 已被禁用："
+                    "请到「设置 → 统一模型配置」启用该模型后重试"
+                ),
+            )
+    except HTTPException:
+        raise
+    except (RuntimeError, ValueError, KeyError, AttributeError, OSError):
+        # 配置读取失败不能阻断向量化主链路
+        return
+
+
+async def _record_embedding_health(
+    model: str, success: bool, started_at: float, error: str = ""
+) -> None:
+    from app.utils.model_health import record_model_health
+
+    await record_model_health(
+        model, success, (time.time() - started_at) * 1000, error
+    )

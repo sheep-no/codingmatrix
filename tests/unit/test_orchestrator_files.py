@@ -1470,6 +1470,18 @@ def test_backend_runtime_constraints_use_supported_fastapi_test_client_api():
     assert "同名符号只能从一个模块导入" in constraints
 
 
+def test_backend_test_constraints_require_assertions_matching_dependency_source():
+    constraints = BackendEngineer._build_runtime_consistency_constraints(
+        "test_hello.py",
+        "test",
+        "python",
+        {},
+    )
+
+    assert "源码未显式 raise SystemExit" in constraints
+    assert "capsys" in constraints
+
+
 def test_backend_runtime_constraints_require_real_temporary_file_persistence():
     constraints = BackendEngineer._build_runtime_consistency_constraints(
         "test_main.py",

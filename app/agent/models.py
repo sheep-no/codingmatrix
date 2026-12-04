@@ -217,7 +217,7 @@ class ModelRouter:
         TaskType.CODE_GENERATION: ["qwen3.5-4b", "qwen2.5-7b"],
         TaskType.CODE_REVIEW: ["deepseek-r1-qwen3-8b", "glm-z1-9b"],
         TaskType.FILE_OPERATION: ["glm-4-9b", "qwen3.5-4b"],
-        TaskType.VISUAL_UNDERSTANDING: ["qwen3.5-4b", "paddleocr-vl-1.5", "deepseek-ocr"],
+        TaskType.VISUAL_UNDERSTANDING: ["qwen3.5-4b", "paddleocr-vl-1.5"],
         TaskType.IMAGE_GENERATION: ["kolors"],
         TaskType.REASONING: ["deepseek-r1-qwen3-8b", "glm-z1-9b"],
         TaskType.FAST_RESPONSE: ["qwen3.5-4b", "glm-4-9b"],

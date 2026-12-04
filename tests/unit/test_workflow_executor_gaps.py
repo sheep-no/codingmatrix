@@ -477,6 +477,44 @@ class TestExecuteLoopBookkeeping:
         assert skip_events == ["no"]
         assert result["summary"]["skipped_nodes"] == 1
 
+    @pytest.mark.asyncio
+    async def test_failure_skip_is_not_reported_as_completed(self, monkeypatch):
+        nodes = [
+            TaskNode(
+                id="n1",
+                type=TaskType.LLM_CALL,
+                params={},
+                on_failure="skip",
+            ),
+            TaskNode(id="n2", type=TaskType.LLM_CALL, params={}, depends_on=["n1"]),
+        ]
+        executor = WorkflowExecutor(_graph(*nodes))
+        completed_events = []
+        skip_events = []
+
+        async def execute_node(self, node_id, context, cancel_event):
+            assert node_id == "n1"
+            return NodeResult.success_result(
+                data={"skipped": True, "reason": "boom"},
+                metadata={"skipped": True, "skip_reason": "failure"},
+            )
+
+        monkeypatch.setattr(WorkflowExecutor, "_execute_node", execute_node)
+
+        result = await executor.execute(
+            on_node_complete=lambda nid, res: completed_events.append((nid, res)),
+            on_node_skip=skip_events.append,
+        )
+
+        assert result["status"] == "failed"
+        assert result["summary"]["completed_nodes"] == 0
+        assert result["summary"]["successful_nodes"] == 0
+        assert result["summary"]["skipped_nodes"] == 2
+        assert result["summary"]["completion_rate"] == 0.0
+        assert skip_events == ["n2"]
+        assert completed_events[0][0] == "n1"
+        assert completed_events[0][1].metadata["duration_seconds"] >= 0
+
     def test_cancel_is_noop_without_event(self):
         executor = WorkflowExecutor(_graph())
         executor.cancel()

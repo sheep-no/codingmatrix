@@ -1098,3 +1098,34 @@ def test_symbol_check_ignores_python_keywords_before_parens():
         ),
     }
     assert _symbol_issues(files) == []
+
+
+def test_validate_and_select_merged_strips_path_label(tmp_path):
+    from unittest.mock import patch
+
+    from app.agent.cross_validator import CrossValidator
+    from app.agent.shared_context import SharedContext
+
+    validator = CrossValidator(SharedContext("test", tmp_path))
+    merged_code = "src/calc.py\n\n# merged\ndef add(a, b):\n    return a + b\n"
+
+    async def fake_llm(**_kwargs):
+        content = '{"winner": "merged", "reason": "combine", "final_code": %s}'
+        import json as _json
+        return {"choices": [{"message": {"content": content % _json.dumps(merged_code)}}]}
+
+    with patch("app.agent.cross_validator.call_llm", side_effect=fake_llm):
+        result, winner = asyncio.run(validator.validate_and_select(
+            file_path="src/calc.py",
+            file_type="backend",
+            description="calc",
+            version_a="def add(a, b):\n    return a + b\n",
+            model_a="model-a",
+            version_b="def add(a, b):\n    return b + a\n",
+            model_b="model-b",
+            judge_model="judge-model",
+        ))
+
+    assert result.startswith("# merged")
+    assert "src/calc.py" not in result
+    assert winner == "model-a+model-b"

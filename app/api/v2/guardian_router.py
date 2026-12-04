@@ -675,10 +675,16 @@ async def list_backups(token: dict = Depends(require_admin)):
             stat = backup_file.stat()
             # 下载端点按时间戳寻址（/admin/backup/{timestamp}），而非文件名
             timestamp = backup_file.stem.removeprefix("config_backup_")
+            # 文件名里的时间戳是创建时的真实时间；文件系统 mtime 可能被镜像还原、
+            # 拷贝或挂载刷新，不能作为创建时间展示。
+            try:
+                created_at = datetime.strptime(timestamp, "%Y%m%d_%H%M%S")
+            except ValueError:
+                created_at = datetime.fromtimestamp(stat.st_mtime)
             backups.append({
                 "filename": backup_file.name,
                 "size": stat.st_size,
-                "created": datetime.fromtimestamp(stat.st_mtime).isoformat(),
+                "created": created_at.isoformat(),
                 "download_url": f"{BACKUP_DOWNLOAD_URL_BASE}/{timestamp}"
             })
 

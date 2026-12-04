@@ -130,9 +130,9 @@ VS Code 工作台与 Web 工作台共享 Agent Host 协议和云端 Agent API。
 
 `src/views/CapabilityCenter.vue` 默认只渲染视觉工具面板。Skills、Agent Host 和知识库在用户首次进入对应 Tab 时请求数据，并在当前页面会话中缓存；面板上的刷新操作显式绕过缓存。Tab 请求相互隔离，单个面板的刷新不会清空其他面板数据。
 
-当前五个面板为：视觉工具（`/api/v1/vision`）、知识库（`/api/v1/aicloud/knowledge`）、代码沙箱（`/api/v1/aicloud/execute`）、Skills（`/api/v1/skills`）和 Agent Host（`/api/v1/agent/host/sessions`）。
+当前五个面板为：视觉工具（`/api/v1/vision`）、知识库（`/api/v1/aicloud/knowledge`）、代码沙箱（`/api/v1/aicloud/execute`）、Skills（`/api/v1/skills`）和 Agent Host（`/api/v1/agent/host/sessions`）。代码沙箱已按产品口径废弃，仅作为遗留入口保留；不再新增测试，不纳入缺陷排期。产品确认后应从能力中心移除入口，或在入口标注「已废弃」。
 
-各面板维护独立的加载与错误状态。列表面板提供空状态和失败重试，视觉工具与代码沙箱保留最近一次操作参数用于重试，单个面板失败不会覆盖其他面板结果。
+各面板维护独立的加载与错误状态。列表面板提供空状态和失败重试，遗留的代码沙箱仍保留最近一次操作参数用于重试，单个面板失败不会覆盖其他面板结果。
 
 视觉工具和知识库使用统一拖拽区，同时支持点击选择文件。资源删除操作要求确认，列表刷新显式绕过面板缓存，结果内容通过独立结果区展示。
 

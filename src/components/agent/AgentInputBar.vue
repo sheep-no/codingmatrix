@@ -53,7 +53,7 @@
       </div>
     </div>
     <div class="input-hint">
-      <span v-if="!generating">Ctrl + Enter 发送，Esc 停止</span>
+      <span v-if="!generating">Enter 发送，Shift + Enter 换行，Esc 停止</span>
       <span v-else class="generating-hint">正在生成...</span>
       <div v-if="hasFiles" class="input-actions">
         <button class="action-btn" @click="$emit('regenerate')">重新生成</button>
@@ -112,7 +112,7 @@ function onInput(event) {
 }
 
 function onKeydown(event) {
-  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
     event.preventDefault()
     if (!props.prompt.trim() || props.generating) return
     emit('generate')

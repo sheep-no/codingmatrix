@@ -4,6 +4,7 @@
   import { useToast } from '@/composables/useToast'
   import ErrorBoundary from '@/components/ErrorBoundary.vue'
   import AppLoading from '@/components/AppLoading.vue'
+  import router from '@/router'
 
   const isLoading = ref(true)
   const initializationStatus = ref('loading')
@@ -17,6 +18,13 @@
 
   const handleSessionExpired = (event) => {
     showError(event?.detail?.message || '会话已过期，请重新登录')
+    const current = router.currentRoute.value
+    if (current.meta?.requiresAuth) {
+      router.push({
+        name: 'home',
+        query: { redirect: current.fullPath, login_required: '1' }
+      })
+    }
   }
 
   const initialize = async (isRetry = false) => {

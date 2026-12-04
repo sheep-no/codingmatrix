@@ -62,8 +62,11 @@ async def _generate_ppt(
     state: dict[str, Any] = {"request": request, "quality_mode": quality_mode, "trace": trace}
 
     async def planning(context):
-        await progress.update(20, "正在生成 PPT 大纲...")
         approved_outline = (request.options or {}).get("approved_outline")
+        await progress.update(
+            20,
+            "正在按已批准的大纲渲染页面..." if approved_outline else "正在生成 PPT 大纲...",
+        )
         if approved_outline:
             from app.api.v1.aiGeneratorPptx import _normalize_approved_outline
 
@@ -105,9 +108,11 @@ async def _generate_ppt(
         return context
 
     async def rendering(context):
+        await progress.update(45, "正在渲染页面...")
         return await render_current_outline(context)
 
     async def rule_qa(context):
+        await progress.update(30, "正在执行内容质检...")
         quality_slides = [
             {
                 **slide,
@@ -121,6 +126,7 @@ async def _generate_ppt(
         context["quality_slides"], context["quality_report"] = await run_quality_pipeline(
             quality_slides, "standard"
         )
+        await progress.update(40, "内容质检完成，准备渲染页面...")
         async with async_session() as db:
             await save_ppt_stage_checkpoint(
                 db,
@@ -164,6 +170,7 @@ async def _generate_ppt(
     result = {
         "filename": filepath.name,
         "ppt_id": task_id,
+        "generation_source": "approved_outline" if (request.options or {}).get("approved_outline") else "ai_outline",
         "download_url": f"/api/v1/pptx/download/{task_id}?format={extension}",
         "preview_url": f"/api/v1/pptx/preview/{task_id}" if extension == "pptx" else None,
     }

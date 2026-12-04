@@ -72,7 +72,7 @@ export function getValidToken() {
     return localToken
   }
   
-  console.warn('[Token] No valid token found in any storage, window.userStore exists:', !!window.userStore)
+  console.debug('[Token] No valid token found in any storage, window.userStore exists:', !!window.userStore)
   return null
 }
 
@@ -146,7 +146,7 @@ export function createBaseClient(userStore = null) {
       }
 
       if (!token && !isRefreshRequest) {
-        console.warn(`[API] No valid token found for request: ${url}`)
+        console.debug(`[API] No valid token found for request: ${url}`)
       }
 
       const fullUrl = url.startsWith('http') || url.startsWith('/api/') ? url : `${apiUrl}${url}`
@@ -209,8 +209,9 @@ export function createBaseClient(userStore = null) {
       return response
     },
 
-    async post(url, data) {
+    async post(url, data, options = {}) {
       const response = await this.request(url, {
+        ...options,
         method: 'POST',
         body: JSON.stringify(data)
       })

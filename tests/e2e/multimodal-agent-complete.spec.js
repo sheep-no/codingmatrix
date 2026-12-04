@@ -38,7 +38,9 @@ test.describe('多模态 Agent Playwright 测试', () => {
 
   test.describe('Vision API 后端测试', () => {
     test('Vision API 路由已注册', async ({ request }) => {
-      const resp = await request.get(`${API_BASE}/api/openapi.json`);
+      const resp = await request.get(`${API_BASE}/api/openapi.json`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
       expect(resp.ok()).toBe(true);
       
       const spec = await resp.json();

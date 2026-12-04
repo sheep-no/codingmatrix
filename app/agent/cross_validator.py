@@ -13,6 +13,7 @@ CrossValidator - 交叉验证器
 
 import ast
 import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -62,9 +63,25 @@ def _matches_critical_pattern(tokens: set[str], pattern: str) -> bool:
     return bool(tokens & forms)
 
 
+def _target_names(target: ast.AST) -> set[str]:
+    """Collect names bound by an assignment/unpacking target."""
+    if isinstance(target, ast.Name):
+        return {target.id}
+    if isinstance(target, (ast.Tuple, ast.List)):
+        names: set[str] = set()
+        for element in target.elts:
+            names.update(_target_names(element))
+        return names
+    if isinstance(target, ast.Starred):
+        return _target_names(target.value)
+    return set()
+
+
 LLM_FIX_ISSUE_PRIORITY = {
     "import_error": 0,
     "missing_module": 1,
+    "module_not_imported": 1,
+    "module_attribute_not_defined": 2,
     "symbol_not_defined": 2,
     "api_contract": 3,
     "model_mismatch": 4,
@@ -331,6 +348,8 @@ class CrossValidator:
         if not content:
             raise ValueError("cross validator judge was empty")
 
+        from app.agent.utils import strip_leading_file_label
+
         try:
             result = self._extract_json(content)
             if not result:
@@ -341,13 +360,17 @@ class CrossValidator:
 
             if winner == "A":
                 logger.info(f"交叉验证选择版本 A ({model_a}): {reason}")
-                return version_a, model_a
+                return strip_leading_file_label(version_a, file_path), model_a
             elif winner == "B":
                 logger.info(f"交叉验证选择版本 B ({model_b}): {reason}")
-                return version_b, model_b
+                return strip_leading_file_label(version_b, file_path), model_b
             elif winner == "merged":
                 final_code = result.get("final_code")
                 if final_code and str(final_code).strip():
+                    from app.agent.utils import clean_code_block
+
+                    final_code = clean_code_block(str(final_code))
+                    final_code = strip_leading_file_label(final_code, file_path)
                     logger.info(f"交叉验证选择合并版本: {reason}")
                     return final_code, f"{model_a}+{model_b}"
                 # 小模型裁判经常声明 merged 却省略（或被截断）final_code。
@@ -358,8 +381,8 @@ class CrossValidator:
                     file_path,
                 )
                 if len(version_b or "") > len(version_a or ""):
-                    return version_b, model_b
-                return version_a, model_a
+                    return strip_leading_file_label(version_b, file_path), model_b
+                return strip_leading_file_label(version_a, file_path), model_a
             else:
                 raise ValueError(f"cross validator judge winner was invalid: {winner}")
 
@@ -463,6 +486,7 @@ class CrossValidator:
         if supports_symbol_validation:
             symbol_issues = self._validate_symbols(generated_files)
             issues.extend(symbol_issues)
+            issues.extend(self._validate_module_attributes(generated_files))
 
         # 3. API 契约验证
         api_issues = self._validate_api_contracts(generated_files, architecture)
@@ -478,6 +502,203 @@ class CrossValidator:
             issues.extend(signature_issues)
 
         return issues
+
+    def _validate_module_attributes(self, files: dict[str, str]) -> list[dict[str, str]]:
+        """Validate attributes accessed through `import module` bindings.
+
+        `_validate_symbols` only checks bare identifiers, and dotted calls are
+        intentionally skipped as member access. That leaves `import hello` plus
+        `hello.main()` unverified even though the module never defines `main`.
+        """
+        from app.agent.utils import (
+            python_undefined_module_bases,
+            strip_leading_file_label,
+        )
+
+        issues: list[dict[str, str]] = []
+        seen: set[tuple[str, str, str]] = set()
+        module_roots = {
+            name.split(".")[0]
+            for file_path in files
+            if Path(file_path).suffix == ".py"
+            for name in (
+                Path(file_path).with_suffix("").as_posix().replace("/", "."),
+            )
+        }
+        for file_path, content in files.items():
+            if Path(file_path).suffix != ".py" or not content:
+                continue
+            content = strip_leading_file_label(content, file_path)
+            with contextlib.suppress(SyntaxError, ValueError):
+                tree = ast.parse(content)
+                for root in sorted(python_undefined_module_bases(tree, module_roots)):
+                    key = (file_path, root, "__module__")
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    issues.append({
+                        "type": "module_not_imported",
+                        "file": file_path,
+                        "message": f"使用了未导入的模块 '{root}'",
+                        "suggestion": f"在 {file_path} 中导入 '{root}'",
+                    })
+            bindings = self._python_module_bindings(content, file_path, files)
+            if not bindings:
+                continue
+            with contextlib.suppress(SyntaxError, ValueError):
+                tree = ast.parse(content)
+                for attribute in self._iter_module_attribute_usages(tree, set(bindings)):
+                    source_file = bindings[attribute[0]]
+                    target = files.get(source_file, "")
+                    if target and self._module_supports_dynamic_attributes(source_file, target):
+                        continue
+                    defined = set(self._extract_file_definitions(target, source_file))
+                    defined |= self._python_module_bound_names(target)
+                    if attribute[1] in defined:
+                        continue
+                    if self._module_reexports_everything(target):
+                        continue
+                    if self._module_attribute_is_submodule(attribute[1], source_file, files):
+                        continue
+                    key = (file_path, source_file, attribute[1])
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    issues.append({
+                        "type": "module_attribute_not_defined",
+                        "file": file_path,
+                        "message": (
+                            f"引用的属性 '{attribute[1]}' 在源模块 {source_file} 中未定义"
+                        ),
+                        "suggestion": f"在 {source_file} 中定义 '{attribute[1]}'",
+                    })
+        return issues
+
+    def _python_module_bindings(
+        self, content: str, file_path: str, files: dict[str, str]
+    ) -> dict[str, str]:
+        """Map local names bound by plain `import module` to project files."""
+        bindings: dict[str, str] = {}
+        if self.language_adapter:
+            imports = self.language_adapter.parse_imports(content, file_path)
+        else:
+            from app.agent.adapters.language_adapter import ImportInfo
+
+            imports = [
+                ImportInfo(module=module)
+                for module in self._extract_python_imports(content)
+            ]
+        for imp in imports:
+            # Nested `import a.b` binds only `a`, so `a.b` is not a flat module
+            # member and cannot be checked against a single file.
+            if (
+                imp.is_relative
+                or imp.symbols
+                or not imp.module
+                or "." in imp.module
+            ):
+                continue
+            candidates = (
+                self.language_adapter.resolve_import_to_file(imp, file_path)
+                if self.language_adapter
+                else []
+            )
+            source = next((candidate for candidate in candidates if candidate in files), None)
+            if source is None:
+                source = self._find_module_in_files(imp.module, files)
+            if source is None:
+                continue
+            local_name = imp.alias or imp.module.split(".")[0]
+            bindings[local_name] = source
+        return bindings
+
+    @staticmethod
+    def _iter_module_attribute_usages(
+        tree: ast.AST, bound_names: set[str]
+    ) -> list[tuple[str, str]]:
+        from app.agent.utils import python_module_attribute_usages
+
+        return python_module_attribute_usages(tree, bound_names)
+
+    @staticmethod
+    def _module_supports_dynamic_attributes(file_path: str, content: str) -> bool:
+        if Path(file_path).suffix != ".py":
+            return False
+        try:
+            tree = ast.parse(content)
+        except SyntaxError:
+            return False
+        return any(
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name == "__getattr__"
+            for node in tree.body
+        )
+
+    @staticmethod
+    def _python_module_bound_names(content: str) -> set[str]:
+        """Names bound at module scope beyond simple defs (imports, unpacking)."""
+        try:
+            tree = ast.parse(content)
+        except SyntaxError:
+            return set()
+        names: set[str] = set()
+
+        def collect(nodes) -> None:
+            for node in nodes:
+                if isinstance(node, (ast.Import, ast.ImportFrom)):
+                    for alias in node.names:
+                        if alias.name != "*":
+                            names.add(alias.asname or alias.name.split(".")[0])
+                elif isinstance(node, ast.Assign):
+                    for target in node.targets:
+                        names.update(_target_names(target))
+                elif isinstance(node, (ast.AnnAssign, ast.AugAssign)):
+                    names.update(_target_names(node.target))
+                elif isinstance(node, (ast.For, ast.AsyncFor)):
+                    names.update(_target_names(node.target))
+                    collect(node.body)
+                    collect(node.orelse)
+                elif isinstance(node, (ast.If, ast.While)):
+                    collect(node.body)
+                    collect(node.orelse)
+                elif isinstance(node, (ast.With, ast.AsyncWith)):
+                    for item in node.items:
+                        if item.optional_vars is not None:
+                            names.update(_target_names(item.optional_vars))
+                    collect(node.body)
+                elif isinstance(node, ast.Try):
+                    collect(node.body)
+                    for handler in node.handlers:
+                        if handler.name:
+                            names.add(handler.name)
+                        collect(handler.body)
+                    collect(node.orelse)
+                    collect(node.finalbody)
+
+        collect(tree.body)
+        return names
+
+    @staticmethod
+    def _module_reexports_everything(content: str) -> bool:
+        try:
+            tree = ast.parse(content)
+        except SyntaxError:
+            return False
+        return any(
+            isinstance(node, ast.ImportFrom)
+            and any(alias.name == "*" for alias in node.names)
+            for node in tree.body
+        )
+
+    @staticmethod
+    def _module_attribute_is_submodule(
+        attribute: str, source_file: str, files: dict[str, str]
+    ) -> bool:
+        package_dir = str(Path(source_file).with_suffix(""))
+        return (
+            f"{package_dir}/{attribute}.py" in files
+            or f"{package_dir}/{attribute}/__init__.py" in files
+        )
 
     def _validate_symbols(self, files: dict[str, str]) -> list[dict[str, str]]:
         """
@@ -2031,7 +2252,10 @@ class CrossValidator:
 
     def _accept_llm_fix(self, file_path: str, candidate: str, original: str) -> str | None:
         """Keep original file when the LLM fix is thinking text or invalid source."""
+        from app.agent.utils import strip_leading_file_label
+
         cleaned = self._clean_code_block(candidate or "")
+        cleaned = strip_leading_file_label(cleaned, file_path)
         if not cleaned:
             logger.warning("拒绝覆盖 %s：修复结果为空", file_path)
             return None

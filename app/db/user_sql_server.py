@@ -19,3 +19,10 @@ async def check_email_exists(db: AsyncSession, email: EmailStr) -> bool:
         select(User.id).where(User.email == email).limit(1)
     )
     return result.scalar_one_or_none() is not None
+
+
+async def check_username_exists(db: AsyncSession, username: str) -> bool:
+    result = await db.execute(
+        select(User.id).where(User.username == username).limit(1)
+    )
+    return result.scalar_one_or_none() is not None

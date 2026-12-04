@@ -101,6 +101,22 @@ async def test_update_system_config_failure(manager):
 
 
 @pytest.mark.asyncio
+async def test_update_system_config_rejects_invalid_role(manager):
+    def invalid(*args, **kwargs):
+        raise ValueError("未知的用户角色: hacker")
+
+    manager.set_config_value = invalid
+
+    with pytest.raises(HTTPException) as exc:
+        await module.update_system_config(
+            module.ConfigUpdate(path="a", value=2), token=SUPERADMIN, db=AsyncMock()
+        )
+
+    assert exc.value.status_code == 400
+    assert "未知的用户角色" in exc.value.detail
+
+
+@pytest.mark.asyncio
 async def test_get_system_config(manager):
     assert await module.get_system_config(token=SUPERADMIN, db=AsyncMock()) == {"a": 1}
 

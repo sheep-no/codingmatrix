@@ -337,6 +337,18 @@ class TestStreamParsing:
             "total_tokens"
         ] == 3
 
+    def test_extract_stream_usage_reads_final_chunk(self):
+        assert Aicode.extract_stream_usage(
+            json.dumps({"usage": {"prompt_tokens": 7, "completion_tokens": 2, "total_tokens": 9}})
+        ) == {"prompt_tokens": 7, "completion_tokens": 2, "total_tokens": 9}
+
+    def test_extract_stream_usage_falls_back_to_sum_and_ignores_non_usage(self):
+        assert Aicode.extract_stream_usage(
+            json.dumps({"usage": {"prompt_tokens": 4, "completion_tokens": 6}})
+        )["total_tokens"] == 10
+        assert Aicode.extract_stream_usage(json.dumps({"choices": []})) is None
+        assert Aicode.extract_stream_usage("{bad json") is None
+
 
 class TestContextBuilding:
     @pytest.mark.asyncio
@@ -1104,7 +1116,7 @@ class TestStreamResponse:
 
         async def context(**kwargs):
             await kwargs["on_stage"]({"stage": "answering", "status": "started"})
-            return "CTX", [{"title": "T"}], True, False, []
+            return "CTX", [], False, False, []
 
         monkeypatch.setattr(Aicode, "_build_context", context)
 
@@ -1127,6 +1139,36 @@ class TestStreamResponse:
 
         assert events[0]["stage"] == "answering"
         assert any("conversation_id" in event for event in events)
+
+    @pytest.mark.asyncio
+    async def test_stream_appends_sources_when_answer_denies_results(self, monkeypatch):
+        self._patch_common(
+            monkeypatch,
+            chunks=[json.dumps({"choices": [{"delta": {"content": "没有找到相关报道"}}]})],
+        )
+        source = {
+            "title": "2026年11月28日新闻摘要",
+            "url": "https://remoshuang.com/daily/2026-11-28",
+            "snippet": "科技新闻",
+        }
+
+        async def context(**kwargs):
+            await kwargs["on_stage"]({"stage": "answering", "status": "started"})
+            return "CTX", [source], True, False, []
+
+        monkeypatch.setattr(Aicode, "_build_context", context)
+        stream = Aicode.stream_response("1", "q", "m", None, _Db(), _Request())
+
+        events = [json.loads(chunk) async for chunk in stream]
+
+        text = "".join(
+            event["choices"][0]["delta"].get("content", "")
+            for event in events
+            if event.get("choices")
+        )
+        assert source["url"] in text
+        saved = Aicode.save_history_to_db.await_args.kwargs["response"]
+        assert source["url"] in saved
 
     @pytest.mark.asyncio
     async def test_stream_disconnect_stores_partial(self, monkeypatch):
@@ -1334,7 +1376,7 @@ class TestGenerateResponse:
         monkeypatch.setattr(
             Aicode,
             "_build_context",
-            AsyncMock(return_value=("ctx", [{"title": "T"}], True, False, [])),
+            AsyncMock(return_value=("ctx", [], False, False, [])),
         )
         monkeypatch.setattr(
             Aicode,
@@ -1358,6 +1400,29 @@ class TestGenerateResponse:
         assert result["response"] == "答案"
         assert result["conversation_id"] == 8
         Aicode.save_history_to_db.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_generate_response_appends_sources_when_answer_denies_results(
+        self, monkeypatch
+    ):
+        self._patch(monkeypatch, response="没有找到相关科技新闻报道。")
+        source = {
+            "title": "2026年11月28日新闻摘要",
+            "url": "https://remoshuang.com/daily/2026-11-28",
+            "snippet": "科技新闻",
+        }
+        monkeypatch.setattr(
+            Aicode,
+            "_build_context",
+            AsyncMock(return_value=("ctx", [source], True, False, [])),
+        )
+
+        result = await Aicode.generate_response("1", "q", "m", None, _Db())
+
+        assert "本次联网检索已返回以下来源" in result["response"]
+        assert source["url"] in result["response"]
+        saved = Aicode.save_history_to_db.await_args.kwargs["response"]
+        assert source["url"] in saved
 
     @pytest.mark.asyncio
     async def test_generate_response_empty_is_not_saved(self, monkeypatch):
@@ -1481,6 +1546,75 @@ class TestGenerateCodeEndpoint:
 
         select.assert_not_called()
         assert generate.await_args.kwargs["files_to_parse"] == ["same.txt"]
+
+    @pytest.mark.asyncio
+    async def test_registry_alias_is_resolved_to_model_key(self, monkeypatch):
+        generate = AsyncMock(return_value={})
+        monkeypatch.setattr(Aicode, "generate_response", generate)
+
+        await Aicode.generate_code(
+            _Request(),
+            CodeRequest(prompt="q", model="deepseek-r1"),
+            token={"sub": "1"},
+            db=_Db(),
+        )
+
+        assert (
+            generate.await_args.kwargs["model"]
+            == "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B"
+        )
+
+    @pytest.mark.asyncio
+    async def test_unregistered_model_passes_through_unchanged(self, monkeypatch):
+        generate = AsyncMock(return_value={})
+        monkeypatch.setattr(Aicode, "generate_response", generate)
+
+        await Aicode.generate_code(
+            _Request(),
+            CodeRequest(prompt="q", model="vendor/custom-model"),
+            token={"sub": "1"},
+            db=_Db(),
+        )
+
+        assert generate.await_args.kwargs["model"] == "vendor/custom-model"
+
+    @pytest.mark.asyncio
+    async def test_file_id_resolves_owned_path_before_parsing(self, monkeypatch):
+        generate = AsyncMock(return_value={})
+        monkeypatch.setattr(Aicode, "generate_response", generate)
+        db = _Db()
+        db.execute = AsyncMock(return_value=_Result(value="uploads/owned.pdf"))
+
+        await Aicode.generate_code(
+            _Request(),
+            CodeRequest(prompt="q", files=[FileAttachment(file_id=9, name="owned.pdf")]),
+            token={"sub": "1"},
+            db=db,
+        )
+
+        assert generate.await_args.kwargs["files_to_parse"] == ["uploads/owned.pdf"]
+
+    @pytest.mark.asyncio
+    async def test_file_id_from_another_user_is_forbidden(self, monkeypatch):
+        generate = AsyncMock(return_value={})
+        monkeypatch.setattr(Aicode, "generate_response", generate)
+        db = _Db()
+        db.execute = AsyncMock(return_value=_Result(value=None))
+
+        with pytest.raises(HTTPException) as error:
+            await Aicode.generate_code(
+                _Request(),
+                CodeRequest(prompt="q", files=[FileAttachment(file_id=9, name="secret.pdf")]),
+                token={"sub": "1"},
+                db=db,
+            )
+
+        assert error.value.status_code == 403
+        generate.assert_not_awaited()
+
+    def test_file_attachment_requires_file_id_or_server_path(self):
+        with pytest.raises(ValueError):
+            FileAttachment(name="empty.pdf")
 
     @pytest.mark.asyncio
     async def test_http_exception_is_reraised(self, monkeypatch):

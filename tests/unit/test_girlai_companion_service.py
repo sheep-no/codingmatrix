@@ -125,6 +125,71 @@ def test_plain_text_response_uses_safe_degraded_turn():
     assert turn.intent.label == "unknown"
 
 
+def test_plain_text_internal_schema_fragment_is_rejected():
+    turn = parse_companion_turn(
+        {
+            "choices": [
+                {
+                    "message": {
+                        "content": '"intensity": 0.8, "confidence": 0.9'
+                    }
+                }
+            ]
+        },
+        character_name="小柔",
+    )
+
+    assert turn.assistant_text == "小柔刚才走神了，再说一遍好吗？"
+    assert turn.model_context.fallback_used is True
+    assert "fallback_reply" in turn.degraded_capabilities
+
+
+def test_internal_schema_inside_assistant_text_is_rejected():
+    turn = parse_companion_turn(
+        {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "assistant_text": '"intensity": 0.8, "confidence": 0.9',
+                                "emotion": {"label": "happy", "confidence": 0.9},
+                                "intent": {"label": "chat", "confidence": 0.9},
+                            }
+                        )
+                    }
+                }
+            ]
+        },
+        character_name="小柔",
+    )
+
+    assert turn.assistant_text == "小柔刚才走神了，再说一遍好吗？"
+    assert "assistant_text" in turn.degraded_capabilities
+    assert "fallback_reply" in turn.degraded_capabilities
+
+
+def test_nested_assistant_text_object_is_salvaged():
+    turn = parse_companion_turn(
+        {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "assistant_text": {"text": "我在听，慢慢说。"},
+                                "emotion": {"label": "calm", "confidence": 0.9},
+                            }
+                        )
+                    }
+                }
+            ]
+        }
+    )
+
+    assert turn.assistant_text == "我在听，慢慢说。"
+
+
 def test_reasoning_trace_is_not_returned_as_assistant_text():
     turn = parse_companion_turn(
         {
@@ -144,9 +209,15 @@ def test_reasoning_trace_is_not_returned_as_assistant_text():
         character_name="小柔",
     )
 
-    assert turn.assistant_text == "小柔暂时没能整理好回复，请稍后再试一次。"
+    assert turn.assistant_text == "小柔刚才走神了，再说一遍好吗？"
     assert "分析用户输入" not in turn.assistant_text
-    assert turn.degraded_capabilities == ["structured_output", "emotion", "intent"]
+    assert turn.degraded_capabilities == [
+        "structured_output",
+        "emotion",
+        "intent",
+        "fallback_reply",
+    ]
+    assert turn.model_context.fallback_used is True
 
 
 def test_think_block_is_removed_from_plain_text_response():
@@ -182,8 +253,9 @@ def test_reasoning_trace_is_filtered_when_structured_payload_is_invalid():
         character_name="小柔",
     )
 
-    assert turn.assistant_text == "小柔暂时没能整理好回复，请稍后再试一次。"
-    assert turn.degraded_capabilities == ["structured_output"]
+    assert turn.assistant_text == "小柔刚才走神了，再说一遍好吗？"
+    assert turn.degraded_capabilities == ["structured_output", "fallback_reply"]
+    assert turn.model_context.fallback_used is True
 
 
 def test_fenced_json_response_is_parsed():
@@ -242,3 +314,36 @@ def test_out_of_range_emotion_values_are_normalized():
     assert turn.assistant_text == "继续推进。"
     assert turn.emotion.label == "focused"
     assert turn.emotion.intensity == 1.0
+
+
+def test_prompt_placeholder_is_rejected_as_assistant_text():
+    """模型原样回显系统提示里的结构示例时，不能把它当成回复返回。"""
+    turn = parse_companion_turn(
+        {
+            "choices": [
+                {
+                    "message": {
+                        "content": (
+                            '{"assistant_text":"给用户的回复",'
+                            '"emotion":{"label":"happy","confidence":0.8},'
+                            '"intent":{"label":"chat","confidence":0.8}}'
+                        )
+                    }
+                }
+            ]
+        },
+        character_name="小柔",
+    )
+
+    assert "给用户的回复" not in turn.assistant_text
+    assert turn.assistant_text == "小柔刚才走神了，再说一遍好吗？"
+    assert "assistant_text" in turn.degraded_capabilities
+
+
+def test_plain_text_placeholder_is_replaced_with_fallback():
+    turn = parse_companion_turn(
+        {"choices": [{"message": {"content": "给用户的回复"}}]},
+        character_name="小柔",
+    )
+
+    assert turn.assistant_text == "小柔刚才走神了，再说一遍好吗？"

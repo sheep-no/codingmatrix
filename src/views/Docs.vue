@@ -41,6 +41,7 @@
             <div class="hero-kicker">工作台指南</div>
             <h1 class="hero-heading">CodingMatrix 智能工作台</h1>
             <p class="hero-desc">首页对话、联网检索、Agent 项目、PPT 成片、绘画和图表都在同一套工作台完成。</p>
+            <p class="hero-note">适用版本 v5.15.0。功能与配额以当前部署的服务端配置为准。</p>
             <div class="hero-stats">
               <div class="stat">
                 <div class="stat-num">对话</div>
@@ -131,12 +132,13 @@
           </div>
           <div class="content-card">
             <p>对话、PPT、绘画和 Agent 都走你在设置里提交的硅基流动 Key/密钥。原始 Key/密钥只在浏览器提交，经 RSA 加密后由服务端写入 Redis，不会写进仓库。</p>
+            <p>供应商页面的「已配置」状态会同时检查供应商配置、服务端全局 Key 和你在本页提交的 Key，三处任一可用即显示已配置。</p>
             <div class="two-col">
               <div>
                 <h4>安全机制</h4>
                 <ul>
                   <li>RSA 公钥加密传输</li>
-                  <li>服务端 Redis 存储，支持 TTL</li>
+                  <li>服务端 Redis 存储，按提交时选择的 TTL 过期；界面默认 24 小时，可选 1 小时到 10 年</li>
                   <li>前端只保留 Token/令牌与元数据，不回显原始 Key/密钥</li>
                   <li>聊天刷新续流时也不会把 Key/密钥写入本地快照</li>
                 </ul>
@@ -210,7 +212,7 @@
                   <li>导出进度走 WebSocket，刷新后按任务 ID 续看</li>
                   <li>成片主区显示进度条和页清单</li>
                   <li>删除前确认后立即清文件</li>
-                  <li>生成物默认保留 30 天</li>
+                  <li>PPT 与绘画产物按 GENERATED_ASSET_RETENTION_DAYS 清理，默认 30 天，由后端每日定时任务执行</li>
                 </ul>
               </div>
             </div>
@@ -229,7 +231,7 @@
                   <li>打开工具集「项目」，进入 Agent 工作台</li>
                   <li>输入需求并发送，云端以 SSE 流式返回思考和文件</li>
                   <li>需要本地执行时，Agent Host/主机会话会弹出审批</li>
-                  <li>工作区展示进度、文件树、验证结果和待决策项</li>
+                  <li>工作区展示进度、文件树、验证结果和待决策项；验证结果会标出静态校验结论，运行时测试未执行时显示「测试未运行」</li>
                   <li>完成后可预览、下载或继续改需求</li>
                 </ol>
               </div>
@@ -249,7 +251,7 @@
         <section id="tools" class="section">
           <div class="section-head">
             <h2>工具集</h2>
-            <p class="section-sub">侧栏「工具集」入口，菜单可滚动</p>
+            <p class="section-sub">侧栏「工具集」入口，菜单可滚动；工作台页面在当前标签内跳转</p>
           </div>
           <div class="content-card">
             <div class="two-col">
@@ -259,6 +261,7 @@
                   <li>项目 / 能力 / 文档 / 设置：进入对应页面</li>
                   <li>PPT 生成、AI 绘画、虚拟姬、图表编辑器</li>
                   <li>图表支持 XLSX / XLS / CSV / JSON，导出 PNG</li>
+                  <li>项目、能力、文档、设置、图表编辑器、PPT 生成、AI 绘画、临时工作流为站内路由；Docker、Nginx、虚拟姬与任务队列在当前页打开面板</li>
                 </ul>
               </div>
               <div>
@@ -267,8 +270,9 @@
                   <li>Docker 配置、临时工作流</li>
                   <li>搜索历史：按关键词筛选侧栏对话，请求 POST /api/v1/history</li>
                   <li>能力中心五个面板：视觉工具、知识库、代码沙箱、Skills/技能、Agent Host/主机会话</li>
-                  <li>超级用户可从工具集打开管理员面板；admin 也可访问 /admin</li>
-                  <li>管理后台：监控、日志、用户、Nginx、服务管理、资源配置；超级管理员另有模型管理与并发仪表板</li>
+                  <li>工具集里的「管理员面板」仅超级用户可见；admin 可直接访问 /admin</li>
+                  <li>管理后台：监控、日志、用户、Nginx、服务管理、资源配置；模型管理与并发仪表板仅超级管理员可见</li>
+                  <li>工具入口也可用 /?tool=taskQueue、/?tool=dockerConfig、/?tool=nginxConfig、/?tool=virtualGirl 直达，未登录会先弹登录</li>
                   <li>外观支持白天、夜晚、随系统</li>
                 </ul>
               </div>
@@ -286,7 +290,7 @@
             <div class="layer" style="--layer-color: #818cf8">
               <div class="layer-badge" style="background: rgba(129,140,248,0.12); color: #818cf8">云端</div>
               <h4>编排与流式输出</h4>
-              <p>需求经 /api/v1/agent/orchestrate/stream 流式返回思考、步骤和生成文件。会话可暂停、恢复和取消。</p>
+              <p>需求经 /api/v1/agent/orchestrate/stream 流式返回思考、步骤和生成文件。会话支持取消与审批恢复，暂停用于等待人工确认。</p>
             </div>
             <div class="layer" style="--layer-color: #34d399">
               <div class="layer-badge" style="background: rgba(52,211,153,0.12); color: #34d399">本地</div>
@@ -371,7 +375,7 @@ celery -A app.celery_app worker --loglevel=info</code></pre>
 cd src && npm run build
 
 # 启动（自动服务静态文件）
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4</code></pre>
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 4</code></pre>
             <p>生产环境可用 Docker Compose 编排 Redis、Celery、Nginx 反向代理和健康检查。PPT 在 PPT_USE_CELERY=true 时由 Celery worker 导出成片。</p>
           </div>
         </section>
@@ -468,16 +472,52 @@ const mainRef = ref(null)
 const openId = ref(null)
 const openFaq = ref(null)
 
-const go = (id) => {
+const replaceHash = (id) => {
+  if (!id) return
+  const nextHash = `#${id}`
+  if (window.location.hash === nextHash) return
+  window.history.replaceState(null, '', nextHash)
+}
+
+const scrollToId = (id, behavior = 'smooth') => {
   const el = document.getElementById(id)
-  if (!el || !mainRef.value) return
-  mainRef.value.scrollTo({ top: el.offsetTop - mainRef.value.offsetTop + 4, behavior: 'smooth' })
+  const container = mainRef.value
+  if (!el || !container) return false
+  const top = el.getBoundingClientRect().top
+    - container.getBoundingClientRect().top
+    + container.scrollTop
+  container.scrollTo({ top: Math.max(top - 8, 0), behavior })
+  active.value = id
+  return true
+}
+
+const go = (id) => {
+  if (!scrollToId(id)) return
+  replaceHash(id)
+}
+
+const scrollToCurrentHash = (behavior = 'auto') => {
+  const raw = window.location.hash.slice(1)
+  if (!raw) return false
+  let id = raw
+  try {
+    id = decodeURIComponent(raw)
+  } catch {
+    id = raw
+  }
+  return scrollToId(id, behavior)
 }
 
 let obs = null
+
+const onHashChange = () => {
+  scrollToCurrentHash('smooth')
+}
+
 onMounted(() => {
   nextTick(() => {
     if (!mainRef.value) return
+    scrollToCurrentHash('auto')
     const secs = mainRef.value.querySelectorAll('.section[id]')
     obs = new IntersectionObserver(
       (entries) => {
@@ -489,8 +529,13 @@ onMounted(() => {
     )
     secs.forEach(s => obs.observe(s))
   })
+  window.addEventListener('hashchange', onHashChange)
 })
-onBeforeUnmount(() => { if (obs) obs.disconnect() })
+
+onBeforeUnmount(() => {
+  if (obs) obs.disconnect()
+  window.removeEventListener('hashchange', onHashChange)
+})
 
 const nav = [
   { label: '介绍', items: [
@@ -549,7 +594,7 @@ const features = [
   { id: 'projgen', icon: '04', title: 'PPT 与成片', brief: '流式大纲、审阅改稿、WebSocket 导出',
     blocks: [
       { title: '流程', text: '主题 → 流式大纲 → 增删重排 → 导出。页数默认自动。' },
-      { title: '进度', text: '起草和导出刷新后都能续上。历史删除立即清文件，产物默认保留 30 天。' },
+      { title: '进度', text: '起草和导出刷新后都能续上。历史删除立即清文件；产物按服务端保留天数清理，默认 30 天。' },
     ]},
   { id: 'keym', icon: '05', title: 'API Key/接口密钥管理', brief: 'RSA 加密提交，Redis 存储 Token/令牌',
     blocks: [
@@ -571,13 +616,13 @@ const steps = [
   { title: '登录工作台', text: '打开首页，用已有账号登录。未登录时发送消息会弹出登录。' },
   { title: '配置硅基流动密钥', text: '进入「设置 → API Key/接口密钥管理」，提交密钥。系统用 RSA 加密上传。' },
   { title: '先在首页提问', text: '需要查资料时打开联网。按需模式由模型判断；搜索或回答中刷新会自动续上。' },
-  { title: '按任务打开工具', text: 'PPT、绘画、虚拟姬、图表、Docker、Nginx、项目都在侧栏工具集。能力页管理视觉、知识库、沙箱、Skills/技能和 Agent Host/主机会话。搜索历史用来筛选侧栏对话。超级用户可从工具集打开管理员面板，admin 也可访问 /admin。' },
+  { title: '按任务打开工具', text: 'PPT、绘画、虚拟姬、图表、Docker、Nginx、项目都在侧栏工具集，未登录时工具项置灰并提示先登录。能力页管理视觉、知识库、沙箱、Skills/技能和 Agent Host/主机会话。搜索历史用来筛选侧栏对话。工具集的管理员面板仅超级用户可见，admin 也可直接访问 /admin。' },
   { title: '查看结果', text: '对话在首页继续；PPT 和绘画可看历史；Agent 在工作台预览文件。删除都是永久删除。' },
 ]
 
 const specials = [
   { title: 'PPT 生成', desc: '流式大纲、审阅改稿、导出成片，刷新不丢进度' },
-  { title: 'AI 绘画', desc: 'Kolors/可图 文生图，历史可删，产物默认保留 30 天' },
+  { title: 'AI 绘画', desc: 'Kolors/可图 文生图，历史可删；产物按服务端保留策略清理，默认 30 天' },
   { title: '虚拟姬', desc: '回合式陪伴对话，使用当前用户的 API Key/接口密钥' },
   { title: '知识库', desc: '在能力中心上传文档，供检索增强' },
   { title: 'Docker 配置', desc: '工具集里打开容器相关配置' },
@@ -807,6 +852,13 @@ const faqs = [
   color: var(--text-secondary, #64748b);
   line-height: 1.7;
   margin: 0 0 24px 0;
+  max-width: 560px;
+}
+.hero-note {
+  font-size: 13px;
+  color: var(--text-secondary, #64748b);
+  line-height: 1.7;
+  margin: -12px 0 24px 0;
   max-width: 560px;
 }
 .hero-stats {

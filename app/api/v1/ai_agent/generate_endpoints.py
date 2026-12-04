@@ -5,7 +5,7 @@ import shutil
 import tempfile
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -15,19 +15,19 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
+from app.agent import OrchestratorAgent
 from app.agent.workflow_registry import (
     build_legacy_workflow,
     get_legacy_result,
     run_workflow,
 )
 from app.db.database import get_db
+from app.db.models import ProjectSession
 from app.models.saved_project import SavedProject
 from app.schema.codeRequest import GenerateRequest, GenerateResponse
-from app.utils.agent_core import ProjectGeneratorAgent
 from app.utils.security import verify_token
 
 from .helpers import (
-    _build_agent_config,
     _cleanup_temp_dir,
     _collect_files,
     _create_zip_archive_safe,
@@ -49,6 +49,109 @@ from .schemas import (
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+# The synchronous endpoint must answer before common 300s client/proxy deadlines.
+# Callers can still request a shorter timeout; this is only the server-side cap.
+SYNC_GENERATE_DEADLINE_SECONDS = 240.0
+
+
+def _orchestrator_steps(result: dict) -> list[dict]:
+    """Convert generated files into the step list expected by sync clients."""
+    steps: list[dict] = []
+    for item in result.get("files") or []:
+        if not isinstance(item, dict) or not item.get("path"):
+            continue
+        if item.get("skipped"):
+            status = "skipped"
+        elif item.get("success", True):
+            status = "completed"
+        else:
+            status = "failed"
+        steps.append({
+            "type": "file",
+            "content": item["path"],
+            "status": status,
+        })
+    if not steps:
+        steps.append({
+            "type": "final",
+            "content": "项目生成完成",
+        })
+    return steps
+
+
+def _normalize_orchestrator_validation(result: dict) -> dict:
+    """Keep the legacy ``validation.runnable`` contract for sync clients."""
+    raw = result.get("validation")
+    validation = dict(raw) if isinstance(raw, dict) else {}
+    validation.setdefault(
+        "runnable",
+        bool(validation.get("is_valid", result.get("success", False))),
+    )
+    validation.setdefault("errors", result.get("errors") or [])
+    validation.setdefault("warnings", result.get("warnings") or [])
+    return validation
+
+
+async def _record_generate_session(
+    db: AsyncSession,
+    *,
+    user_id: str,
+    session_id: str,
+    requirement: str,
+    output_dir: str,
+    status: str,
+    files_generated: int = 0,
+    files_total: int = 0,
+    error_message: str | None = None,
+) -> None:
+    """Upsert the ``ProjectSession`` row behind a synchronous ``/generate`` run.
+
+    The row is written as ``running`` before generation starts so that clients
+    can query the session while the synchronous request is still in flight, then
+    updated to its terminal state when the run finishes.
+    """
+    if db is None or not hasattr(db, "execute"):
+        return
+    try:
+        result = await db.execute(
+            select(ProjectSession).where(
+                ProjectSession.user_id == str(user_id),
+                ProjectSession.session_id == session_id,
+            )
+        )
+        session = result.scalar_one_or_none()
+        if session is None:
+            session = ProjectSession(
+                session_id=session_id,
+                user_id=str(user_id),
+                requirement=requirement,
+                output_dir=output_dir,
+                status=status,
+            )
+            db.add(session)
+        else:
+            session.requirement = requirement
+            session.output_dir = output_dir
+            session.status = status
+        session.error_message = error_message
+        session.last_activity_at = datetime.now(timezone.utc)
+        if status == "running":
+            session.completed_at = None
+            session.lifecycle_status = "active"
+        if status in {"completed", "failed", "cancelled"}:
+            session.completed_at = datetime.now(timezone.utc)
+            session.lifecycle_status = "terminal"
+        if status == "completed":
+            # 同步生成结果，避免会话列表把成功任务展示成 0 个文件。
+            session.files_generated = files_generated
+            session.files_total = files_total or files_generated
+        await db.commit()
+    except SQLAlchemyError:
+        await db.rollback()
+        logger.exception(
+            "记录生成会话失败 | user_id=%s | session_id=%s", user_id, session_id
+        )
+
 
 @router.post("/generate", response_model=GenerateResponse)
 async def generate_project(
@@ -63,17 +166,29 @@ async def generate_project(
     # 使用毫秒级时间戳 + UUID 前 8 位避免并发同秒冲突
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
     unique_id = uuid.uuid4().hex[:8]
-    output_dir = f"./projects/{timestamp}_{unique_id}_{user_id}"
-
-    agent_config = _build_agent_config(req)
-
-    agent = ProjectGeneratorAgent(config=agent_config)
+    # session_id 改为可选：客户端未传时用服务端生成的唯一 ID，并在响应中返回。
+    session_id = req.session_id or f"{timestamp}_{unique_id}"
+    output_dir = f"{user_id}/{timestamp}_{unique_id}_{user_id}"
+    project_name = Path(output_dir).name
+    effective_timeout = min(
+        float(req.timeout_seconds), SYNC_GENERATE_DEADLINE_SECONDS
+    )
 
     def empty_callback(msg: str):
         pass
 
+    await _record_generate_session(
+        db,
+        user_id=str(user_id),
+        session_id=session_id,
+        requirement=req.requirement,
+        output_dir=output_dir,
+        status="running",
+    )
+
     # 创建取消事件：客户端断开连接时设置
     cancel_event = asyncio.Event()
+    disconnect_task = None
 
     async def _watch_disconnect():
         """监听客户端断开连接，设置取消事件"""
@@ -87,78 +202,183 @@ async def generate_project(
         except Exception:
             pass
 
-    disconnect_task = asyncio.create_task(_watch_disconnect())
-
     try:
-        task_id = req.session_id or Path(output_dir).name
+        # Build the agent inside the guarded block so provider/config failures are
+        # persisted against the session and returned with an actionable message.
+        agent = OrchestratorAgent(
+            output_dir=output_dir,
+            enable_review=req.enable_review,
+            enable_validation=req.enable_validation,
+            enable_error_recovery=req.enable_error_recovery,
+            spec_first=req.spec_first,
+            dependency_graph=req.dependency_graph,
+            callback=empty_callback,
+            session_id=session_id,
+            api_key_token=req.api_key_token,
+            provider_id=req.provider_id,
+            cancel_event=cancel_event,
+        )
+        disconnect_task = asyncio.create_task(_watch_disconnect())
+
+        task_id = session_id
 
         async def run_generate(_state):
-            return await agent.generate_project(
-                requirement=req.requirement,
-                output_dir=output_dir,
-                session_id=req.session_id,
-                callback=empty_callback,
-                cancel_event=cancel_event,
-            )
+            return await agent.generate(requirement=req.requirement)
 
-        # This endpoint has no engine selector yet, so it must not publish a core
-        # handler that silently runs the legacy generator. Core generation is
-        # reached through /orchestrate until this endpoint gets its own adapter.
+        # Sync generation uses the same OrchestratorAgent pipeline as streaming.
+        # The workflow wrapper keeps session persistence and cancellation intact.
         workflow = build_legacy_workflow("generate", "/generate", run_generate)
-        state = await run_workflow(
-            workflow,
-            session_id=req.session_id or task_id,
-            task_id=task_id,
-            metadata={
-                "requirement": req.requirement,
-                "output_dir": output_dir,
-                "provider_id": getattr(req, "provider_id", None),
-            },
-            db=db,
-            user_id=int(user_id),
+        # A sync request must eventually release the client. Without this
+        # deadline a slow/looping agent can hold the connection until the proxy
+        # gives up while the generation keeps consuming resources.
+        state = await asyncio.wait_for(
+            run_workflow(
+                workflow,
+                session_id=session_id,
+                task_id=task_id,
+                metadata={
+                    "requirement": req.requirement,
+                    "output_dir": output_dir,
+                    "provider_id": getattr(req, "provider_id", None),
+                },
+                db=db,
+                user_id=int(user_id),
+            ),
+            timeout=effective_timeout,
         )
         result = get_legacy_result(state)
+        validation = _normalize_orchestrator_validation(result)
 
-        project_name = Path(output_dir).name
+        if result.get("cancelled") or result.get("cancelled_by_user"):
+            await _record_generate_session(
+                db,
+                user_id=str(user_id),
+                session_id=session_id,
+                requirement=req.requirement,
+                output_dir=output_dir,
+                status="cancelled",
+                error_message="客户端断开或请求已取消",
+            )
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": "生成已取消",
+                    "output_dir": project_name,
+                },
+            )
 
-        if not result["validation"]["runnable"]:
+        if not validation["runnable"]:
             raise HTTPException(
                 status_code=400,
                 detail={
                     "message": "项目生成完成但验证未通过",
-                    "validation": result["validation"],
+                    "validation": validation,
                     "output_dir": project_name
                 }
             )
 
+        total_files_created = int(result.get("total_files_created") or 0)
+        await _record_generate_session(
+            db,
+            user_id=str(user_id),
+            session_id=session_id,
+            requirement=req.requirement,
+            output_dir=output_dir,
+            status="completed",
+            files_generated=total_files_created,
+            files_total=total_files_created,
+        )
         return GenerateResponse(
             success=True,
+            session_id=session_id,
             output_dir=project_name,
-            total_files_created=result["total_files_created"],
-            steps=result["steps"],
-            validation=result["validation"]
+            total_files_created=total_files_created,
+            steps=_orchestrator_steps(result),
+            validation=validation,
         )
 
-    except HTTPException:
+    except HTTPException as exc:
+        detail = exc.detail
+        if isinstance(detail, dict):
+            detail = detail.get("message") or str(detail)
+        await _record_generate_session(
+            db,
+            user_id=str(user_id),
+            session_id=session_id,
+            requirement=req.requirement,
+            output_dir=output_dir,
+            status="failed",
+            error_message=str(detail),
+        )
         raise
-    except (ValueError, TypeError, RuntimeError, OSError, SQLAlchemyError) as e:
-        logger.exception(
-            f"项目生成失败 | user_id={user_id} | session_id={req.session_id}"
+    except asyncio.TimeoutError as e:
+        cancel_event.set()
+        timeout_message = (
+            f"生成超时（超过 {effective_timeout:g} 秒），"
+            "请改用流式生成查看进度，或选择更快的模型后重试"
+        )
+        await _record_generate_session(
+            db,
+            user_id=str(user_id),
+            session_id=session_id,
+            requirement=req.requirement,
+            output_dir=output_dir,
+            status="failed",
+            error_message=timeout_message,
+        )
+        logger.warning(
+            "项目生成超时 | user_id=%s | session_id=%s | timeout=%ss",
+            user_id,
+            session_id,
+            effective_timeout,
         )
         raise HTTPException(
-            status_code=500,
+            status_code=504,
             detail={
-                "message": "项目生成失败",
+                "message": timeout_message,
+                "output_dir": project_name,
+            },
+        ) from e
+    except (ValueError, TypeError, RuntimeError, OSError, SQLAlchemyError) as e:
+        error_text = str(e)
+        provider_missing = (
+            "is not configured" in error_text
+            or "All providers failed" in error_text
+            or "UserAPIKeyNotFoundError" in error_text
+            or "用户 API Key" in error_text
+        )
+        user_message = (
+            "未配置可用的模型服务，请在 API Key 管理中配置可用的供应商 Key 后重试"
+            if provider_missing
+            else "项目生成失败"
+        )
+        await _record_generate_session(
+            db,
+            user_id=str(user_id),
+            session_id=session_id,
+            requirement=req.requirement,
+            output_dir=output_dir,
+            status="failed",
+            error_message=user_message,
+        )
+        logger.exception(
+            f"项目生成失败 | user_id={user_id} | session_id={session_id}"
+        )
+        raise HTTPException(
+            status_code=503 if provider_missing else 500,
+            detail={
+                "message": user_message,
                 "output_dir": Path(output_dir).name
             }
         ) from e
     finally:
         cancel_event.set()
-        disconnect_task.cancel()
-        try:
-            await disconnect_task
-        except asyncio.CancelledError:
-            pass
+        if disconnect_task is not None:
+            disconnect_task.cancel()
+            try:
+                await disconnect_task
+            except asyncio.CancelledError:
+                pass
 
 
 @router.get("/generate/download/{project_path:path}")
@@ -375,7 +595,9 @@ async def save_project(
             name=request.name,
             description=request.description,
             project_path=request.project_path,
-            project_data=request.project_data
+            project_data=request.project_data,
+            # 模型只给 updated_at 配了 onupdate，新建行会留空，前端日期显示为空。
+            updated_at=datetime.now(timezone.utc),
         )
         db.add(saved_project)
         await db.commit()
@@ -420,7 +642,11 @@ async def list_saved_projects(
         result = await db.execute(
             select(SavedProject)
             .where(SavedProject.user_id == user_id)
-            .order_by(SavedProject.updated_at.desc())
+            .order_by(
+                func.coalesce(
+                    SavedProject.updated_at, SavedProject.created_at
+                ).desc()
+            )
             .offset(offset)
             .limit(limit)
         )
@@ -433,7 +659,11 @@ async def list_saved_projects(
                 "description": p.description,
                 "project_path": p.project_path,
                 "created_at": p.created_at.isoformat() if p.created_at else None,
-                "updated_at": p.updated_at.isoformat() if p.updated_at else None
+                "updated_at": (
+                    (p.updated_at or p.created_at).isoformat()
+                    if (p.updated_at or p.created_at)
+                    else None
+                )
             }
             for p in projects
         ]

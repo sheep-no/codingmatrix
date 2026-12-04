@@ -310,6 +310,13 @@ async def test_search_bing_raises_transport_outage(monkeypatch):
         await searcher._search_bing("q", 5)
 
 
+def test_search_query_variants_add_news_synonym():
+    """资讯类查询需要「动态/资讯 ↔ 新闻」同义改写，否则 Bing 只返回词典页。"""
+    variants = ws.search_query_variants("2026 年 AI 行业最新动态")
+
+    assert "AI 行业 新闻" in variants
+
+
 @pytest.mark.asyncio
 async def test_search_raises_unavailable_when_every_source_times_out(monkeypatch):
     searcher = FreeWebSearch()

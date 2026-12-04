@@ -52,6 +52,10 @@ _MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024
 _MAX_DOWNLOAD_REDIRECTS = 3
 _REDIRECT_STATUS = {301, 302, 303, 307, 308}
 
+# 超过该体积的图片不再内联 base64，改为返回受鉴权保护的资源地址。
+INLINE_IMAGE_MAX_BYTES = 200 * 1024
+RESOURCE_URL_PREFIX = "/api/v1/kolors/resources/"
+
 OUTPUT_DIR = Path("./generated_images")
 OUTPUT_DIR.mkdir(exist_ok=True)
 
@@ -116,6 +120,17 @@ async def _download_image_bytes(url: str, timeout: float = 60.0) -> bytes:
     raise ValueError("图片下载重定向次数超过上限")
 
 
+def _build_image_reference(img_path: Path, mime: str, encoded: str) -> str:
+    """小图内联为 data URL，大图返回资源接口地址以控制响应体积。"""
+    try:
+        size = img_path.stat().st_size
+    except OSError:
+        size = 0
+    if size > INLINE_IMAGE_MAX_BYTES:
+        return f"{RESOURCE_URL_PREFIX}{img_path.name}"
+    return f"data:image/{mime};base64,{encoded}"
+
+
 async def _save_images_from_response(
     result: dict,
     prefix: str,
@@ -143,18 +158,18 @@ async def _save_images_from_response(
         img_path = OUTPUT_DIR / img_filename
 
         if b64_data:
-            images.append(f"data:image/{mime};base64,{b64_data}")
             base64_to_image(b64_data, str(img_path))
+            images.append(_build_image_reference(img_path, mime, b64_data))
             image_paths.append(str(img_path))
         elif url:
             try:
                 content = await _download_image_bytes(url)
                 img_path.write_bytes(content)
                 b64_from_file = base64.b64encode(content).decode('utf-8')
-                images.append(f"data:image/{mime};base64,{b64_from_file}")
+                images.append(_build_image_reference(img_path, mime, b64_from_file))
                 image_paths.append(str(img_path))
                 logger.info(f"从 URL 下载图片成功: {url[:80]}...")
-            except Exception as e:
+            except (httpx.HTTPError, OSError, RuntimeError, ValueError) as e:
                 logger.error(f"从 URL 下载图片失败: {url[:80]}... | error: {e}")
 
     return images, image_paths
@@ -414,23 +429,65 @@ async def inpaint_image(
     return {"success": True, "images": images, "paths": image_paths, "prompt": prompt}
 
 
+def _resolve_kolors_api_key(api_key_token: Optional[str]) -> Optional[str]:
+    """解析 Kolors 使用的 SiliconFlow Key。
+
+    优先级：token 对应的用户 Key → 环境全局 Key → 当前请求用户已保存的
+    SiliconFlow Key。最后一步与 embedding 的回退保持一致，避免用户在
+    API Key 管理里配置了 Key、但文生图仍报未授权。
+    """
+    if api_key_token:
+        from app.services.apikey_manager import get_apikey_manager
+
+        try:
+            user_key = get_apikey_manager().get_key_by_token(api_key_token)
+            if user_key:
+                return user_key
+        except (RuntimeError, ValueError, KeyError, AttributeError, OSError) as e:
+            logger.warning(f"获取用户 API Key 失败，尝试其他来源: {e}")
+
+    if settings.SILICONFLOW_API_KEY:
+        return settings.SILICONFLOW_API_KEY
+
+    from app.utils.logging import get_user_id
+
+    user_id = get_user_id()
+    if not user_id:
+        return None
+    try:
+        from app.services.apikey_manager import get_apikey_manager
+
+        manager = get_apikey_manager()
+        for meta in manager.list_keys(str(user_id)):
+            if meta.provider != "siliconflow":
+                continue
+            if not meta.enabled or meta.status == "invalid":
+                continue
+            api_key = manager.get_key(str(user_id), meta.token)
+            if api_key:
+                return api_key
+    except (RuntimeError, ValueError, KeyError, AttributeError, OSError) as e:
+        logger.warning(f"读取用户 SiliconFlow Key 失败: {e}")
+    return None
+
+
 async def _call_kolors_api(data: dict, timeout: Timeout, api_key_token: str = None, max_retries: int = 3) -> dict:
     """Kolors API 调用公共逻辑（带重试机制和并发限制）"""
+    started_at = time.time()
     async with generation_concurrency.global_slot():
         last_error = None
         
         for attempt in range(max_retries):
             try:
-                api_key = settings.SILICONFLOW_API_KEY
-                if api_key_token:
-                    from app.services.apikey_manager import get_apikey_manager
-                    try:
-                        apikey_manager = get_apikey_manager()
-                        user_key = apikey_manager.get_key_by_token(api_key_token)
-                        if user_key:
-                            api_key = user_key
-                    except Exception as e:
-                        logger.warning(f"获取用户 API Key 失败，使用系统默认 Key: {e}")
+                api_key = _resolve_kolors_api_key(api_key_token)
+                if not api_key:
+                    # 空 Key 会拼出 "Bearer " 被 httpx 判为非法 header，最终包装成
+                    # 502 误导为上游故障。这里前置成可操作的 400。
+                    last_error = HTTPException(
+                        status_code=400,
+                        detail="图像生成需要有效授权，请先在设置中配置 SiliconFlow 接口密钥",
+                    )
+                    break
                 
                 headers = {
                     "Authorization": f"Bearer {api_key}",
@@ -444,6 +501,7 @@ async def _call_kolors_api(data: dict, timeout: Timeout, api_key_token: str = No
                 )
                 
                 if response.status_code == 200:
+                    await _record_image_health(True, started_at)
                     return response.json()
                 
                 error_msg = f"status={response.status_code} | {response.text}"
@@ -469,12 +527,22 @@ async def _call_kolors_api(data: dict, timeout: Timeout, api_key_token: str = No
                 logger.warning(f"Kolors API 网络错误 (尝试 {attempt + 1}/{max_retries}): {e}")
                 wait_time = (2 ** attempt) * 1.0
                 await asyncio.sleep(wait_time)
-            except Exception as e:
+            except (ValueError, KeyError, TypeError, AttributeError, RuntimeError, OSError) as e:
                 last_error = HTTPException(status_code=500, detail=f"图像生成失败：{str(e)}")
                 logger.error(f"Kolors API 调用异常: {e}", exc_info=True)
                 break
         
-        raise last_error or HTTPException(status_code=500, detail="图像生成失败")
+        final_error = last_error or HTTPException(status_code=500, detail="图像生成失败")
+        await _record_image_health(False, started_at, str(getattr(final_error, "detail", final_error)))
+        raise final_error
+
+
+async def _record_image_health(success: bool, started_at: float, error: str = "") -> None:
+    from app.utils.model_health import record_model_health
+
+    await record_model_health(
+        KOLORS_MODEL, success, (time.time() - started_at) * 1000, error
+    )
 
 
 def _kolors_error_detail(status_code: int, body: str) -> str:

@@ -364,3 +364,37 @@ def test_search_query_variants_strips_full_date_span():
     variants = search_query_variants("2026年11月大模型发展趋势")
     assert "大模型发展趋势" in variants
     assert not any(variant.startswith("11月") for variant in variants)
+
+
+def test_weather_query_prioritizes_topic_and_drops_calendar_pages():
+    from app.utils.web_search import search_query_variants
+
+    query = "请联网搜索：2026年12月2日上海天气"
+    variants = search_query_variants(query)
+    assert variants[0] == "上海天气"
+
+    history = _item("12月2日历史上的今天", "https://example.test/history", "上海 天气")
+    weather = _item("上海天气预报", "https://example.test/weather", "上海今天天气 晴")
+    kept = filter_relevant_results([history, weather], query)
+    assert [item.url for item in kept] == [weather.url]
+
+
+def test_news_query_rewrite_drops_output_instructions():
+    from app.utils.web_search import rewrite_search_query
+
+    rewritten = rewrite_search_query(
+        "2026年12月有哪些AI行业大新闻？列出3条，每条注明来源媒体"
+    )
+    assert "AI" in rewritten
+    assert "行业大新闻" in rewritten
+    assert "列出" not in rewritten
+    assert "注明" not in rewritten
+    assert "来源媒体" not in rewritten
+
+
+def test_date_is_not_extracted_as_named_entity():
+    from app.utils.web_search import extract_named_entity, search_query_variants
+
+    assert extract_named_entity("2026年12月5日 全球AI大会 国际AI伦理标准") == ""
+    variants = search_query_variants("2026年12月5日 全球AI大会 国际AI伦理标准")
+    assert variants[0] == "全球AI大会 AI 国际 伦理标准"

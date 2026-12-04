@@ -58,11 +58,10 @@ GENERATED = {
 
 
 def _patch_generate(monkeypatch, result=None):
-    monkeypatch.setattr(endpoints, "_build_agent_config", lambda req: object())
     monkeypatch.setattr(
-        endpoints, "ProjectGeneratorAgent",
-        lambda config=None: SimpleNamespace(
-            generate_project=AsyncMock(return_value=dict(result or GENERATED))
+        endpoints, "OrchestratorAgent",
+        lambda **_: SimpleNamespace(
+            generate=AsyncMock(return_value=dict(result or GENERATED))
         ),
     )
     monkeypatch.setattr(endpoints, "run_workflow", AsyncMock(return_value="state"))
@@ -85,6 +84,48 @@ async def test_generate_success(monkeypatch):
     )
     assert response.success is True
     assert response.total_files_created == 3
+    assert response.session_id == "project_1"
+
+
+@pytest.mark.asyncio
+async def test_generate_without_session_id_generates_and_returns_one(monkeypatch):
+    captured = {}
+
+    async def _generate(**kwargs):
+        captured["requirement"] = kwargs.get("requirement")
+        return dict(GENERATED)
+
+    monkeypatch.setattr(
+        endpoints,
+        "OrchestratorAgent",
+        lambda **_: SimpleNamespace(generate=_generate),
+    )
+
+    def _build(_name, _endpoint, handler):
+        captured["handler"] = handler
+        return SimpleNamespace(handler=handler)
+
+    monkeypatch.setattr(endpoints, "build_legacy_workflow", _build)
+
+    async def _run_workflow(workflow, **kwargs):
+        captured["workflow_session_id"] = kwargs.get("session_id")
+        await captured["handler"](None)
+        return "state"
+
+    monkeypatch.setattr(endpoints, "run_workflow", _run_workflow)
+    monkeypatch.setattr(endpoints, "get_legacy_result", lambda state: dict(GENERATED))
+
+    response = await endpoints.generate_project(
+        GenerateRequest(requirement="build a tool"),
+        {"sub": "42"},
+        _Request(),
+        object(),
+    )
+
+    assert response.success is True
+    assert response.session_id
+    assert captured["requirement"] == "build a tool"
+    assert captured["workflow_session_id"] == response.session_id
 
 
 @pytest.mark.asyncio
@@ -122,10 +163,9 @@ async def test_generate_watcher_swallows_errors(monkeypatch):
 @pytest.mark.asyncio
 async def test_generate_workflow_handler_and_watcher_loop(monkeypatch):
     agent = SimpleNamespace(
-        generate_project=AsyncMock(return_value=dict(GENERATED))
+        generate=AsyncMock(return_value=dict(GENERATED))
     )
-    monkeypatch.setattr(endpoints, "_build_agent_config", lambda req: object())
-    monkeypatch.setattr(endpoints, "ProjectGeneratorAgent", lambda config=None: agent)
+    monkeypatch.setattr(endpoints, "OrchestratorAgent", lambda **_: agent)
 
     captured = {}
 
@@ -164,7 +204,7 @@ async def test_generate_workflow_handler_and_watcher_loop(monkeypatch):
         _generate_request(), {"sub": "42"}, _Flapping(), object()
     )
     assert response.success is True
-    agent.generate_project.assert_awaited_once()
+    agent.generate.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -179,6 +219,23 @@ async def test_generate_validation_failure_returns_400(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_generate_runtime_validation_pending_still_succeeds(monkeypatch):
+    pending = dict(
+        GENERATED,
+        success=False,
+        validation={"runnable": True, "is_valid": True, "status": "partial"},
+    )
+    _patch_generate(monkeypatch, result=pending)
+
+    response = await endpoints.generate_project(
+        _generate_request(), {"sub": "42"}, _Request(), object()
+    )
+
+    assert response.success is True
+    assert response.validation["status"] == "partial"
+
+
+@pytest.mark.asyncio
 async def test_generate_unexpected_failure_returns_500(monkeypatch):
     _patch_generate(monkeypatch)
     monkeypatch.setattr(
@@ -189,6 +246,67 @@ async def test_generate_unexpected_failure_returns_500(monkeypatch):
             _generate_request(), {"sub": "42"}, _Request(), object()
         )
     assert error.value.status_code == 500
+
+
+@pytest.mark.asyncio
+async def test_generate_timeout_returns_504(monkeypatch):
+    _patch_generate(monkeypatch)
+    monkeypatch.setattr(
+        endpoints.asyncio,
+        "wait_for",
+        AsyncMock(side_effect=asyncio.TimeoutError),
+    )
+    db = _db(_result(None), _result(None))
+
+    with pytest.raises(HTTPException) as error:
+        await endpoints.generate_project(
+            _generate_request(), {"sub": "42"}, _Request(), db
+        )
+
+    assert error.value.status_code == 504
+    assert "超时" in error.value.detail["message"]
+    assert db.commit.await_count >= 2
+
+
+@pytest.mark.asyncio
+async def test_generate_timeout_is_capped_below_gateway_deadline(monkeypatch):
+    _patch_generate(monkeypatch)
+    captured = {}
+
+    async def _wait_for(awaitable, timeout):
+        captured["timeout"] = timeout
+        await awaitable
+        return "state"
+
+    monkeypatch.setattr(endpoints.asyncio, "wait_for", _wait_for)
+
+    response = await endpoints.generate_project(
+        _generate_request(timeout_seconds=1800), {"sub": "42"}, _Request(), object()
+    )
+
+    assert response.success is True
+    assert captured["timeout"] == endpoints.SYNC_GENERATE_DEADLINE_SECONDS
+    assert captured["timeout"] < 300
+
+
+@pytest.mark.asyncio
+async def test_generate_provider_config_failure_returns_503(monkeypatch):
+    _patch_generate(monkeypatch)
+
+    def _missing_provider(**_kwargs):
+        raise RuntimeError("Provider siliconflow is not configured")
+
+    monkeypatch.setattr(endpoints, "OrchestratorAgent", _missing_provider)
+    db = _db(_result(None), _result(None))
+
+    with pytest.raises(HTTPException) as error:
+        await endpoints.generate_project(
+            _generate_request(), {"sub": "42"}, _Request(), db
+        )
+
+    assert error.value.status_code == 503
+    assert "API Key" in error.value.detail["message"]
+    assert db.commit.await_count >= 2
 
 
 @pytest.mark.asyncio
@@ -392,6 +510,7 @@ async def test_save_project_guards_and_success(monkeypatch):
         {"sub": "1"}, db,
     )
     assert response.id == 7
+    assert db.add.call_args.args[0].updated_at is not None
 
 
 @pytest.mark.asyncio
@@ -410,14 +529,83 @@ async def test_save_project_unexpected_error():
 
 
 @pytest.mark.asyncio
+async def test_record_generate_session_creates_and_updates():
+    db = _db(_result(None))
+    await endpoints._record_generate_session(
+        db,
+        user_id="1",
+        session_id="s1",
+        requirement="r",
+        output_dir="/tmp/p",
+        status="completed",
+        files_generated=3,
+        files_total=3,
+    )
+    saved = db.add.call_args.args[0]
+    assert saved.status == "completed"
+    assert saved.lifecycle_status == "terminal"
+    assert saved.files_generated == 3
+    assert saved.files_total == 3
+    assert saved.completed_at is not None
+
+    existing = endpoints.ProjectSession(
+        session_id="s1", user_id="1", requirement="old",
+        output_dir="old", status="failed",
+    )
+    await endpoints._record_generate_session(
+        _db(_result(existing)),
+        user_id="1",
+        session_id="s1",
+        requirement="new",
+        output_dir="/tmp/new",
+        status="completed",
+        files_generated=1,
+        files_total=1,
+    )
+    assert existing.requirement == "new"
+    assert existing.output_dir == "/tmp/new"
+    assert existing.lifecycle_status == "terminal"
+    assert existing.files_generated == 1
+    assert existing.files_total == 1
+    assert existing.error_message is None
+
+
+@pytest.mark.asyncio
+async def test_record_generate_session_running_reopens_terminal_row():
+    existing = endpoints.ProjectSession(
+        session_id="s1",
+        user_id="1",
+        requirement="old",
+        output_dir="old",
+        status="failed",
+        lifecycle_status="terminal",
+        completed_at=datetime.now(timezone.utc),
+    )
+
+    await endpoints._record_generate_session(
+        _db(_result(existing)),
+        user_id="1",
+        session_id="s1",
+        requirement="new",
+        output_dir="/tmp/new",
+        status="running",
+    )
+
+    assert existing.status == "running"
+    assert existing.lifecycle_status == "active"
+    assert existing.completed_at is None
+
+
+@pytest.mark.asyncio
 async def test_list_saved_projects_guards_and_success():
     with pytest.raises(HTTPException) as error:
         await endpoints.list_saved_projects({"sub": None}, _db(), 0, 50)
     assert error.value.status_code == 401
 
+    created = datetime.now(timezone.utc)
     row = SimpleNamespace(
         id=1, name="n", description=None, project_path=None,
-        created_at=None, updated_at=None,
+        created_at=created, updated_at=None,
     )
     list_result = MagicMock()
     list_result.scalars.return_value.all.return_value = [row]
@@ -426,6 +614,7 @@ async def test_list_saved_projects_guards_and_success():
     )
     assert result.total == 1
     assert result.projects[0]["id"] == 1
+    assert result.projects[0]["updated_at"] == created.isoformat()
 
     async def _boom(*_a, **_k):
         raise RuntimeError("db down")
@@ -435,6 +624,26 @@ async def test_list_saved_projects_guards_and_success():
             {"sub": "1"}, SimpleNamespace(execute=_boom), 0, 50
         )
     assert error.value.status_code == 500
+
+
+@pytest.mark.asyncio
+async def test_saved_project_round_trip_uses_real_db(test_db, test_user):
+    await endpoints.save_project(
+        SimpleNamespace(
+            project_data='{"requirement": "demo", "sessionId": "s1"}',
+            name="demo",
+            description="round trip",
+            project_path=None,
+        ),
+        {"sub": "1"},
+        test_db,
+    )
+
+    listed = await endpoints.list_saved_projects({"sub": "1"}, test_db, 0, 50)
+
+    assert listed.total == 1
+    assert listed.projects[0]["name"] == "demo"
+    assert listed.projects[0]["updated_at"] is not None
 
 
 @pytest.mark.asyncio
@@ -490,6 +699,8 @@ async def test_delete_saved_project_guards_and_paths():
 
 
 def test_build_agent_config_forwards_user_key_credentials():
+    from app.api.v1.ai_agent.helpers import _build_agent_config
+
     request = GenerateRequest(
         requirement="build",
         session_id="session-1",
@@ -497,7 +708,7 @@ def test_build_agent_config_forwards_user_key_credentials():
         provider_id="provider-1",
     )
 
-    config = endpoints._build_agent_config(request)
+    config = _build_agent_config(request)
 
     assert config.api_key_token == "user-token"
     assert config.provider_id == "provider-1"

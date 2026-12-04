@@ -157,6 +157,30 @@ def _strip_internal_context(text: str) -> str:
     return text.split("\n\n[Available Skills]\n", 1)[0]
 
 
+_TEST_REQUIREMENT_RE = re.compile(
+    r"(单元测试|自动化测试|测试用例|测试|pytest|unittest)|(?<![a-z])tests?(?![a-z])",
+    re.IGNORECASE,
+)
+_TEST_FILE_RE = re.compile(
+    r"(^|/)(test_[^/]+|[^/]+_test\.[^/]+|[^/]+\.(test|spec)\.[^/]+|(tests?|__tests__)/[^/]+)$",
+    re.IGNORECASE,
+)
+
+
+def requires_tests(requirement: str) -> bool:
+    """需求是否明确要求写测试。"""
+    return bool(_TEST_REQUIREMENT_RE.search(_strip_internal_context(requirement or "")))
+
+
+def plan_includes_tests(file_plan: list[dict[str, Any]]) -> bool:
+    """文件计划里是否包含测试文件。"""
+    for item in file_plan or []:
+        path = str((item or {}).get("path") or "").replace("\\", "/")
+        if path and _TEST_FILE_RE.search(path):
+            return True
+    return False
+
+
 def check_required_artifacts(
     requirement: str,
     generated_paths: list[str],

@@ -142,6 +142,11 @@ def add_profile_components(
     existing = {str(item.path if isinstance(item, PlanFile) else item.get("path", "")) for item in entries}
     if policy != "strict":
         raw_policy = profile_context.get("capability_policy", {})
+        # 识别不出项目画像时 domain 会回退为 cli，此时能力清单并不 ready。
+        # 继续注入 app/command.py 会给「只写 hello.py」这类需求凭空加一个
+        # 重复入口，因此只有能力闭环时才采用组件计划。
+        if isinstance(raw_policy, Mapping) and raw_policy.get("ready") is False:
+            raw_policy = {}
         component_plan = raw_policy.get("component_file_plan", ()) if isinstance(raw_policy, Mapping) else ()
         previous = None
         for item in component_plan:

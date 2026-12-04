@@ -12,6 +12,8 @@ from app.utils.AiCodeUtil import get_embedding
 from .coverage_checker import (
     check_required_artifacts,
     materialize_scaffold_artifacts,
+    plan_includes_tests,
+    requires_tests,
 )
 
 logger = logging.getLogger(__name__)
@@ -67,6 +69,12 @@ class TraditionalGenerateMixin:
             except Exception as e:
                 logger.warning(f"BCE Embedding 失败，降级到关键词匹配: {e}")
             cached = self.spec_cache.lookup(requirement, requirement_vector=requirement_vector)
+            if cached and requires_tests(requirement) and not plan_includes_tests(cached.file_plan):
+                logger.warning(
+                    "丢弃不完整缓存: 需求要求测试，但缓存计划无测试文件 (%s)",
+                    cached.requirement_hash,
+                )
+                cached = None
             if cached:
                 logger.info(f"命中缓存: {cached.requirement_hash}")
                 self._report_progress(
@@ -391,6 +399,7 @@ class TraditionalGenerateMixin:
             ),
             "output_dir": self.output_dir.name,
             "total_files_created": len(self.generated_files),
+            "total_files": len(self.generated_files),
             "files": self.generated_files,
             "complexity": self.complexity.level.value if self.complexity else "unknown",
             "models_used": {

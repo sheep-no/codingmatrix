@@ -4,6 +4,8 @@
 /logout 同时吊销 access 与 refresh 并清 Cookie、/refresh 拒绝已吊销 refresh。
 Redis 以内存 fake 注入，避免测试依赖真实实例。
 """
+from unittest.mock import AsyncMock
+
 import pytest
 from fastapi import HTTPException
 from jose import jwt
@@ -96,12 +98,13 @@ async def test_logout_revokes_access_and_refresh_and_clears_cookies(_fake_denyli
 
 
 @pytest.mark.asyncio
-async def test_refresh_rejects_revoked_refresh_token(_fake_denylist):
+async def test_refresh_rejects_revoked_refresh_token(_fake_denylist, monkeypatch):
     refresh = create_refresh_token(sub="9")
     await token_denylist.revoke_token(refresh, 60)
+    monkeypatch.setattr(auth_module, "validate_csrf_request", AsyncMock())
 
     with pytest.raises(HTTPException) as exc:
         await auth_module.refresh_token(
-            request=_Req(cookies={"refresh_token": refresh}), db=None, csrf="token"
+            request=_Req(cookies={"refresh_token": refresh}), db=None
         )
     assert exc.value.status_code == 401

@@ -12,7 +12,7 @@
 - 图表编辑器已支持 XLSX、XLS、CSV、JSON 导入，六类基础图表、字段聚合、PNG 导出、撤销重做和移动端操作；草稿使用用户作用域 `localStorage` 保存元数据并在两天后过期，项目 JSON 支持配置迁移，恢复后通过重新选择同名且字段一致的文件关联数据。
 - 图表草稿在刷新或关闭页面前立刻写入 `localStorage`；AI 绘画进行中的文生图会话写入 `sessionStorage` 键 `image-generate-session-v1`，30 分钟内刷新后恢复画布并重发请求。
 - 管理员面板位于 `/admin`：`admin` 与 `superadmin` 可访问系统监控、系统日志、用户管理、Nginx 配置、服务管理和资源配置；超级管理员额外可见模型管理与 `/admin/dashboard` 并发仪表板。工具集「管理员面板」仅超级用户可见，`admin` 可直接打开 `/admin`。菜单状态写入 `localStorage` 键 `adminMenuState`，挂载时按权限恢复。浏览器场景见 `tests/e2e/admin-panel-scenarios.spec.js`。
-- 能力中心位于 `/capabilities`，当前面板为视觉工具、知识库、代码沙箱、Skills 和 Agent Host。
+- 能力中心位于 `/capabilities`，当前面板为视觉工具、知识库、代码沙箱、Skills 和 Agent Host；其中代码沙箱已按产品口径归为废弃遗留入口，仅保留代码与接口，不再纳入缺陷排期。
 - 工具集「搜索历史」打开侧栏搜索框，调用 `POST /api/v1/history` 按 `prompt_keyword` 筛选当前用户会话。
 - VS Code 原生 Webview 已提供对话、会话历史、模型、文件版本、性能、学习和设置七个面板。对话复用云端流式会话并可在收到 `critical_decisions` 后提交架构决策；其余六个面板经 `workbench_request` 通道读取普通用户 v1 接口（`/api/v1/history`、`/api/v1/conversation/history`、`/api/v1/code/history`、`/api/v1/models/agent-config`、`/api/v1/agent/token-usage`、`/api/v1/agent/snapshots|rollback|snapshot/diff`、`/api/v1/agent/performance`、`/api/v1/agent/learning/stats`、`/api/v1/agent/concurrent-limits/recommended`、`/api/v1/agent/cache/stats|clear`、`/api/v1/agent/session/{session_id}/decision`），清空全部缓存前先弹原生确认。管理级 `/api/v2/models/*` 与 `/api/v2/model-config/*` 需要 superadmin，未迁移。
 

@@ -37,3 +37,69 @@ describe('AgentWorkspace merged section accessibility', () => {
     expect(wrapper.find('.logs-container-merged').exists()).toBe(true)
   })
 })
+
+describe('AgentWorkspace validation results', () => {
+  const mountWithValidation = (validationResults) => mount(AgentWorkspace, {
+    props: {
+      ...baseProps,
+      validationResults
+    }
+  })
+
+  it('marks static-only validation as not fully passed', () => {
+    const wrapper = mountWithValidation({
+      passed: true,
+      runtimeVerified: false,
+      checks: [{ name: '语法检查', passed: true, message: '' }],
+      issues: []
+    })
+
+    const status = wrapper.find('.validation-status')
+    expect(status.classes()).toContain('partial')
+    expect(status.text()).toContain('静态校验通过')
+    expect(status.text()).toContain('测试未运行')
+    expect(status.text()).not.toContain('全部通过')
+  })
+
+  it('renders skipped checks with a neutral state', () => {
+    const wrapper = mountWithValidation({
+      passed: true,
+      runtimeVerified: false,
+      checks: [{ name: '运行时与自动化测试', passed: false, status: 'skipped', message: '未执行测试' }],
+      issues: []
+    })
+
+    const check = wrapper.find('.check-item')
+    expect(check.classes()).toContain('check-skipped')
+    expect(check.find('.check-icon').text()).toBe('–')
+  })
+
+  it('keeps the all-passed label when runtime verification ran', () => {
+    const wrapper = mountWithValidation({
+      passed: true,
+      runtimeVerified: true,
+      checks: [{ name: '语法检查', passed: true }],
+      issues: []
+    })
+
+    expect(wrapper.find('.validation-status').text()).toBe('全部通过')
+  })
+
+  it('treats static-only success with passed=false as partial', () => {
+    const wrapper = mountWithValidation({
+      passed: false,
+      staticPassed: true,
+      status: 'partial',
+      runtimeVerified: false,
+      checks: [
+        { name: '语法检查', passed: true },
+        { name: '运行时与自动化测试', passed: false, status: 'skipped' }
+      ],
+      issues: []
+    })
+
+    const status = wrapper.find('.validation-status')
+    expect(status.classes()).toContain('partial')
+    expect(status.text()).toBe('静态校验通过 · 测试未运行')
+  })
+})

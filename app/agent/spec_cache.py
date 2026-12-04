@@ -52,6 +52,20 @@ TECH_KEYWORDS = (
     '管理', 'admin', 'dashboard',
 )
 
+# 需求进入管线时会被拼接上内部横幅（Pipeline Mode）与 Skill 清单。这些文本
+# 与用户需求无关，但两段完全不同的需求会因此共享同一批高频词，把 Jaccard
+# 相似度抬到阈值以上，从而错误复用旧需求的架构与文件计划。
+_PIPELINE_BANNER_RE = re.compile(r"^\[Pipeline Mode\]\n.*?\n\n", re.DOTALL)
+_SKILLS_SECTION = "\n\n[Available Skills]\n"
+
+
+def strip_internal_context(text: str) -> str:
+    """只保留用户需求，去掉管线横幅与注入的技能正文。"""
+    if not text:
+        return ""
+    stripped = _PIPELINE_BANNER_RE.sub("", text, count=1)
+    return stripped.split(_SKILLS_SECTION, 1)[0].strip()
+
 
 def batch_cosine_similarity(query: list[float], vectors: list[list[float]]) -> list[float]:
     """批量计算 query 向量与多个向量的余弦相似度"""
@@ -285,13 +299,13 @@ class SpecCache:
     @staticmethod
     def _normalize_requirement(requirement: str) -> str:
         """归一化需求文本"""
-        text = requirement.lower()
+        text = strip_internal_context(requirement).lower()
         text = re.sub(r'\s+', ' ', text).strip()
         return re.sub(r'[^\w\s\u4e00-\u9fff]', '', text)
 
     def extract_keywords(self, requirement: str) -> list[str]:
         """提取需求关键词"""
-        text = requirement.lower()
+        text = strip_internal_context(requirement).lower()
         keywords = []
 
         for kw in TECH_KEYWORDS:
@@ -313,6 +327,8 @@ class SpecCache:
 
     def compute_similarity(self, req1: str, req2: str) -> float:
         """计算两个需求的相似度（基于 Jaccard 相似度）"""
+        req1 = strip_internal_context(req1)
+        req2 = strip_internal_context(req2)
         kw1 = set(self.extract_keywords(req1))
         kw2 = set(self.extract_keywords(req2))
 
@@ -334,7 +350,7 @@ class SpecCache:
 
     def _extract_tech_keywords(self, requirement: str) -> list[str]:
         """从需求中提取技术栈关键词（用于索引预过滤）"""
-        text = requirement.lower()
+        text = strip_internal_context(requirement).lower()
         return [kw for kw in TECH_KEYWORDS if kw in text]
 
     def lookup(

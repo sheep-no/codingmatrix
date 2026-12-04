@@ -85,7 +85,7 @@
               <div class="data-item-info">
                 <span class="data-name">{{ source.name }}</span>
                 <span class="data-meta">
-                  <template v-if="source.needsRelink">需要重新选择文件 · </template>
+                  <template v-if="source.needsRelink">刷新后需重新上传文件 · </template>
                   <template v-else>{{ source.data.length }} 行 · </template>{{ source.fields.length }} 字段
                   <template v-if="source.missingValues"> · {{ source.missingValues }} 处缺失</template>
                 </span>
@@ -137,23 +137,26 @@
         <!-- 字段配置 -->
         <div v-if="currentDataSource" class="panel-card">
           <h3 class="card-title">字段配置</h3>
+          <p v-if="sourceNeedsRelink" class="field-relink-hint">
+            文件内容只在本次页面有效，刷新后需重新上传原始文件才能继续配置字段。
+          </p>
           <div class="field-group">
             <label for="chart-xAxis">X 轴</label>
-            <select id="chart-xAxis" v-model="config.xAxis" @change="updateChart">
+            <select id="chart-xAxis" v-model="config.xAxis" :disabled="sourceNeedsRelink" @change="updateChart">
               <option value="">选择字段</option>
               <option v-for="field in availableFields" :key="field" :value="field">{{ field }}</option>
             </select>
           </div>
           <div class="field-group">
             <label for="chart-yAxis">Y 轴</label>
-            <select id="chart-yAxis" v-model="config.yAxis" @change="updateChart">
+            <select id="chart-yAxis" v-model="config.yAxis" :disabled="sourceNeedsRelink" @change="updateChart">
               <option value="">选择字段</option>
               <option v-for="field in availableFields" :key="field" :value="field">{{ field }}</option>
             </select>
           </div>
           <div class="field-group">
             <label for="chart-aggregate">聚合</label>
-            <select id="chart-aggregate" v-model="config.aggregate" @change="updateChart">
+            <select id="chart-aggregate" v-model="config.aggregate" :disabled="sourceNeedsRelink" @change="updateChart">
               <option value="sum">求和</option>
               <option value="avg">平均值</option>
               <option value="count">计数</option>
@@ -258,7 +261,7 @@
       <div class="toolbar-center">
         <button
           class="toolbar-btn toolbar-btn-primary"
-          :disabled="!currentDataSource || !config.xAxis || !config.yAxis"
+          :disabled="!currentDataSource || sourceNeedsRelink || !config.xAxis || !config.yAxis"
           aria-label="添加图表"
           @click="addChart"
         >
@@ -384,6 +387,32 @@ const toFiniteNumber = value => {
   return Number.isFinite(number) ? number : null
 }
 
+// SheetJS 在 type: 'array' 下按 Windows-1252 解码 CSV，中文表头会变成乱码。
+// 文本类文件先用严格 UTF-8 解码，失败再回退 GB18030（兼容 GBK/GB2312）。
+const decodeTextBuffer = buffer => {
+  let bytes = new Uint8Array(buffer)
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    bytes = bytes.subarray(3)
+  } else if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder('utf-16le').decode(bytes.subarray(2))
+  } else if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    try {
+      return new TextDecoder('utf-16be').decode(bytes.subarray(2))
+    } catch {
+      // 少数环境不提供 utf-16be，继续按 UTF-8 严格解码。
+    }
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    try {
+      return new TextDecoder('gb18030').decode(bytes)
+    } catch {
+      return new TextDecoder('utf-8').decode(bytes)
+    }
+  }
+}
+
 const config = ref({
   chartType: 'bar',
   title: '',
@@ -412,8 +441,11 @@ const canRedo = computed(() => historyIndex.value >= 0 && historyIndex.value < h
 
 const availableFields = computed(() => selectedChart.value?.fields || currentDataSource.value?.fields || [])
 
+const sourceNeedsRelink = computed(() => Boolean(currentDataSource.value?.needsRelink))
+
 const statusText = computed(() => {
   if (dataSources.value.length === 0) return '请先导入数据'
+  if (sourceNeedsRelink.value) return '数据文件已失效，请重新上传同名文件'
   if (charts.value.length === 0) return '配置字段后点击"添加图表"'
   return `已创建 ${charts.value.length} 个图表`
 })
@@ -520,7 +552,7 @@ const handleProjectImport = e => {
   reader.onerror = () => ElMessage.error('项目配置读取失败')
   reader.onload = event => {
     try {
-      const project = JSON.parse(event.target.result)
+      const project = JSON.parse(decodeTextBuffer(event.target.result))
       if (
         project.type !== 'chart-editor-project' ||
         project.version !== PROJECT_VERSION ||
@@ -537,18 +569,22 @@ const handleProjectImport = e => {
       })
       resetHistory()
       saveDraft()
-      ElMessage.success('项目配置已导入，请重新选择原始数据文件')
+      ElMessage.success('项目配置已导入，请重新上传原始数据文件（刷新后文件内容不会保留）')
     } catch (error) {
       ElMessage.error(error instanceof SyntaxError ? '项目配置 JSON 解析失败' : error.message)
     }
   }
-  reader.readAsText(file)
+  reader.readAsArrayBuffer(file)
 }
 
 const processFile = async file => {
   const ext = file.name.split('.').pop().toLowerCase()
   if (!SUPPORTED_FILE_TYPES.has(ext)) {
     ElMessage.error(`不支持的文件格式：.${ext}`)
+    return
+  }
+  if (file.size === 0) {
+    ElMessage.error(`${file.name} 是空文件，请选择包含数据的文件`)
     return
   }
   if (file.size > MAX_FILE_SIZE) {
@@ -562,17 +598,20 @@ const processFile = async file => {
   if (ext === 'json') {
     reader.onload = e => {
       try {
-        const data = JSON.parse(e.target.result)
+        const data = JSON.parse(decodeTextBuffer(e.target.result))
         addDataSource(file.name, Array.isArray(data) ? data : [data])
       } catch (error) {
         ElMessage.error(error instanceof SyntaxError ? 'JSON 解析失败' : error.message)
       }
     }
-    reader.readAsText(file)
+    reader.readAsArrayBuffer(file)
   } else {
     reader.onload = e => {
       try {
-        const wb = XLSX.read(e.target.result, { type: 'array' })
+        // CSV 必须显式解码：SheetJS 的 array 模式按 Windows-1252 读，中文表头会乱码。
+        const wb = ext === 'csv'
+          ? XLSX.read(decodeTextBuffer(e.target.result), { type: 'string' })
+          : XLSX.read(e.target.result, { type: 'array' })
         const ws = wb.Sheets[wb.SheetNames[0]]
         const data = XLSX.utils.sheet_to_json(ws)
         addDataSource(file.name, data)
@@ -651,6 +690,10 @@ const addChart = () => {
     ElMessage.warning('请先导入数据')
     return
   }
+  if (currentDataSource.value.needsRelink) {
+    ElMessage.warning('数据文件已失效，请重新上传原始文件')
+    return
+  }
   if (!config.value.xAxis || !config.value.yAxis) {
     ElMessage.warning('请先选择 X 轴和 Y 轴字段')
     return
@@ -727,6 +770,7 @@ const clearAllCharts = async () => {
 const updateChart = event => {
   const chart = selectedChart.value
   if (!chart) return
+  if (sourceNeedsRelink.value) return
 
   if (config.value.aggregate !== 'count') {
     const source = dataSources.value.find(item => item.id === chart.dataSourceId)
@@ -1048,7 +1092,7 @@ const restoreDraft = () => {
       dataSources: draft.dataSources.map(source => ({ ...source, data: [], needsRelink: true }))
     })
     if (draft.dataSources.length > 0) {
-      ElMessage.warning('图表配置已恢复，请重新选择原始数据文件')
+      ElMessage.warning('图表配置已恢复，请重新上传原始数据文件（刷新后文件内容不会保留）')
     }
   } catch {
     ElMessage.warning('本地草稿读取失败，新修改仍可正常保存')
@@ -1434,6 +1478,21 @@ onBeforeUnmount(() => {
 .field-group select:focus, .field-group input:focus {
   outline: none;
   border-color: var(--color-primary-500);
+}
+
+.field-group select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.field-relink-hint {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-warning, #f59e0b) 14%, transparent);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 /* 颜色选择器 */

@@ -59,7 +59,7 @@ export function createProjectClient(baseClient) {
     },
 
     async stopSession(sessionId) {
-      const response = await client.post(`/agent/session/${sessionId}/action?action=cancel`)
+      const response = await client.post(`/agent/session/${sessionId}/action`, { action: 'cancel' })
       if (response.ok) {
         return await response.json()
       }
@@ -146,6 +146,14 @@ export function createProjectClient(baseClient) {
         return await response.json()
       }
       throw new Error('获取项目列表失败')
+    },
+
+    async listSessions(limit = 50) {
+      const response = await client.get('/agent/sessions', { limit })
+      if (response.ok) {
+        return await response.json()
+      }
+      throw new Error('获取会话历史失败')
     },
 
     async getSavedProjects() {

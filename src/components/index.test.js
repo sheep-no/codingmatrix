@@ -19,6 +19,7 @@ vi.mock('@/utils/api/index', () => ({ api: { post: vi.fn(), stream: vi.fn() } })
 import HomeWorkspace from './index.vue'
 import Bottominput from './bottominput.vue'
 import { api } from '@/utils/api/index'
+import { rememberLoginRedirect } from '@/utils/loginRedirect'
 import { streamManager } from '@/utils/streamManager'
 
 let wrapper
@@ -27,6 +28,14 @@ const LeftlistStub = {
   inheritAttrs: false,
   template: '<aside id="leftlist" v-bind="$attrs"><button type="button">新建会话</button></aside>'
 }
+
+const routerPush = vi.hoisted(() => vi.fn())
+const routeState = vi.hoisted(() => ({ path: '/', query: {} }))
+const routerReplace = vi.hoisted(() => vi.fn())
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: routerPush, replace: routerReplace }),
+  useRoute: () => routeState
+}))
 
 function mountHomeWorkspace() {
   return shallowMount(HomeWorkspace, {
@@ -46,9 +55,14 @@ function mountHomeWorkspace() {
 describe('首页工作台响应式导航', () => {
   beforeEach(() => {
     localStorage.clear()
+    sessionStorage.clear()
     setActivePinia(createPinia())
     api.post.mockClear()
     api.stream.mockClear()
+    routerPush.mockClear()
+    routerReplace.mockClear()
+    routeState.path = '/'
+    routeState.query = {}
     offlineQueue.isOnline.value = true
     offlineQueue.queueMessage.mockClear()
     offlineQueue.setSendCallback.mockClear()
@@ -66,9 +80,22 @@ describe('首页工作台响应式导航', () => {
     expect(wrapper.get('.main-content').attributes('role')).toBe('main')
     expect(wrapper.get('.bottom-wrapper').attributes('aria-label')).toBe('消息输入区')
     expect(wrapper.get('.mobile-home-menu').attributes('aria-label')).toBe('打开主导航')
+    expect(wrapper.get('.mobile-home-login').text()).toBe('登录')
     expect(wrapper.get('#leftlist').classes()).not.toContain('mobile-home-drawer-open')
     expect(wrapper.findComponent({ name: 'MessageEditor' }).exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'KeyboardShortcutsHelp' }).exists()).toBe(false)
+  })
+
+  it('移动端登录入口直接弹出登录框', async () => {
+    wrapper = mountHomeWorkspace()
+    const state = wrapper.vm.$.setupState
+    const openLogin = vi.fn()
+    state.leftlistRef = { openLogin }
+
+    state.openMobileLogin()
+
+    expect(openLogin).toHaveBeenCalledTimes(1)
+    expect(state.homeDrawerOpen).toBe(false)
   })
 
   it('保留搜索失败提示并显示随后回答的真实模型', async () => {
@@ -99,6 +126,99 @@ describe('首页工作台响应式导航', () => {
     expect(api.stream).not.toHaveBeenCalled()
   })
 
+  it('编辑消息不再把原文同步到底部输入框', async () => {
+    wrapper = mountHomeWorkspace()
+    const state = wrapper.vm.$.setupState
+
+    state.handleEditMessage({ prompt: '缓存雪崩是什么？一句话。' })
+    await flushPromises()
+
+    const bottominput = wrapper.findComponent(Bottominput)
+    expect(Object.keys(bottominput.props()).sort()).toEqual(['isStreaming', 'validateSend'])
+    expect(bottominput.attributes('edit-message')).toBeUndefined()
+    expect(state.editMessage).toBe('缓存雪崩是什么？一句话。')
+  })
+
+  it('队列重发时 Key 已失效则抛错保留消息', async () => {
+    wrapper = mountHomeWorkspace()
+    const state = wrapper.vm.$.setupState
+    vi.spyOn(state.apiKeyStore, 'hasSiliconflowKey', 'get').mockReturnValue(false)
+    state.apiKeyStore.ensureKeysLoaded = vi.fn().mockResolvedValue(false)
+    const send = vi.spyOn(state, 'handleSendMessage')
+
+    const replay = offlineQueue.setSendCallback.mock.calls.at(-1)[0]
+    await expect(replay({ prompt: '排队消息' })).rejects.toThrow('未配置 API Key/接口密钥')
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('未配置 Key 时保留草稿、显示常驻提示并引导前往设置', async () => {
+    wrapper = mountHomeWorkspace()
+    const state = wrapper.vm.$.setupState
+    vi.spyOn(state.userStore, 'isLoggedIn', 'get').mockReturnValue(true)
+    vi.spyOn(state.apiKeyStore, 'hasSiliconflowKey', 'get').mockReturnValue(false)
+    state.apiKeyStore.ensureKeysLoaded = vi.fn().mockResolvedValue(false)
+
+    const accepted = await state.validateSend({ prompt: '保留这条草稿' })
+
+    expect(accepted).toBe(false)
+    expect(state.keySetupRequired).toBe(true)
+    await flushPromises()
+    expect(wrapper.find('.key-setup-notice').exists()).toBe(true)
+    expect(wrapper.text()).toContain('消息已保留')
+
+    await wrapper.get('.key-setup-action').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith('/settings')
+    expect(state.keySetupRequired).toBe(false)
+  })
+
+  it('配置 Key 后自动收起未配置提示', async () => {
+    wrapper = mountHomeWorkspace()
+    const state = wrapper.vm.$.setupState
+    state.keySetupRequired = true
+    await flushPromises()
+    expect(wrapper.find('.key-setup-notice').exists()).toBe(true)
+
+    state.apiKeyStore.tokens.push({
+      id: 1,
+      provider: 'siliconflow',
+      token: 'sk-test',
+      enabled: true,
+      expires_at: new Date(Date.now() + 3600_000).toISOString()
+    })
+    await flushPromises()
+
+    expect(state.keySetupRequired).toBe(false)
+    expect(wrapper.find('.key-setup-notice').exists()).toBe(false)
+  })
+
+  it('回答气泡的重新生成会复用原问题并跳过输入框', async () => {
+    wrapper = mountHomeWorkspace()
+    const state = wrapper.vm.$.setupState
+    vi.spyOn(state.userStore, 'isLoggedIn', 'get').mockReturnValue(true)
+    vi.spyOn(state.apiKeyStore, 'hasSiliconflowKey', 'get').mockReturnValue(true)
+    api.stream.mockResolvedValue({ ok: true, body: new ReadableStream({ start(controller) { controller.close() } }) })
+
+    state.handleRegenerateMessage({ prompt: '解释闭包', model: 'demo-model', searchDepth: 'multi' })
+    await flushPromises()
+
+    const [, request] = api.stream.mock.calls.at(-1)
+    expect(request.prompt).toBe('解释闭包')
+    expect(request.model).toBe('demo-model')
+    expect(request.search_depth).toBe('multi')
+    expect(wrapper.findComponent(Bottominput).emitted('send')).toBeUndefined()
+  })
+
+  it('流式生成时不会重复触发重新生成', () => {
+    wrapper = mountHomeWorkspace()
+    const state = wrapper.vm.$.setupState
+    state.isLoading = true
+    const send = vi.spyOn(state, 'handleSendMessage')
+
+    state.handleRegenerateMessage({ prompt: '解释闭包' })
+
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it('挂载时把发送函数注册到离线队列（FESTATE-02）', () => {
     wrapper = mountHomeWorkspace()
 
@@ -111,12 +231,14 @@ describe('首页工作台响应式导航', () => {
     state.currentConversationId = '42'
     state.conversationHistory = [{ prompt: 'old' }]
     state.conversationHistoryMap.set('42', [{ prompt: 'old' }])
+    state.homeDrawerOpen = true
     const fetchHistory = vi.fn().mockResolvedValue()
     state.leftlistRef = { fetchHistory }
 
     await state.handleLogin()
 
     expect(fetchHistory).toHaveBeenCalledWith(true)
+    expect(state.homeDrawerOpen).toBe(false)
     expect(state.conversationHistory).toEqual([])
     expect(state.currentConversationId).toBeNull()
     expect(state.conversationHistoryMap.size).toBe(0)
@@ -151,6 +273,106 @@ describe('首页工作台响应式导航', () => {
     expect(request.use_reasoning).toBe(true)
     expect(request.model).toBe(model)
     expect(state.conversationHistory[0].chatStage).toBe('')
+  })
+
+  it('附件全部缺少可用标识时拦截发送，不发起流式请求', async () => {
+    wrapper = mountHomeWorkspace()
+    const state = wrapper.vm.$.setupState
+    vi.spyOn(state.userStore, 'isLoggedIn', 'get').mockReturnValue(true)
+    vi.spyOn(state.apiKeyStore, 'hasSiliconflowKey', 'get').mockReturnValue(true)
+    api.stream.mockResolvedValue({ ok: true, body: new ReadableStream({ start(controller) { controller.close() } }) })
+
+    await state.handleSendMessage({
+      prompt: '带失败附件',
+      files: [{ name: 'broken.pdf', category: 'document', fileId: null, id: null }]
+    })
+
+    expect(api.stream).not.toHaveBeenCalled()
+    expect(state.isLoading).toBe(false)
+  })
+
+  it('聊天里明确要求画图时跳转绘画页并预填提示词', async () => {
+    wrapper = mountHomeWorkspace()
+    const state = wrapper.vm.$.setupState
+    vi.spyOn(state.userStore, 'isLoggedIn', 'get').mockReturnValue(true)
+    vi.spyOn(state.apiKeyStore, 'hasSiliconflowKey', 'get').mockReturnValue(true)
+
+    await state.handleSendMessage({ prompt: '帮我画一幅雪山日出' })
+
+    expect(api.stream).not.toHaveBeenCalled()
+    expect(routerPush).toHaveBeenCalledWith('/image-generate')
+    expect(JSON.parse(sessionStorage.getItem('image-generate-session-v1')).prompt).toBe('雪山日出')
+  })
+
+  it('通过工具直达链接打开对应工具并保留 query 便于关闭时清理', async () => {
+    routeState.query = { tool: 'dockerConfig' }
+    wrapper = mountHomeWorkspace()
+    const state = wrapper.vm.$.setupState
+    await state.openToolFromQuery()
+
+    expect(routerReplace).not.toHaveBeenCalled()
+    expect(state.pendingTool).toBe('dockerConfig')
+  })
+
+  it('关闭工具面板后清理直达链接 query', async () => {
+    routeState.query = { tool: 'dockerConfig' }
+    wrapper = mountHomeWorkspace()
+    const state = wrapper.vm.$.setupState
+
+    await state.closeTool('dockerConfig')
+
+    expect(routerReplace).toHaveBeenCalledWith({ path: '/', query: {} })
+  })
+
+  it('登录成功后打开直达链接待处理的工具', async () => {
+    wrapper = mountHomeWorkspace()
+    const state = wrapper.vm.$.setupState
+    const fetchHistory = vi.fn().mockResolvedValue()
+    state.leftlistRef = { fetchHistory }
+    state.pendingTool = 'taskQueue'
+
+    await state.handleLogin()
+
+    expect(state.navigationStore.showTaskQueue).toBe(true)
+    expect(state.pendingTool).toBeNull()
+  })
+
+  it('受保护页面跳回首页时提示登录，并在登录后返回目标页', async () => {
+    routeState.query = { login_required: '1', redirect: '/settings' }
+    wrapper = mountHomeWorkspace()
+    const state = wrapper.vm.$.setupState
+    await flushPromises()
+
+    expect(routerReplace).toHaveBeenCalledWith({ path: '/', query: { redirect: '/settings' } })
+
+    state.leftlistRef = { fetchHistory: vi.fn().mockResolvedValue() }
+    await state.handleLogin()
+
+    expect(routerPush).toHaveBeenCalledWith('/settings')
+  })
+
+  it('登录成功后回跳到会话中记住的受保护页面', async () => {
+    rememberLoginRedirect('/chart-editor')
+    wrapper = mountHomeWorkspace()
+    const state = wrapper.vm.$.setupState
+    state.leftlistRef = { fetchHistory: vi.fn().mockResolvedValue() }
+
+    await state.handleLogin()
+
+    expect(routerPush).toHaveBeenCalledWith('/chart-editor')
+  })
+
+  it('绘画相关提问仍按普通消息发送', async () => {
+    wrapper = mountHomeWorkspace()
+    const state = wrapper.vm.$.setupState
+    vi.spyOn(state.userStore, 'isLoggedIn', 'get').mockReturnValue(true)
+    vi.spyOn(state.apiKeyStore, 'hasSiliconflowKey', 'get').mockReturnValue(true)
+    api.stream.mockResolvedValue({ ok: true, body: new ReadableStream({ start(controller) { controller.close() } }) })
+
+    await state.handleSendMessage({ prompt: '如何生成图片？' })
+
+    expect(routerPush).not.toHaveBeenCalled()
+    expect(api.stream).toHaveBeenCalledWith('/chat', expect.objectContaining({ prompt: '如何生成图片？' }), expect.anything())
   })
 
   it('默认浅搜索，可切换多轮，关闭联网时禁用深度选择', async () => {
