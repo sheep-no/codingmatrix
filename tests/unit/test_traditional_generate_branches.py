@@ -689,3 +689,26 @@ class TestDegradedPaths:
 
         assert result["test_results"]["success"] is False
         assert "ReAct 自动修复已尝试应用" not in orchestrator.warnings
+
+
+class TestCacheCompletenessGuard:
+    @pytest.mark.asyncio
+    async def test_discards_cache_missing_requested_tests(self, tmp_path, monkeypatch):
+        _patch_collaborators(monkeypatch)
+        orchestrator = _BaseOrchestrator(
+            tmp_path,
+            spec_cache=_SpecCache(_cache(requirement="创建 main.py，并写测试")),
+        )
+        orchestrator._estimate_generation_cost = lambda a, f: {
+            "estimated_tokens": 1,
+            "estimated_cost_usd": 0.001,
+            "cost_level": "low",
+            "suggestion": "go",
+        }
+
+        await orchestrator._generate_traditional("创建 main.py，并写一个测试验证输出")
+
+        # 缓存计划只有 main.py，需求要求测试，必须丢弃缓存重新设计架构
+        assert orchestrator.small_calls
+        assert not any(step == "cache_loaded" for step, *_ in orchestrator.progress)
+        assert not any(step == "cache_hit" for step, *_ in orchestrator.progress)

@@ -11,6 +11,7 @@ from app.core.file_validator import (
     detect_mime_type,
     generate_safe_filename,
     is_safe_filename,
+    sanitize_display_filename,
     validate_archive_content,
     validate_file_content,
     validate_file_path,
@@ -353,3 +354,23 @@ class TestFilenameHelpers:
     def test_generate_rejects_invalid_extension(self):
         with pytest.raises(ValueError, match="无效的扩展名"):
             generate_safe_filename("weird.file-name")
+
+
+class TestSanitizeDisplayFilename:
+    def test_keeps_only_basename(self):
+        assert sanitize_display_filename("../../evil.txt") == "evil.txt"
+        assert sanitize_display_filename(r"C:\tmp\evil.txt") == "evil.txt"
+
+    @pytest.mark.parametrize("name", ["", "..", "/", "C:\\", "a\x00b"])
+    def test_rejects_names_without_usable_basename(self, name):
+        with pytest.raises(ValueError, match="文件名无效"):
+            sanitize_display_filename(name)
+
+    @pytest.mark.parametrize("name", ["a\nb.txt", "a\rb.txt", "a\x1fb.txt", "a\x7fb.txt"])
+    def test_rejects_control_characters(self, name):
+        with pytest.raises(ValueError, match="控制字符"):
+            sanitize_display_filename(name)
+
+    def test_rejects_overlong_name(self):
+        with pytest.raises(ValueError, match="文件名过长"):
+            sanitize_display_filename("a" * 256 + ".md")

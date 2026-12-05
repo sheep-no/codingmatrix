@@ -71,7 +71,8 @@ def add_slide_background(slide, prs, style: PPTStyle, light=True):
 def _fit_editorial_text(text, width, height, size):
     """Fit text to a fixed box with a conservative estimate for CJK wrapping."""
     value = str(text or "")
-    min_size = 8
+    # 投影场景正文最小 14pt；低于该字号宁可截断，避免出现 8/11pt 不可读文本。
+    min_size = 14
     for candidate in range(int(size), min_size - 1, -1):
         chars_per_line = max(1, int(width * 72 / (candidate * 0.95)))
         line_units = 0

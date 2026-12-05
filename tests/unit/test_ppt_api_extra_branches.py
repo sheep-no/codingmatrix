@@ -75,6 +75,61 @@ def _req(**kwargs):
     )
 
 
+def test_preview_styles_reflect_saved_font_and_background(output_dir):
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+    from pptx.util import Pt
+
+    ppt_id = str(uuid.uuid4())
+    prs = Presentation()
+    prs.slides.add_slide(prs.slide_layouts[6])
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    page_number = slide.shapes.add_textbox(0, 0, 400000, 300000)
+    page_number.text_frame.paragraphs[0].add_run().text = "2 / 6"
+    page_number.text_frame.paragraphs[0].runs[0].font.name = "微软雅黑"
+    page_number.text_frame.paragraphs[0].runs[0].font.size = Pt(10)
+    box = slide.shapes.add_textbox(0, 0, 1000000, 500000)
+    run = box.text_frame.paragraphs[0].add_run()
+    run.text = "样式预览"
+    run.font.name = "Arial"
+    run.font.size = Pt(32)
+    slide.background.fill.solid()
+    slide.background.fill.fore_color.rgb = RGBColor(0x1E, 0x3A, 0x8A)
+    prs.save(str(output_dir / f"{ppt_id}.pptx"))
+
+    styles = json.loads(pptx._preview_slide_styles_json(ppt_id))
+
+    assert styles == [{"font_family": "Arial", "background": "#1E3A8A"}]
+
+
+def test_history_falls_back_to_snapshot_outline_metadata(output_dir):
+    from pptx import Presentation
+
+    ppt_id = str(uuid.uuid4())
+    prs = Presentation()
+    prs.slides.add_slide(prs.slide_layouts[6])
+    prs.save(str(output_dir / f"{ppt_id}.pptx"))
+    _owner(output_dir, ppt_id)
+    (output_dir / f"{ppt_id}_slides.json").write_text(
+        json.dumps({
+            "outline_id": "outline-from-snapshot",
+            "outline_version": 4,
+            "quality_mode": "refined",
+            "slides": [{"title": "内容页", "content_blocks": []}],
+        }),
+        encoding="utf-8",
+    )
+
+    record = pptx._ppt_history_record(
+        ppt_id,
+        output_dir / f"{ppt_id}_slides.json",
+        USER_ID,
+    )
+
+    assert record["outline_id"] == "outline-from-snapshot"
+    assert record["outline_version"] == 4
+
+
 @pytest.mark.asyncio
 async def test_approved_outline_endpoint_not_found(client_api, monkeypatch, fake_db):
     monkeypatch.setattr(
@@ -116,7 +171,7 @@ async def test_outline_generate_text_uses_success_response(client_api, fake_db, 
 def test_editorial_fit_truncates_long_text():
     value, size = pptx._fit_editorial_text("字" * 2000, 1.0, 0.3, 18)
     assert value.endswith("…")
-    assert size == 8
+    assert size == 14
 
 
 def test_cropped_picture_wide_and_tall(tmp_path):
@@ -505,7 +560,7 @@ def test_upload_custom_template_errors(client_api, monkeypatch, tmp_path):
     assert resp.status_code == 500
 
 
-def test_upload_custom_template_parse_error_keeps_file(client_api, monkeypatch, tmp_path):
+def test_upload_custom_template_parse_error_is_rejected(client_api, monkeypatch, tmp_path):
     monkeypatch.setattr(pptx, "BASE_DIR", tmp_path)
 
     class Parser:
@@ -518,8 +573,10 @@ def test_upload_custom_template_parse_error_keeps_file(client_api, monkeypatch, 
         files={"file": ("ok.pptx", b"x", "application/octet-stream")},
         data={"name": "n"},
     )
-    assert resp.status_code == 200
-    assert resp.json()["config"] is None
+    assert resp.status_code == 400
+    assert resp.json()["message"] == "PPTX 模板无效或已损坏，请上传可正常打开的模板文件"
+    template_dir = tmp_path / "configs" / "ppt" / "custom_templates"
+    assert list(template_dir.iterdir()) == []
 
 
 def test_render_default_minimal_unknown_theme(tmp_path):

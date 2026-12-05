@@ -21,6 +21,8 @@ PROGRESS_LABELS = {
     # 粗粒度阶段（_update_phase 设定，经 _current_phase 输出）
     "initializing": "初始化",
     "analyzing": "分析需求",
+    "generating": "正在生成代码",
+    "validating": "项目验证",
     "evaluation": "评估项目",
     "running_tests": "运行测试",
 
@@ -132,6 +134,70 @@ class ProgressMixin:
     实例上惰性创建。
     """
 
+    # 阶段 -> (起止百分比, 参与内部进度的步骤)。步骤名同时接受
+    # PROGRESS_LABELS 的中文标签和 spec-first 使用的英文 step id。
+    _OVERALL_BUCKETS = (
+        (0.0, 18.0, {
+            "analyzing_complexity", "assigning_models", "initializing_roles",
+            "mcp_tools_loaded", "context_initialized", "分析项目复杂度",
+            "分配 AI 模型", "初始化专家角色",
+        }),
+        (18.0, 30.0, {
+            "cache_hit", "cache_loaded", "requirement_association",
+            "specs_completed", "specs_failed", "需求联想增强",
+        }),
+        (30.0, 40.0, {
+            "architecture_design", "awaiting_user_decision",
+            "user_decision_timeout", "cost_estimation", "pause_for_cost_approval",
+            "预估生成成本",
+        }),
+        (40.0, 46.0, {
+            "dependency_graph_built", "dependency_graph", "dynamic_topology_start",
+            "构建文件依赖关系",
+        }),
+        (46.0, 86.0, {
+            "generating_file", "starting_layer", "skipping_existing_file",
+            "generating_layer", "cross_validation", "cross_validation_skipped",
+            "dynamic_topology_complete", "files_generated", "file_generated",
+            "正在生成文件", "正在生成分层文件",
+        }),
+        (86.0, 100.0, {
+            "integrity_validated", "final_validation", "validation_cache_hit",
+            "tests_passed", "tests_failed_recovering", "recovery_success",
+            "recovery_failed", "complete",
+        }),
+    )
+
+    # 细粒度步骤可能跨阶段，事件里的 phase 必须跟着步骤走，
+    # 否则整个文件生成过程都会显示成「分析需求」。
+    _PHASE_FOR_STEP = {
+        "dependency_graph_built": "generating",
+        "dynamic_topology_start": "generating",
+        "starting_layer": "generating",
+        "generating_layer": "generating",
+        "generating_file": "generating",
+        "file_generated": "generating",
+        "skipping_existing_file": "generating",
+        "cross_validation": "generating",
+        "cross_validation_skipped": "generating",
+        "dynamic_topology_complete": "generating",
+        "files_generated": "generating",
+        "integrity_validated": "validating",
+        "final_validation": "validating",
+        "validation_cache_hit": "validating",
+    }
+
+    def _overall_progress_for(self, step: str, current: int, total: int) -> float:
+        """把细粒度步骤折算成 0-100 的整体进度，文件生成阶段占最大权重。"""
+        step = str(step or "")
+        for start, end, steps in self._OVERALL_BUCKETS:
+            if step not in steps:
+                continue
+            fraction = (current / total) if total and total > 0 else 0.0
+            fraction = min(max(fraction, 0.0), 1.0)
+            return start + (end - start) * fraction
+        return getattr(self, "_overall_high_water", 0.0)
+
     def _track_task(self, task: "asyncio.Task") -> None:
         """登记后台推送 task，并按实例隔离。"""
         tasks = getattr(self, "_pending_tasks", None)
@@ -163,18 +229,48 @@ class ProgressMixin:
         eta_seconds = 0
         if self._start_time:
             elapsed = time.time() - self._start_time
-            if current > 0 and current < total:
-                rate = current / elapsed
-                remaining = total - current
-                eta_seconds = remaining / rate if rate > 0 else 0
+        # 用本步骤自身的完成速率估算剩余时间。此前用全局耗时除以单阶段的
+        # current/total，阶段一换分母就会把 ETA 放大数倍。
+        now = time.time()
+        tracks = getattr(self, "_progress_tracks", None)
+        if tracks is None:
+            tracks = {}
+            self._progress_tracks = tracks
+        track = tracks.get(step)
+        if (
+            track is None
+            or current < track["last_current"]
+            or now - track["last_time"] > 300
+        ):
+            track = {"start_time": now, "start_current": current,
+                     "last_time": now, "last_current": current}
+            tracks[step] = track
+        else:
+            track["last_time"] = now
+            track["last_current"] = current
+        if 0 < current < total:
+            span = now - track["start_time"]
+            done = current - track["start_current"]
+            if span > 0.5 and done > 0:
+                eta_seconds = (total - current) / (done / span)
 
+        overall = self._overall_progress_for(step, current, total)
+        high_water = max(getattr(self, "_overall_high_water", 0.0), overall)
+        if step in ("complete", "generation_complete"):
+            high_water = 100.0
+        self._overall_high_water = high_water
+
+        step_phase = self._PHASE_FOR_STEP.get(
+            str(step or ""), getattr(self, "_current_phase", None)
+        )
         progress = {
             "type": "progress",
             "step": step,
-            "phase": self._current_phase,
+            "phase": step_phase,
             "current": current,
             "total": total,
             "percentage": percentage,
+            "overall_percentage": round(high_water, 1),
             "elapsed_seconds": round(elapsed, 1),
             "eta_seconds": round(eta_seconds, 1),
             **kwargs

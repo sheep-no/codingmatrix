@@ -35,6 +35,12 @@ from app.utils.security import verify_token, verify_token_ws
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/tasks", tags=["任务管理"])
 
+# 内部检查点记账任务不通过 Celery 执行，也不应出现在用户任务队列里。
+INTERNAL_TASK_TYPES = {"agent_graph", "agent_model_context"}
+
+# 等待超过该时长的 pending 任务视为丢失，惰性标记为失败以便用户重试。
+STALE_PENDING_SECONDS = 600
+
 # 任务类型到 Celery 任务名的唯一映射源；create/retry/recover 三处共用，避免漂移。
 TASK_NAMES = {
     "project_generate": "app.tasks.project_tasks.generate_project",
@@ -42,6 +48,60 @@ TASK_NAMES = {
     "modify_with_test": "app.tasks.code_tasks.modify_with_test",
     "ppt_generate": "app.tasks.ppt_tasks.generate_ppt",
 }
+
+# 已落库任务可能使用与请求契约不同的类型名（如 PPT 走 ppt_generation），
+# 重试/恢复按持久化类型派发，避免「不支持的任务类型」。
+PERSISTED_TASK_NAMES = {
+    **TASK_NAMES,
+    "ppt_generation": "app.tasks.ppt_tasks.generate_ppt",
+}
+
+
+def _visible_task_filter():
+    """用户任务队列只展示真正会执行的队列任务。"""
+    return Task.task_type.notin_(INTERNAL_TASK_TYPES)
+
+
+async def _fail_stale_pending_tasks(db: AsyncSession, user_id: int) -> None:
+    """把长期卡在 pending 的队列任务标记为失败，避免界面永久显示排队。"""
+    cutoff = utcnow_naive() - timedelta(seconds=STALE_PENDING_SECONDS)
+    stale_tasks = (
+        await db.execute(
+            select(Task).where(
+                Task.user_id == user_id,
+                Task.status == "pending",
+                Task.updated_at <= cutoff,
+                _visible_task_filter(),
+            )
+        )
+    ).scalars().all()
+    if not stale_tasks:
+        return
+
+    for task in stale_tasks:
+        try:
+            await transition_task(
+                db,
+                task.task_id,
+                user_id,
+                "timeout",
+                error_message="任务等待超时（超过 10 分钟未执行），请重试",
+            )
+        except StateConflictError:
+            # 并发清理或 worker 同时推进了状态，跳过即可，避免整个列表 500。
+            continue
+        await append_task_event(
+            db,
+            task.task_id,
+            user_id,
+            "task.timeout",
+            status="timeout",
+            payload={"reason": "stale_pending", "threshold_seconds": STALE_PENDING_SECONDS},
+        )
+    await db.commit()
+    logger.warning(
+        f"标记超时 pending 任务 | user_id={user_id} | count={len(stale_tasks)}"
+    )
 
 
 def _build_task_kwargs(task_type: str, task_id: str, user_id: int, params: dict) -> dict:
@@ -57,9 +117,24 @@ def _build_task_kwargs(task_type: str, task_id: str, user_id: int, params: dict)
         kwargs["requirement"] = params.get("requirement", "")
         kwargs["target_files"] = params.get("target_files")
         kwargs["max_retry_loops"] = params.get("max_retry_loops")
-    elif task_type == "ppt_generate":
+    elif task_type in {"ppt_generate", "ppt_generation"}:
         kwargs["request_data"] = params
     return kwargs
+
+
+def _task_title(task: Task) -> str:
+    """派生任务主标题：优先业务主题，落空时返回空串由前端回落到类型名。"""
+    params = task.params or {}
+    request_data = params.get("request_data") or {}
+    candidate = (
+        params.get("requirement")
+        or params.get("prompt")
+        or request_data.get("title")
+        or request_data.get("topic")
+        or ""
+    )
+    title = str(candidate).strip()
+    return title[:60]
 
 
 # Celery 运行时状态与任务表词表取值不同（FAILURE/RETRY/REVOKED）。映射表与
@@ -70,7 +145,7 @@ _CELERY_STATE_TO_STATUS = CELERY_STATE_TO_TASK_STATUS
 def _merge_task_runtime_state(task_record, celery_state, celery_info):
     """Merge SQL progress with Celery runtime metadata without losing persisted updates."""
     persisted_status = str(task_record.status or "pending").lower()
-    if persisted_status in {"success", "failed", "cancelled"}:
+    if persisted_status in {"success", "failed", "timeout", "cancelled"}:
         status = persisted_status
     else:
         # 未识别的 Celery 状态保留 DB 口径，避免引入词表外的值
@@ -184,6 +259,7 @@ async def create_task(
         priority=priority_value,
         progress=0,
         progress_message="等待中...",
+        title=_task_title(task_record),
         result=None,
         error_message=None,
         retry_count=0,
@@ -230,6 +306,7 @@ async def get_task(
         priority=task_record.priority,
         progress=progress,
         progress_message=progress_message,
+        title=_task_title(task_record),
         result=task_record.result,
         error_message=task_record.error_message,
         retry_count=task_record.retry_count,
@@ -309,7 +386,10 @@ async def list_tasks(
     """列出用户的任务"""
     user_id = int(token.get("sub"))
 
-    query = select(Task).where(Task.user_id == user_id)
+    # 惰性清理长期未执行的 pending，保证列表与统计反映真实可处理状态。
+    await _fail_stale_pending_tasks(db, user_id)
+
+    query = select(Task).where(Task.user_id == user_id, _visible_task_filter())
 
     if status:
         query = query.where(Task.status == status)
@@ -337,6 +417,7 @@ async def list_tasks(
                 priority=t.priority,
                 progress=t.progress,
                 progress_message=t.progress_message,
+                title=_task_title(t),
                 result=t.result,
                 error_message=t.error_message,
                 retry_count=t.retry_count,
@@ -416,14 +497,14 @@ async def retry_task(
     if task_record.user_id != user_id:
         raise HTTPException(status_code=403, detail="无权重试此任务")
 
-    if task_record.status != "failed":
+    if task_record.status not in {"failed", "timeout"}:
         raise HTTPException(
             status_code=400,
             detail=f"任务状态为 {task_record.status}，无需重试"
         )
 
     # 先确认存在 Celery 映射，避免状态已置 pending 却无任务派发的幽灵任务。
-    celery_task_name = TASK_NAMES.get(task_record.task_type)
+    celery_task_name = PERSISTED_TASK_NAMES.get(task_record.task_type)
     if not celery_task_name:
         raise HTTPException(
             status_code=400,
@@ -480,10 +561,10 @@ async def recover_task(
     user_id = int(token.get("sub"))
     try:
         task_record = await get_owned_task(db, task_id, user_id)
-        if task_record.status not in {"failed", "cancelled"}:
+        if task_record.status not in {"failed", "timeout", "cancelled"}:
             raise HTTPException(status_code=400, detail=f"任务状态为 {task_record.status}，无法恢复")
         # 同样先确认 Celery 映射，避免只改状态不派发的幽灵任务。
-        celery_task_name = TASK_NAMES.get(task_record.task_type)
+        celery_task_name = PERSISTED_TASK_NAMES.get(task_record.task_type)
         if not celery_task_name:
             raise HTTPException(
                 status_code=400,

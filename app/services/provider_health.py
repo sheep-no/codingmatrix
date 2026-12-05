@@ -55,6 +55,43 @@ PROVIDER_CONFIGS = {
 
 class ProviderHealthChecker:
     """供应商健康检查器"""
+
+    async def fetch_models(self, provider: str, api_key: str) -> list[str]:
+        """尽力获取供应商可用模型列表；失败时返回空列表，不影响连通性结论。"""
+        config = PROVIDER_CONFIGS.get(provider)
+        if config is None:
+            return []
+
+        url = f"{config['base_url']}/models"
+        if provider == "anthropic":
+            headers = {
+                "x-api-key": api_key,
+                "anthropic-version": "2023-06-01",
+            }
+        else:
+            headers = {"Authorization": f"Bearer {api_key}"}
+
+        try:
+            async with httpx.AsyncClient(timeout=TEST_TIMEOUT) as client:
+                response = await client.get(url, headers=headers)
+            if response.status_code != 200:
+                return []
+            payload = response.json()
+            items = payload.get("data", []) if isinstance(payload, dict) else []
+            if not isinstance(items, list):
+                return []
+            models = []
+            for item in items:
+                if isinstance(item, dict):
+                    model_id = item.get("id") or item.get("name")
+                    if model_id:
+                        models.append(str(model_id))
+                elif isinstance(item, str):
+                    models.append(item)
+            return list(dict.fromkeys(models))
+        except Exception as exc:
+            logger.info("获取供应商模型列表失败 | provider=%s | error=%s", provider, exc)
+            return []
     
     async def check(self, provider: str, api_key: str) -> Tuple[bool, str]:
         """

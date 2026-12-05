@@ -233,6 +233,90 @@ def _has_completion_signal(text: str) -> bool:
     return False
 
 
+_TOOL_CALL_FENCE_RE = re.compile(
+    r"```(?:json)?\s*\{\s*\"tool_calls\"\s*:.*?\}\s*```",
+    re.DOTALL,
+)
+_TOOL_CALL_KEYS = ('"tool_calls"', '"arguments"')
+
+
+def _remove_balanced_object(text: str, start: int) -> str:
+    """Remove the JSON object that starts at ``start`` (a ``{``)."""
+    depth = 0
+    in_string = False
+    escaped = False
+    for index in range(start, len(text)):
+        char = text[index]
+        if escaped:
+            escaped = False
+            continue
+        if char == "\\" and in_string:
+            escaped = True
+            continue
+        if char == '"':
+            in_string = not in_string
+            continue
+        if in_string:
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return text[:start] + text[index + 1:]
+    return text
+
+
+def _strip_tool_call_payloads(text: str) -> str:
+    """Drop tool-call JSON that leaked into a user-facing Agent message.
+
+    The model sometimes appends a ``{"tool_calls": ...}`` envelope to its final
+    sentence (or to an intermediate message). Leaving it in ``steps`` shows raw
+    JSON in the UI, so both fenced and bare envelopes are removed here.
+    """
+    cleaned = _TOOL_CALL_FENCE_RE.sub("", str(text or ""))
+    for _ in range(5):
+        key_index = min(
+            (cleaned.find(key) for key in _TOOL_CALL_KEYS if cleaned.find(key) != -1),
+            default=-1,
+        )
+        if key_index == -1:
+            break
+        start = cleaned.rfind("{", 0, key_index)
+        if start == -1:
+            break
+        remaining = _remove_balanced_object(cleaned, start)
+        if remaining == cleaned:
+            break
+        cleaned = remaining
+    return cleaned.strip()
+
+
+def _completion_message(text: str) -> str:
+    """Return a readable completion sentence for a final Agent step.
+
+    Models often return a whole JSON envelope such as
+    ``{"status": "completed", "message": "..."}``. Prefer the inner message and
+    keep the raw text only when it is already plain prose.
+    """
+    stripped = str(text or "").strip()
+    candidate = stripped
+    if candidate.startswith("```"):
+        candidate = re.sub(r"^```(?:json)?\s*|\s*```$", "", candidate, flags=re.DOTALL).strip()
+    if candidate.startswith("{"):
+        try:
+            payload = json.loads(candidate)
+        except json.JSONDecodeError:
+            payload = None
+        if isinstance(payload, dict):
+            message = str(payload.get("message") or "").strip()
+            if message:
+                return message
+            if payload.get("status") == "completed":
+                return "项目生成完成"
+    return _strip_tool_call_payloads(stripped)
+
+
 class FileModelRouter:
     """根据文件类型自动选择最佳模型（从 agent_model_config.yaml 读取配置）。"""
 
@@ -2028,7 +2112,7 @@ class ProjectGeneratorAgent(BaseModel):
 
                 if has_completion:
                     logger.info("收到完成信号")
-                    steps.append({"type": "final", "content": pure_text})
+                    steps.append({"type": "final", "content": _completion_message(pure_text)})
 
                     # 项目完成回调
                     await self._progress_callback(ProgressType.COMPLETE, {
@@ -2040,8 +2124,10 @@ class ProjectGeneratorAgent(BaseModel):
                     }, callback)
                     break
                 else:
-                    messages.append({"role": "assistant", "content": pure_text})
-                    steps.append({"type": "message", "content": pure_text})
+                    visible_text = _strip_tool_call_payloads(pure_text)
+                    if visible_text:
+                        messages.append({"role": "assistant", "content": visible_text})
+                        steps.append({"type": "message", "content": visible_text})
                     logger.debug("添加纯文本消息到对话历史")
 
                     # 步骤结束回调（对于纯文本步骤）

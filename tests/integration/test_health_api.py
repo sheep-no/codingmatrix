@@ -42,7 +42,7 @@ class TestHealthEndpoints:
             response = await client.get("/api/v1/health")
             assert response.status_code == 200
             data = response.json()
-            assert data["status"] in {"healthy", "unhealthy"}
+            assert data["status"] in {"healthy", "degraded", "unhealthy"}
             assert "timestamp" in data
             assert "version" in data
 

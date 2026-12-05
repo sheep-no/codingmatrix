@@ -16,6 +16,11 @@ class History(Base):
     response = Column(Text, nullable=False)  # AI 的回答
     thinking = Column(Text)
     title = Column(String(200))  # 从 prompt 生成摘要
+    # Token 用量：问答链路写这张表，统计接口按此聚合。
+    model = Column(String(100))
+    token_usage = Column(Integer, default=0)
+    prompt_tokens = Column(Integer, default=0)
+    completion_tokens = Column(Integer, default=0)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     
     # 会话元数据（存储图片/文件解析结果、压缩历史等）

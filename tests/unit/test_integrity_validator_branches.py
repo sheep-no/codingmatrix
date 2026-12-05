@@ -539,6 +539,22 @@ class TestGenerateFixes:
 
         assert "no public exports" in content
 
+    def test_init_content_does_not_reexport_test_symbols(self):
+        validator = IntegrityValidator()
+
+        content = validator._generate_init_content(
+            "src/__init__.py",
+            {
+                "src/__init__.py": "",
+                "src/calc.py": "def add(a, b):\n    return a + b\n",
+                "src/test_calc.py": "def test_add():\n    assert True\n",
+            },
+        )
+
+        assert "from .calc import add" in content
+        assert "test_calc" not in content
+        assert "test_add" not in content
+
     def test_index_content_skips_entry_and_non_script(self):
         validator = IntegrityValidator()
 

@@ -90,6 +90,9 @@ _CARE_DESCRIPTIONS = {
     "angry": "有些生气",
     "overwhelmed": "感到事情压得太多",
 }
+# 回答本身是降级兜底时，不要再套关怀前缀和工作选项，否则用户会同时看到
+# 「没能整理好回复」和「你可以选择…」两段互相矛盾的文案。
+_DEGRADED_FALLBACK_MARKER = "刚才走神了"
 
 LlmCaller = Callable[..., Awaitable[Mapping[str, Any]]]
 
@@ -294,13 +297,17 @@ def apply_companion_policy(turn: CompanionTurn, result: ClassificationResult) ->
     turn.care_required = turn.emotion.label in _CARE_EMOTIONS
     if turn.care_required:
         turn.response_style = "care"
-        turn.work_options = _work_options(turn.intent.label, caring=True)
-        description = _CARE_DESCRIPTIONS[turn.emotion.label]
-        prefix = f"我听见你现在{description}，我们可以把节奏放慢一点。"
-        options = "；".join(turn.work_options)
-        turn.assistant_text = (
-            f"{prefix}\n\n{turn.assistant_text}\n\n你可以选择：{options}。"
-        )[:20000]
+        if _DEGRADED_FALLBACK_MARKER in turn.assistant_text:
+            turn.response_style = "neutral"
+            turn.work_options = _work_options(turn.intent.label, caring=True)
+        else:
+            turn.work_options = _work_options(turn.intent.label, caring=True)
+            description = _CARE_DESCRIPTIONS[turn.emotion.label]
+            prefix = f"我听见你现在{description}，我们可以把节奏放慢一点。"
+            options = "；".join(turn.work_options)
+            turn.assistant_text = (
+                f"{prefix}\n\n{turn.assistant_text}\n\n你可以选择：{options}。"
+            )[:20000]
     elif turn.emotion.low_confidence or turn.intent.low_confidence:
         turn.response_style = "neutral"
         turn.work_options = _work_options(turn.intent.label)
@@ -320,7 +327,9 @@ def _work_options(intent: str, caring: bool = False) -> list[str]:
         "help_request": ["描述当前问题", "一起确定优先级"],
     }.get(intent, ["先处理一个最小步骤", "说明你想优先推进的事项"])
     if caring:
-        return ["先暂停一分钟调整状态", options[0], options[1]]
+        # 陪伴场景使用情绪友好的措辞，避免把 Agent 的任务术语（如「阻塞点」）
+        # 直接复用到虚拟姬对话里。
+        return ["先慢慢说，我在听", "一起挑一件最轻松的小事", "需要的话先休息一会儿"]
     return options
 
 

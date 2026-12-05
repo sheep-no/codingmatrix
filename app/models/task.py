@@ -16,6 +16,7 @@ class TaskStatus(str, Enum):
     RUNNING = "running"       # 运行中
     SUCCESS = "success"       # 成功
     FAILED = "failed"         # 失败
+    TIMEOUT = "timeout"       # 等待超时（任务未被消费）
     CANCELLED = "cancelled"   # 已取消
     RETRYING = "retrying"     # 重试中
 
@@ -42,6 +43,7 @@ CELERY_STATE_TO_TASK_STATUS = {
 TERMINAL_TASK_STATUSES = {
     TaskStatus.SUCCESS.value,
     TaskStatus.FAILED.value,
+    TaskStatus.TIMEOUT.value,
     TaskStatus.CANCELLED.value,
 }
 

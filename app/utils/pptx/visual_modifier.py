@@ -92,6 +92,20 @@ class PPTVisualModifier:
 
             logger.info(f"解析修改意图：{format_modify_intent(intent)}")
 
+            total_slides = len(self.renderer.prs.slides)
+            invalid_pages = sorted({
+                target.slide_number
+                for target in intent.targets
+                if target.slide_number and not 1 <= target.slide_number <= total_slides
+            })
+            if invalid_pages:
+                pages = "、".join(str(page) for page in invalid_pages)
+                return ModifyResult(
+                    success=False,
+                    message=f"第 {pages} 页不存在（共 {total_slides} 页）",
+                    intent=intent
+                )
+
             # 2. 分析当前状态（可选）
             analysis = None
             if analyze_before_modify:
@@ -128,7 +142,12 @@ class PPTVisualModifier:
                 message=f"修改失败：{str(e)}"
             )
 
-    async def analyze(self, slide_number: Optional[int] = None) -> Dict[str, Any]:
+    async def analyze(
+        self,
+        slide_number: Optional[int] = None,
+        start_slide: int = 1,
+        max_slides: Optional[int] = None,
+    ) -> Dict[str, Any]:
         """
         分析当前 PPT 状态
 
@@ -154,9 +173,24 @@ class PPTVisualModifier:
                 }
             return {"error": f"分析幻灯片 {slide_number} 失败"}
 
-        result = await analyzer.analyze_all_slides()
+        if hasattr(analyzer, "analyze_slides"):
+            result = await analyzer.analyze_slides(
+                start_slide=start_slide,
+                max_slides=max_slides,
+            )
+        else:  # 兼容只实现 analyze_all_slides 的测试替身
+            result = await analyzer.analyze_all_slides()
+        analyzed = [s.slide_number for s in result.slides]
+        total = result.total_slides
+        page_start = max(1, int(start_slide or 1))
+        page_end = total if max_slides is None else min(total, page_start + max(0, int(max_slides)) - 1)
         return {
-            "total_slides": result.total_slides,
+            "total_slides": total,
+            "start_slide": page_start,
+            "analyzed_slides": len(analyzed),
+            "analyzed_slide_numbers": analyzed,
+            "next_slide": page_end + 1 if page_end < total else None,
+            "truncated": page_end < total,
             "global_fonts": result.global_fonts,
             "global_colors": result.global_colors,
             "style_summary": result.style_summary,
@@ -278,7 +312,9 @@ async def analyze_ppt_for_modification(
     pptx_path: str,
     slide_number: Optional[int] = None,
     api_key_token: Optional[str] = None,
-    user_id: Optional[str] = None
+    user_id: Optional[str] = None,
+    start_slide: int = 1,
+    max_slides: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
     分析 PPT 用于修改（不执行修改）
@@ -288,9 +324,15 @@ async def analyze_ppt_for_modification(
         slide_number: 指定幻灯片编号
         api_key_token: 用户 API Key Token
         user_id: 用户 ID
+        start_slide: 整份分析时的起始页
+        max_slides: 整份分析时本次最多分析页数
 
     Returns:
         分析结果
     """
     modifier = PPTVisualModifier(pptx_path, api_key_token, user_id)
-    return await modifier.analyze(slide_number)
+    return await modifier.analyze(
+        slide_number,
+        start_slide=start_slide,
+        max_slides=max_slides,
+    )

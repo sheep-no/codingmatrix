@@ -736,7 +736,8 @@ def test_get_assignment_applies_circuit_breaker(monkeypatch):
 @pytest.mark.asyncio
 async def test_health_report_statuses(monkeypatch):
     router = _router(monkeypatch, None)
-    router.get_or_create_metrics("healthy")
+    healthy = router.get_or_create_metrics("healthy")
+    healthy.record_success(100.0)
     degraded = router.get_or_create_metrics("degraded")
     degraded.record_success(5000.0)
     degraded.active_requests = 15
@@ -749,6 +750,18 @@ async def test_health_report_statuses(monkeypatch):
     assert report["healthy"]["status"] == "healthy"
     assert report["degraded"]["status"] == "degraded"
     assert report["broken"]["status"] == "circuit_breaker"
+
+
+@pytest.mark.asyncio
+async def test_health_report_marks_unsampled_model_unknown(monkeypatch):
+    router = _router(monkeypatch, None)
+    router.get_or_create_metrics("fresh")
+
+    report = await router.get_model_health_report()
+
+    assert report["fresh"]["status"] == "unknown"
+    assert report["fresh"]["sample_size"] == 0
+    assert report["fresh"]["p95_is_estimated"] is True
 
 
 def test_apply_circuit_breaker(monkeypatch):
@@ -1271,3 +1284,47 @@ def test_get_model_config_cost_from_registry(monkeypatch):
 
     assert result["cost_per_1m_input"] == 1.5
     assert result["cost_per_1m_output"] == 2.5
+
+
+# ---------------------------------------------------------------------------
+# 健康指标持久化
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_health_metrics_survive_router_restart(tmp_path):
+    """重启后管理面板仍能读到历史调用，而不是回到「未知」。"""
+    db_path = str(tmp_path / "health.db")
+    first = dmr.DynamicModelRouter(persist_path=db_path)
+    await first.record_call("model-a", True, 120.0)
+    await first.record_call("model-a", False, 300.0, error="boom")
+
+    restarted = dmr.DynamicModelRouter(persist_path=db_path)
+    report = await restarted.get_model_health_report()
+
+    assert report["model-a"]["total_requests"] == 2
+    assert report["model-a"]["success_rate"] == pytest.approx(0.5)
+    assert report["model-a"]["avg_latency_ms"] == pytest.approx(210.0)
+    assert report["model-a"]["consecutive_failures"] == 1
+
+
+@pytest.mark.asyncio
+async def test_reset_metrics_clears_persisted_rows(tmp_path):
+    db_path = str(tmp_path / "health.db")
+    router = dmr.DynamicModelRouter(persist_path=db_path)
+    await router.record_call("model-a", True, 100.0)
+    await router.record_call("model-b", True, 100.0)
+
+    await router.reset_metrics("model-a")
+
+    restarted = dmr.DynamicModelRouter(persist_path=db_path)
+    report = await restarted.get_model_health_report()
+    assert "model-a" not in report
+    assert "model-b" in report
+
+    await router.reset_metrics()
+    assert await dmr.DynamicModelRouter(persist_path=db_path).get_model_health_report() == {}
+
+
+def test_health_persistence_disabled_under_pytest(monkeypatch):
+    """测试进程默认不写仓库 data/，避免污染与跨用例串数据。"""
+    assert dmr.DynamicModelRouter()._persist_path is None

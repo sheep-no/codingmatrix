@@ -166,6 +166,86 @@ class TestModifyIntentParser:
             )
             assert found, f"未能提取颜色：{color}"
 
+    @pytest.mark.parametrize(
+        "text,expected",
+        [
+            ("把标题改成：新能源概览", "新能源概览"),
+            ("把标题改为: 新能源概览", "新能源概览"),
+            ("把标题改成 是：新能源概览", "新能源概览"),
+            ("把标题改成 为：新能源概览", "新能源概览"),
+        ],
+    )
+    def test_content_value_strips_leading_separators(self, text, expected):
+        """替换内容不应把前导冒号或「为/是」带进标题正文。"""
+        intent = self.parser.parse(text)
+        content_targets = [t for t in intent.targets if t.property_name == "content"]
+        assert content_targets
+        assert content_targets[0].property_value == expected
+
+    def test_parse_explicit_content_replacement(self):
+        """「标题改为：内容」应识别为标题内容替换。"""
+        intent = self.parser.parse("把第三页的标题改为：充电网络布局方案")
+        assert intent.targets[0].slide_number == 3
+        assert intent.targets[0].element_type == "title"
+        assert intent.targets[0].property_name == "content"
+        assert intent.targets[0].property_value == "充电网络布局方案"
+
+    def test_parse_append_text(self):
+        """「添加一句话：内容」应识别为追加正文。"""
+        intent = self.parser.parse("给第四页添加一句话：本页为补充说明")
+        target = intent.targets[0]
+        assert target.slide_number == 4
+        assert target.element_type == "text"
+        assert target.property_name == "append_text"
+        assert target.property_value == "本页为补充说明"
+
+    def test_parse_background_is_not_text_color(self):
+        """背景色修改不应退化成正文文字颜色修改。"""
+        intent = self.parser.parse("把第六页的背景改为深蓝色")
+        target = intent.targets[0]
+        assert target.slide_number == 6
+        assert target.property_name == "background"
+        assert target.property_value == "深蓝色"
+
+    def test_dark_color_takes_precedence_over_short_color(self):
+        """「深蓝色」不能只提取成「蓝色」。"""
+        intent = self.parser.parse("把第二页标题改成深蓝色")
+        assert intent.targets[0].property_value == "深蓝色"
+
+    def test_parse_relative_font_size(self):
+        """放大/缩小应作为相对字号指令保留。"""
+        intent = self.parser.parse("缩小第一页的标题字号")
+        target = intent.targets[0]
+        assert target.slide_number == 1
+        assert target.element_type == "title"
+        assert target.property_name == "size"
+        assert target.property_value == "缩小"
+
+    def test_parse_content_and_font_in_one_sentence(self):
+        """同一句里的标题替换和字体修改应同时保留。"""
+        intent = self.parser.parse("把第一页的标题改为：充电网络布局方案，字体改为宋体")
+        by_property = {target.property_name: target for target in intent.targets}
+        assert by_property["content"].property_value == "充电网络布局方案"
+        assert by_property["content"].element_type == "title"
+        assert by_property["font"].property_value == "宋体"
+        assert "layout" not in by_property
+
+    def test_parse_background_and_font_in_one_sentence(self):
+        """背景色和标题字体应分别落到正确元素类型。"""
+        intent = self.parser.parse("把第六页的背景改为深蓝色，标题字体改为宋体")
+        by_property = {target.property_name: target for target in intent.targets}
+        assert by_property["background"].element_type == "background"
+        assert by_property["background"].property_value == "深蓝色"
+        assert by_property["font"].element_type == "title"
+        assert by_property["font"].property_value == "宋体"
+        assert "color" not in by_property
+
+    def test_element_types_are_unique(self):
+        """同一句里重复提到的元素类型只保留一次。"""
+        intent = self.parser.parse("第2页标题和标题字体改成微软雅黑")
+        element_types = [t.element_type for t in intent.targets]
+        assert len(element_types) == len(set(element_types))
+
 
 class TestParseModifyIntentFunction:
     """测试 parse_modify_intent 函数"""

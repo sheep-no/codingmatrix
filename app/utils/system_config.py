@@ -39,6 +39,35 @@ class SystemConfigManager:
             self.load_config()
             from app.utils.dynamic_concurrent import ConcurrentLimitManager
             self.concurrent_mgr = ConcurrentLimitManager()
+            self._apply_configured_role_limits()
+
+    def _iter_role_limit_layouts(self):
+        """Yield the role-limit mappings used by different config layouts."""
+        sys_limits = self._config.get("system_config", {}).get(
+            "user_concurrent_limits", {}
+        )
+        top_limits = self._config.get("user_concurrent_limits", {})
+        for limits, key in (
+            (top_limits, "role_defaults"),
+            (sys_limits, "role_defaults"),
+            (sys_limits, "default_tiers"),
+            (top_limits, "default_tiers"),
+        ):
+            mapping = limits.get(key)
+            if isinstance(mapping, dict):
+                yield mapping
+
+    def _apply_configured_role_limits(self):
+        """Seed the hot-update manager with persisted role limits."""
+        for mapping in self._iter_role_limit_layouts():
+            for role, limit in mapping.items():
+                role = str(role or "").strip().lower()
+                if (
+                    role in self.concurrent_mgr.SUPPORTED_ROLES
+                    and isinstance(limit, int)
+                    and not isinstance(limit, bool)
+                ):
+                    self.concurrent_mgr._limits[role] = limit
     
     def load_config(self):
         """加载系统配置"""
@@ -150,7 +179,18 @@ class SystemConfigManager:
 
     async def update_concurrent_limit(self, role: str, new_limit: int, changed_by: str, reason: str = ""):
         """热更新并发限制（v4.8.0，无需重启）"""
-        return await self.concurrent_mgr.update_limit(role, new_limit, changed_by, reason)
+        record = await self.concurrent_mgr.update_limit(role, new_limit, changed_by, reason)
+        normalized_role = str(role or "").strip().lower()
+        tiers = self._config.setdefault("system_config", {}).setdefault(
+            "user_concurrent_limits", {}
+        )
+        tiers.setdefault("default_tiers", {})[normalized_role] = new_limit
+        # 默认配置与旧部署文件把角色写在不同层级；同步更新，保证读取时新值优先。
+        for mapping in self._iter_role_limit_layouts():
+            if normalized_role in mapping:
+                mapping[normalized_role] = new_limit
+        self.save_config()
+        return record
 
     def get_concurrent_limit(self, role: str) -> int:
         """获取当前并发限制"""
@@ -187,11 +227,25 @@ class SystemConfigManager:
     def set_config_value(self, path: str, value):
         """设置配置值，支持点分隔路径（管理员权限）"""
         keys = path.split('.')
+        if len(keys) >= 2 and keys[-2] in {"default_tiers", "role_defaults"}:
+            role = str(keys[-1] or "").strip().lower()
+            if role not in self.concurrent_mgr.SUPPORTED_ROLES:
+                raise ValueError(f"未知的用户角色: {role or '(空)'}")
+            if (
+                not isinstance(value, int)
+                or isinstance(value, bool)
+                or value < 1
+                or value > self.concurrent_mgr.MAX_LIMIT
+            ):
+                raise ValueError(
+                    f"并发限制必须是 1-{self.concurrent_mgr.MAX_LIMIT} 的整数"
+                )
         config = self._config
         for key in keys[:-1]:
             config = config.setdefault(key, {})
         config[keys[-1]] = value
         self.save_config()
+        self._apply_configured_role_limits()
 
 # 全局实例
 system_config_manager = SystemConfigManager()

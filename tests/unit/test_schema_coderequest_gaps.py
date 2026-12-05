@@ -32,10 +32,15 @@ def test_generate_request_rejects_unknown_model():
         GenerateRequest(requirement="x", session_id="s", model="unknown-model")
 
 
-@pytest.mark.parametrize("session_id", ["../evil", "a/b", "", "a" * 129, "has space"])
+@pytest.mark.parametrize("session_id", ["../evil", "a/b", "a" * 129, "has space"])
 def test_generate_request_rejects_unsafe_session(session_id):
     with pytest.raises(ValidationError):
         GenerateRequest(requirement="x", session_id=session_id)
+
+
+def test_generate_request_allows_missing_or_empty_session():
+    assert GenerateRequest(requirement="x").session_id is None
+    assert GenerateRequest(requirement="x", session_id="").session_id is None
 
 
 def test_generate_request_temperature_bounds():

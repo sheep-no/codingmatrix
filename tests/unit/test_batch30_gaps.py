@@ -868,12 +868,11 @@ async def test_generate_watcher_sets_cancel_on_disconnect(monkeypatch):
     from app.api.v1.ai_agent import generate_endpoints as endpoints
     from app.schema.codeRequest import GenerateRequest
 
-    monkeypatch.setattr(endpoints, "_build_agent_config", lambda req: object())
     monkeypatch.setattr(
         endpoints,
-        "ProjectGeneratorAgent",
-        lambda config=None: SimpleNamespace(
-            generate_project=AsyncMock(return_value={
+        "OrchestratorAgent",
+        lambda **_: SimpleNamespace(
+            generate=AsyncMock(return_value={
                 "validation": {"runnable": True},
                 "total_files_created": 1,
                 "steps": [],

@@ -81,6 +81,64 @@ async def test_sync_to_db_updates_existing_session(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_sync_to_db_counts_actual_files_when_counts_missing(tmp_path):
+    project_dir = tmp_path / "project"
+    (project_dir / "src").mkdir(parents=True)
+    (project_dir / "index.html").write_text("<main />", encoding="utf-8")
+    (project_dir / "src" / "app.js").write_text("console.log(1)", encoding="utf-8")
+    (project_dir / "node_modules").mkdir()
+    (project_dir / "node_modules" / "dep.js").write_text("noop", encoding="utf-8")
+    (project_dir / ".cache").mkdir()
+    (project_dir / ".cache" / "state.json").write_text("{}", encoding="utf-8")
+
+    db_session = SimpleNamespace(
+        status="running",
+        last_activity_at=None,
+        files_generated=0,
+        files_total=0,
+        error_message=None,
+        completed_at=None,
+        lifecycle_status="active",
+        output_dir=str(project_dir),
+    )
+    db = _FakeDB(db_session)
+    manager = _manager(tmp_path, db_session_factory=lambda: db)
+
+    await manager._sync_to_db("actual-files", "completed")
+
+    assert db_session.status == "completed"
+    assert db_session.files_generated == 2
+    assert db_session.files_total == 2
+    assert db_session.lifecycle_status == "terminal"
+
+
+@pytest.mark.asyncio
+async def test_complete_session_without_memory_state_still_closes_db(tmp_path):
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    (project_dir / "main.py").write_text("print('ok')", encoding="utf-8")
+
+    db_session = SimpleNamespace(
+        status="running",
+        last_activity_at=None,
+        files_generated=0,
+        files_total=0,
+        error_message=None,
+        completed_at=None,
+        lifecycle_status="active",
+        output_dir=str(project_dir),
+    )
+    db = _FakeDB(db_session)
+    manager = _manager(tmp_path, db_session_factory=lambda: db)
+
+    await manager.complete_session("lost-state")
+
+    assert db_session.status == "completed"
+    assert db_session.files_generated == 1
+    assert db_session.lifecycle_status == "terminal"
+
+
+@pytest.mark.asyncio
 async def test_sync_to_db_warns_when_session_missing(tmp_path, monkeypatch):
     manager = _manager(tmp_path, db_session_factory=_fake_factory(None))
     warnings = []

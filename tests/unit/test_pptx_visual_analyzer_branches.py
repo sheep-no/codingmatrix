@@ -143,6 +143,25 @@ async def test_analyze_all_slides_skips_failures(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_analyze_slides_range(tmp_path, monkeypatch):
+    renderer = _Renderer(
+        metadata={"fonts": ["Arial"], "colors": ["#000"], "elements": [{"type": "text"}]},
+        slide_count=5,
+    )
+    analyzer = _make_analyzer(tmp_path, renderer)
+
+    async def vision(_bytes, _number):
+        return "描述"
+
+    monkeypatch.setattr(analyzer, "_analyze_with_vision", vision)
+    result = await analyzer.analyze_slides(start_slide=3, max_slides=2)
+
+    assert result.total_slides == 5
+    assert [s.slide_number for s in result.slides] == [3, 4]
+    assert renderer.rendered == [3, 4]
+
+
+@pytest.mark.asyncio
 async def test_analyze_with_vision_success(tmp_path, monkeypatch):
     analyzer = _make_analyzer(tmp_path)
     captured = {}

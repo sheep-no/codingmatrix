@@ -38,6 +38,55 @@ from app.utils.aicloud.providers import ModelProvider, ProviderConfig
 logger = logging.getLogger(__name__)
 
 
+async def _record_llm_health(model: str, success: bool, latency_ms: float, error: str = "") -> None:
+    """把聊天/通用 LLM 调用计入动态路由健康指标。
+
+    动态路由原先只在 Agent 的 llm_client 中记账，管理面「模型健康」因此看不到
+    任何聊天调用，进程重启后还会清零。失败不得影响主调用链路。
+    """
+    from app.utils.model_health import record_model_health
+
+    await record_model_health(model, success, latency_ms, error)
+
+
+class _HealthRecordingStream:
+    """流式调用结束时补记健康指标（自然读完算成功，抛错算失败）。"""
+
+    def __init__(self, inner: AsyncIterator[str], model: str, started_at: float):
+        self._inner = inner
+        self._model = model
+        self._started_at = started_at
+        self._finished = False
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self) -> str:
+        try:
+            return await self._inner.__anext__()
+        except StopAsyncIteration:
+            await self._finish(True)
+            raise
+        except BaseException as exc:
+            await self._finish(False, str(exc) or type(exc).__name__)
+            raise
+
+    async def _finish(self, success: bool, error: str = "") -> None:
+        if self._finished:
+            return
+        self._finished = True
+        latency_ms = (time.time() - self._started_at) * 1000
+        await _record_llm_health(self._model, success, latency_ms, error)
+
+    async def aclose(self) -> None:
+        close = getattr(self._inner, "aclose", None)
+        if close is not None:
+            await close()
+
+    def __getattr__(self, name: str):
+        return getattr(self._inner, name)
+
+
 @dataclass
 class LLMCallMetrics:
     """Request-scoped aggregate for logical model calls."""
@@ -599,6 +648,7 @@ async def call_llm(
     synthesis_protocol: Optional[str] = None,
     capability_degraded: bool = False,
     _skip_semaphore: bool = False,
+    _skip_health_recording: bool = False,
 ) -> Union[dict, AsyncIterator[str]]:
     """
     统一模型调用函数（带故障转移）
@@ -624,6 +674,14 @@ async def call_llm(
     """
     _record_llm_call()
     adapter = None
+    started_at = time.time()
+
+    async def record_health(success: bool, error: str = "") -> None:
+        """Agent 的 llm_client 已自行记账时跳过，避免一次调用计两次。"""
+        if _skip_health_recording:
+            return
+        latency_ms = (time.time() - started_at) * 1000
+        await _record_llm_health(model, success, latency_ms, error)
     
     # 优先级 1: 直接指定动态供应商
     if provider_id:
@@ -651,11 +709,15 @@ async def call_llm(
                         lc_provider, model, lc_messages, provider.api_key,
                         provider.base_url, timeout=timeout, max_retries=2,
                     )
+                    if _skip_health_recording:
+                        return result
+                    return _HealthRecordingStream(result, model, started_at)
                 else:
                     result = await lc_invoke(
                         lc_provider, model, lc_messages, provider.api_key,
                         provider.base_url, timeout=timeout, max_retries=2,
                     )
+                    await record_health(True)
                 logger.debug(f"使用 LangChain 动态供应商调用模型: {model}")
                 return result
             except LangChainUnavailable:
@@ -803,12 +865,16 @@ async def call_llm(
         ), model=model, stream=stream, skip_semaphore=_skip_semaphore, provider=adapter.provider)
         if stream and hasattr(result, '__aiter__'):
             logger.info(f"[信号量] 流式模式，信号量将在迭代期间持有 {model}")
-            return result
+            if _skip_health_recording:
+                return result
+            return _HealthRecordingStream(result, model, started_at)
         _record_llm_response_metrics(result)
+        await record_health(True)
         return result
     except asyncio.CancelledError:
         raise
     except Exception as e:
+        await record_health(False, str(e) or type(e).__name__)
         logger.warning(
             "LLM请求失败: provider=%s model=%s thinking_budget=%d error_type=%s status=%s",
             adapter.provider.value,
@@ -833,6 +899,7 @@ async def call_llm(
                     # fallback 供应商没有对应用户 Key，统一使用平台默认配置
                     fallback_adapter = await get_adapter(fallback)
                     fallback_adapter.timeout = timeout
+                    fallback_started_at = time.time()
                     logger.info(f"Stream fallback to {fallback.value}")
                     if global_sem is None:
                         try:
@@ -862,15 +929,26 @@ async def call_llm(
                             model,
                             "fallback",
                         )
+                        stream_result = primed if primed is not None else fallback_result
+                        if _skip_health_recording:
+                            wrapped = stream_result
+                        else:
+                            wrapped = _HealthRecordingStream(
+                                stream_result, model, fallback_started_at
+                            )
                         if primed is None:
                             return _SemaphoreWrappedAsyncIterator(
-                                fallback_result, global_sem, model_sem
+                                wrapped, global_sem, model_sem
                             )
-                        return _SemaphoreWrappedAsyncIterator(primed, global_sem, model_sem)
+                        return _SemaphoreWrappedAsyncIterator(wrapped, global_sem, model_sem)
                     if model_sem:
                         model_sem.release()
                     if global_sem:
                         global_sem.release()
+                    if not _skip_health_recording:
+                        await _record_llm_health(
+                            model, True, (time.time() - fallback_started_at) * 1000
+                        )
                     return fallback_result
                 except asyncio.CancelledError:
                     if fallback_model_acquired:

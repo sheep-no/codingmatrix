@@ -42,7 +42,7 @@ from app.services.girlai_companion_memory import (
     CompanionMemoryService,
     CompanionMemoryStateError,
 )
-from app.services.girlai_companion_service import parse_companion_turn
+from app.services.girlai_companion_service import is_fallback_reply, parse_companion_turn
 from app.services.girlai_state_adapter import (
     append_companion_turn_state,
     append_conversation_turn,
@@ -121,7 +121,7 @@ CHARACTER_PROFILES: Dict[str, Dict[str, Any]] = {
             "看到你来了真开心，想和我聊聊天吗？~"
         ],
         "tags": ["温柔", "治愈", "姐姐", "贴心"],
-        "model": DEFAULT_REASONING_MODEL,
+        "model": DEFAULT_FAST_MODEL,
         "temperature": 0.8,
         "max_tokens": 180
     },
@@ -169,7 +169,7 @@ CHARACTER_PROFILES: Dict[str, Dict[str, Any]] = {
             "又见面了，最近在读什么有趣的书吗？"
         ],
         "tags": ["知性", "学霸", "优雅", "理性"],
-        "model": DEFAULT_REASONING_MODEL,
+        "model": DEFAULT_FAST_MODEL,
         "temperature": 0.7,
         "max_tokens": 200
     },
@@ -185,7 +185,7 @@ CHARACTER_PROFILES: Dict[str, Dict[str, Any]] = {
             "最喜欢你啦~ 今天也想和你在一起 ❤"
         ],
         "tags": ["伴侣", "恋人", "专一", "浪漫"],
-        "model": DEFAULT_REASONING_MODEL,
+        "model": DEFAULT_FAST_MODEL,
         "temperature": 0.85,
         "max_tokens": 200
     }
@@ -202,9 +202,9 @@ COMPANION_STRUCTURED_MIN_TOKENS = 512
 COMPANION_STRUCTURED_MAX_TEMPERATURE = 0.3
 COMPANION_REQUEST_TIMEOUT = 60.0
 COMPANION_STREAM_HEARTBEAT_SECONDS = 10.0
-COMPANION_STRUCTURED_SYSTEM_PROMPT = """你负责生成 GirlAI 纯对话陪伴回合。仅输出一个合法 JSON 对象，不要输出 Markdown、解释或思考过程。严格使用以下结构：
-{"assistant_text":"给用户的回复","emotion":{"label":"neutral","intensity":0.0,"confidence":0.0},"intent":{"label":"unknown","confidence":0.0},"memory_candidates":[],"schema_version":1}
-assistant_text 必须是非空字符串。emotion、intent 必须是对象。memory_candidates 每项仅包含 key、value、confidence、source。回复可以提供文字建议，系统不会创建任务、调用工具或触发提醒。"""
+COMPANION_STRUCTURED_SYSTEM_PROMPT = """你负责生成 GirlAI 纯对话陪伴回合。仅输出一个合法 JSON 对象，不要输出 Markdown、解释、思考过程或任何内部字段。严格使用以下结构：
+{"assistant_text":"给用户的回复","memory_candidates":[],"schema_version":1}
+assistant_text 必须是非空字符串，并且是输出的第一个字段。禁止只输出 emotion、intent、label、intensity、confidence 等内部字段；情绪和意图由系统另行判断。memory_candidates 每项仅包含 key、value、confidence、source。回复可以提供文字建议，系统不会创建任务、调用工具或触发提醒。只回应用户当前这句话，不要复述历史消息中的句子或笑话；除非用户明确要求，不要主动讲笑话。"""
 
 # 角色 SVG 头像（内联，无需外部文件）
 CHARACTER_AVATARS: Dict[str, str] = {
@@ -337,6 +337,19 @@ def _extract_llm_response(response: Dict[str, Any]) -> tuple[str, int]:
         raise RuntimeError("AI 服务返回了空响应")
     usage = response.get("usage") or {}
     return content, int(usage.get("total_tokens") or 0)
+
+
+def _extract_llm_usage(response: Dict[str, Any]) -> tuple[int, int, int]:
+    """返回自洽的 (total, prompt, completion)，兼容只给 total 的供应商。"""
+    usage = response.get("usage") or {}
+    total = int(usage.get("total_tokens") or 0)
+    prompt = int(usage.get("prompt_tokens") or 0)
+    completion = int(usage.get("completion_tokens") or 0)
+    if total <= 0:
+        total = prompt + completion
+    elif prompt + completion < total:
+        completion = total - prompt
+    return total, prompt, completion
 
 
 # =============================================================================
@@ -616,7 +629,8 @@ async def generate_message(
             
             ai_duration = time.time() - ai_start_time
 
-            ai_content, tokens_used = _extract_llm_response(response)
+            ai_content, _ = _extract_llm_response(response)
+            tokens_used, prompt_tokens, completion_tokens = _extract_llm_usage(response)
             
             # 清理响应
             ai_content = _clean_response(ai_content, character['name'])
@@ -632,6 +646,8 @@ async def generate_message(
                 assistant_content=ai_content,
                 model=character['model'],
                 tokens_used=tokens_used,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
             )
             await append_conversation_turn(
                 db,
@@ -708,6 +724,7 @@ async def generate_companion_turn(
     reserved_turn_id = body.turn_id or f"girlai-turn-{uuid.uuid4()}"
     reservation_created = False
     reservation_token = None
+    classification_task = None
 
     async with _max_concurrent_calls:
         try:
@@ -735,6 +752,8 @@ async def generate_companion_turn(
             reservation_token = reservation.reservation_token
             await db.commit()
 
+            # 情绪/意图分类只依赖用户输入，与回复生成并行执行，避免串行等待两次模型调用。
+            classification_task = asyncio.create_task(classify_companion_input(body.prompt))
             recent_messages, history_summary = await history_service.get_lightweight_context(
                 str(user_id), max_messages=MAX_HISTORY_MESSAGES
             )
@@ -781,7 +800,45 @@ async def generate_companion_turn(
                 call_with_retry(llm_call, max_retries=3), timeout=COMPANION_REQUEST_TIMEOUT
             )
             turn = parse_companion_turn(raw_response, character["name"], model=character["model"])
-            classification = await classify_companion_input(body.prompt)
+            # provider 偶尔返回纯文本/思考过程，解析后会落到统一兜底回复。此时再生成一次，
+            # 避免用户直接看到「刚才走神了」的兜底文案；纯文本但可用的回复不会触发重试。
+            generation_attempts = 1
+            if is_fallback_reply(turn.assistant_text, character["name"]):
+                generation_attempts = 2
+                logger.warning(
+                    "GirlAI 生成回合落入兜底回复，重试一次 | character_id=%s",
+                    body.character_id,
+                )
+                try:
+                    retry_response = await asyncio.wait_for(
+                        call_with_retry(llm_call, max_retries=2),
+                        timeout=COMPANION_REQUEST_TIMEOUT,
+                    )
+                    retry_turn = parse_companion_turn(
+                        retry_response, character["name"], model=character["model"]
+                    )
+                    if not is_fallback_reply(retry_turn.assistant_text, character["name"]):
+                        raw_response = retry_response
+                        turn = retry_turn
+                    else:
+                        logger.warning(
+                            "GirlAI 重试后仍落入兜底回复 | character_id=%s",
+                            body.character_id,
+                        )
+                except Exception as retry_error:  # noqa: BLE001 - 保留首次可用结果
+                    logger.warning(
+                        "GirlAI 兜底重试失败 | character_id=%s | error_type=%s",
+                        body.character_id,
+                        type(retry_error).__name__,
+                    )
+            if is_fallback_reply(turn.assistant_text, character["name"]):
+                # 两次生成都失败时仍返回 200，让客户端展示道歉文案，但必须显式标记降级，
+                # 避免把兜底话术当成正常生成结果。
+                turn.model_context.fallback_used = True
+                if "fallback_reply" not in turn.degraded_capabilities:
+                    turn.degraded_capabilities.append("fallback_reply")
+            turn.model_context.calls = max(turn.model_context.calls, generation_attempts)
+            classification = await classification_task
             turn = apply_companion_policy(turn, classification)
             if body.voice_output:
                 turn.voice_output.requested = True
@@ -802,13 +859,16 @@ async def generate_companion_turn(
             turn.turn_id = reserved_turn_id
             turn.conversation_id = session_id
             turn.model_context.current_model = character["model"]
+            tokens_used, prompt_tokens, completion_tokens = _extract_llm_usage(raw_response)
 
             legacy_messages = await history_service.save_conversation_turn(
                 user_id=str(user_id),
                 user_content=body.prompt,
                 assistant_content=turn.assistant_text,
                 model=character["model"],
-                tokens_used=int((raw_response.get("usage") or {}).get("total_tokens") or 0),
+                tokens_used=tokens_used,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
             )
             await append_conversation_turn(
                 db,
@@ -825,11 +885,10 @@ async def generate_companion_turn(
                 session_id,
                 turn,
                 model=character["model"],
-                tokens_used=int((raw_response.get("usage") or {}).get("total_tokens") or 0),
+                tokens_used=tokens_used,
                 reservation_token=reservation_token,
             )
             await db.commit()
-            tokens_used = int((raw_response.get("usage") or {}).get("total_tokens") or 0)
             return CompanionTurnResponse(
                 **turn.model_dump() if hasattr(turn, "model_dump") else turn.dict(),
                 model=character["model"],
@@ -876,6 +935,9 @@ async def generate_companion_turn(
                 type(error).__name__,
             )
             raise HTTPException(status_code=502, detail="AI 服务暂时不可用，请稍后重试") from error
+        finally:
+            if classification_task is not None and not classification_task.done():
+                classification_task.cancel()
 
 
 def _sse_event(payload: Dict[str, Any]) -> str:

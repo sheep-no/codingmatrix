@@ -15,6 +15,7 @@ from app.db.database import get_db
 from app.db.permission_service import *
 from app.db.search_history import *
 from app.db.user_sql_server import *
+from app.db.user_sql_server import check_email_exists, check_username_exists
 from app.middleware.rate_limiter import check_login_rate_limit, record_login_failure, record_login_success
 from app.models.history import History
 from app.models.user import User
@@ -22,14 +23,34 @@ from app.schema.history import *
 from app.schema.token import Token
 from app.schema.user import *
 from app.utils.cache_decorator import cache_response
-from app.utils.csrf import csrf_protect, get_csrf_token
+from app.utils.csrf import csrf_protect, get_csrf_token, validate_csrf_request
 from app.utils.encryption import decrypt_sensitive_data, get_public_key_for_client
 from app.utils.rate_limiter import get_client_ip
 from app.utils.security import *
+from app.utils.security import optional_verify_token, verify_refresh_token
 from app.utils.security_audit import log_login_failed, log_login_success, log_token_refresh
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+REFRESH_TOKEN_EXPIRE_SECONDS = 7 * 24 * 60 * 60
+
+
+def _iso_utc(value):
+    """Serialise DB timestamps as UTC ISO 8601.
+
+    SQLite returns naive UTC values for DateTime columns, so browsers would
+    otherwise interpret them in the local timezone.
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    else:
+        value = value.astimezone(timezone.utc)
+    return value.isoformat().replace("+00:00", "Z")
 
 
 def _history_payload(record: History) -> dict:
@@ -40,7 +61,7 @@ def _history_payload(record: History) -> dict:
         "response": record.response,
         "thinking": record.thinking,
         "title": record.title,
-        "created_at": record.created_at,
+        "created_at": _iso_utc(record.created_at),
     }
     try:
         payload["metadata"] = json.loads(record.metadata_json) if record.metadata_json else {}
@@ -259,6 +280,8 @@ async def login(
     response = JSONResponse(content={
         "access_token": access_token,
         "token_type": "bearer",
+        "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        "refresh_expires_in": REFRESH_TOKEN_EXPIRE_SECONDS,
         "username": user.username,
         "permission_level": permission_level,
         "encryption_enabled": encrypted_mode  # 告知前端是否使用了加密
@@ -271,7 +294,7 @@ async def login(
         httponly=True,
         secure=settings.ENV != "development",
         samesite="lax",
-        max_age=7*24*60*60,
+        max_age=REFRESH_TOKEN_EXPIRE_SECONDS,
         path="/api/v1"
     )
     
@@ -311,6 +334,13 @@ async def register(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="邮箱已存在"
+        )
+
+    if await check_username_exists(db, body.username):
+        logger.warning(f"注册失败：用户名已存在 | username={body.username}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="用户名已存在"
         )
 
     new_user = User(
@@ -430,8 +460,7 @@ async def get_conversation_detail(
 @router.post("/refresh", summary="刷新 access_token")
 async def refresh_token(
     request: Request, 
-    db: AsyncSession = Depends(get_db),
-    csrf: str = Depends(csrf_protect)  # 添加 CSRF 验证
+    db: AsyncSession = Depends(get_db)
 ):
     # 从 HttpOnly Cookie 中读取 Refresh Token
     refresh_token = request.cookies.get("refresh_token")
@@ -442,6 +471,10 @@ async def refresh_token(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="缺少刷新令牌，请重新登录"
         )
+
+    # Cookie 认证必须校验 CSRF；放在 Cookie 检查之后，便于仅带 Bearer 的调用方
+    # 收到 401（缺少刷新令牌），而不是误导性的 403。
+    await validate_csrf_request(request)
 
     from app.utils.token_denylist import is_token_revoked
     if await is_token_revoked(refresh_token):
@@ -489,6 +522,8 @@ async def refresh_token(
         response = JSONResponse(content={
             "access_token": new_access_token,
             "token_type": "bearer",
+            "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+            "refresh_expires_in": REFRESH_TOKEN_EXPIRE_SECONDS,
             "username": permission.user.username if permission and permission.user else "unknown",
             "permission_level": permission_level,
             "csrf_token": csrf_token  # 返回新的 CSRF token
@@ -523,31 +558,48 @@ async def refresh_token(
 @router.post("/logout", summary="用户登出")
 async def logout(
     request: Request,
-    token: dict = Depends(verify_token),
+    token: dict | None = Depends(optional_verify_token),
     csrf: str = Depends(csrf_protect)  # 与其余写操作一致，要求 CSRF
 ):
     """
     登出：把当前 access token 与 refresh token 写入 Redis 吊销黑名单，并清除 Cookie。
 
     JWT 无状态，登出后 token 在剩余有效期内也应失效，故此处落黑名单而非仅前端丢弃。
+    同时接受 Bearer 和 refresh_token Cookie 两种会话：只带 Cookie 的浏览器会话
+    也必须能登出，否则前端会误以为已退出。
     """
     from app.utils.token_denylist import revoke_token
 
     revoked = 0
+    identity = (token or {}).get("sub")
+
     auth_header = request.headers.get("authorization", "")
     access_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
-    if access_token and await revoke_token(access_token, _remaining_ttl(token)):
+    if access_token and token and await revoke_token(access_token, _remaining_ttl(token)):
         revoked += 1
 
     refresh_cookie = request.cookies.get("refresh_token")
-    if refresh_cookie and await revoke_token(refresh_cookie, _refresh_token_ttl(refresh_cookie)):
-        revoked += 1
+    if refresh_cookie:
+        try:
+            refresh_payload = verify_refresh_token(refresh_cookie)
+            identity = identity or refresh_payload.get("sub")
+        except HTTPException:
+            # 过期/损坏的 Cookie 也应被清除，登出保持幂等。
+            pass
+        if await revoke_token(refresh_cookie, _refresh_token_ttl(refresh_cookie)):
+            revoked += 1
+
+    if not identity and not refresh_cookie and not access_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+        )
 
     response = JSONResponse(content={"message": "已登出", "revoked_tokens": revoked})
     response.delete_cookie("refresh_token", path="/api/v1")
     response.delete_cookie("csrf_token", path="/")
 
-    logger.info(f"用户登出 | user_id={token.get('sub')} | revoked_tokens={revoked}")
+    logger.info(f"用户登出 | user_id={identity} | revoked_tokens={revoked}")
     return response
 
 
@@ -625,12 +677,14 @@ async def get_conversations(
 
         items = []
         for conv, msg_count in rows:
+            turn_count = int(msg_count or 0)
             items.append({
                 "conversation_id": conv.conversation_id,
                 "title": conv.title,
                 "prompt": conv.prompt[:100] if conv.prompt else "",
-                "created_at": str(conv.created_at),
-                "message_count": msg_count,
+                "created_at": _iso_utc(conv.created_at),
+                "message_count": turn_count * 2,
+                "turn_count": turn_count,
             })
 
         return {

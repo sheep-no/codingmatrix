@@ -105,6 +105,49 @@ class TestExecute:
         assert "network" in result.error
         assert result.metadata["node_type"] == "web_search"
 
+    @pytest.mark.asyncio
+    async def test_filters_placeholder_results_without_url(self):
+        node = WebSearchNode("n", {"query": "q", "fetch_details": False})
+        node.searcher.search = AsyncMock(return_value=[
+            SimpleNamespace(
+                title="搜索暂时不可用",
+                url="",
+                snippet="无法获取实时搜索结果，请基于已有知识回答。",
+                source="System",
+            ),
+            _result(1, url="https://example.com"),
+        ])
+
+        result = await node.execute({})
+
+        assert result.success is True
+        assert result.data["count"] == 1
+        assert result.data["results"][0]["url"] == "https://example.com"
+        assert result.data["results"][0]["index"] == 1
+        assert "degraded" not in result.data
+        assert result.metadata["result_count"] == 1
+
+    @pytest.mark.asyncio
+    async def test_marks_degraded_when_only_placeholders_returned(self):
+        node = WebSearchNode("n", {"query": "q"})
+        node.searcher.search = AsyncMock(return_value=[
+            SimpleNamespace(
+                title="搜索暂时不可用",
+                url="",
+                snippet="无法获取实时搜索结果，请基于已有知识回答。",
+                source="System",
+            )
+        ])
+
+        result = await node.execute({})
+
+        assert result.success is True
+        assert result.data["count"] == 0
+        assert result.data["results"] == []
+        assert result.data["degraded"] is True
+        assert result.metadata["degraded"] is True
+        assert "details" not in result.data
+
 
 class TestFetchDetails:
     @pytest.mark.asyncio

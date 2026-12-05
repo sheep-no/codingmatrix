@@ -300,6 +300,10 @@ async def test_key(request: Request, test_request: TestKeyRequest, user_id: str 
         # 测试连接
         health_checker = get_health_checker()
         success, message, definitive = await health_checker.check_detailed(meta.provider, api_key)
+        fetch_models = getattr(health_checker, "fetch_models", None)
+        models = await fetch_models(meta.provider, api_key) if success and callable(fetch_models) else []
+        if success and not models:
+            message = "已连通但未获取到模型列表"
 
         # 仅在结论明确时更新状态：超时、连接失败、限流等瞬时时不能把有效 Key
         # 标成 invalid，否则该 Key 在用户重测前会一直被调用链跳过。
@@ -310,7 +314,7 @@ async def test_key(request: Request, test_request: TestKeyRequest, user_id: str 
         else:
             logger.warning(f"健康检查未定论，保留 Key 状态 | provider={meta.provider} | message={message}")
 
-        return TestKeyResponse(success=success, message=message)
+        return TestKeyResponse(success=success, message=message, models=models)
     except HTTPException:
         raise
     except RedisError as e:

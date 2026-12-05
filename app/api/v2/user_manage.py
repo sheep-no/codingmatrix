@@ -137,8 +137,8 @@ async def get_users(
 ):
     """
     获取用户列表（支持分页、搜索、筛选、排序）
-    - 权限要求：super
-    - 用户名可重复，邮箱唯一
+    - 权限要求：admin 或 superadmin（非超管不能修改/删除超管账号）
+    - 用户名与邮箱均需唯一（存量重复账号保留）
     """
     # 权限检查（admin 和 superadmin 都可以管理用户）
     if not is_admin(token.get("permission_level", "")):
@@ -199,8 +199,8 @@ async def create_user(
 ):
     """
         创建新用户
-        - 权限要求：super
-        - 用户名可重复，邮箱唯一
+        - 权限要求：admin 或 superadmin（非超管不能创建超管账号）
+        - 用户名与邮箱均需唯一（存量重复账号不受影响，新建时查重）
         - 会自动创建关联的 Permission 记录
     """
     if not is_admin(token.get("permission_level", "")):
@@ -216,6 +216,9 @@ async def create_user(
     result = await db.execute(select(User).where(User.email == body.email))
     if result.scalar():
         raise HTTPException(status_code=400, detail="邮箱已存在")
+    result = await db.execute(select(User).where(User.username == body.username))
+    if result.scalar():
+        raise HTTPException(status_code=400, detail="用户名已存在")
     hashed_password = hash_password(body.password)
     new_user = User(
         username=body.username,
@@ -251,9 +254,9 @@ async def update_user(
 ):
     """
     更新用户信息
-    - 权限要求：super
+    - 权限要求：admin 或 superadmin（非超管不能修改超管账号）
     - 不能修改当前登录用户
-    - 邮箱唯一性检查（排除自己）
+    - 用户名/邮箱唯一性检查（排除自己）
     """
     if not is_admin(token.get("permission_level", "")):
         raise HTTPException(status_code=403, detail="需要管理员权限")
@@ -270,7 +273,15 @@ async def update_user(
     previous_permission_level = user.permission.permission_level if user.permission else "normal"
     if body.permission_level is not None:
         _ensure_superadmin_scope(actor_level, body.permission_level)
-    if body.username is not None:
+    if body.username is not None and body.username != user.username:
+        result = await db.execute(
+            select(User).where(
+                User.username == body.username,
+                User.id != user_id,
+            )
+        )
+        if result.scalar():
+            raise HTTPException(status_code=400, detail="用户名已存在")
         await db.execute(
             update(User).where(User.id == user_id).values(username=body.username)
         )
@@ -335,7 +346,7 @@ async def delete_user(
 ):
     """
         删除用户
-        - 权限要求：super
+        - 权限要求：admin 或 superadmin（非超管不能删除超管账号）
         - 不能删除当前登录用户
         - 会级联删除 Permission 和关联的聊天记录
     """
@@ -400,4 +411,4 @@ async def reset_password(
         logger.warning(f"用户缓存失效失败: {e}")
     
     logger.info(f"管理员重置密码 | admin={token['sub']} | user_id={user_id}")
-    return {"detail": "密码已重置，请通知用户重新登录"}
+    return {"success": True, "message": "密码已重置，请通知用户重新登录"}

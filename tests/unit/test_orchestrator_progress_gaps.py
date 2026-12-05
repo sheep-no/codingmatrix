@@ -73,6 +73,52 @@ def test_report_progress_with_start_time_skips_eta_at_final_step():
     assert payload["eta_seconds"] == 0
 
 
+def test_report_progress_emits_weighted_overall_progress():
+    events = []
+    reporter = _Reporter()
+    reporter._start_time = time.time() - 10
+    reporter._current_phase = "phase"
+    reporter.callback = events.append
+
+    # 文件生成阶段应占据整体进度的大头，而不是直接复用阶段内 50%。
+    reporter._report_progress("generating_file", 1, 2)
+    payload = json.loads(events[0])
+
+    assert payload["percentage"] == 50.0
+    assert payload["overall_percentage"] > 50.0
+
+
+def test_overall_progress_is_monotonic_even_when_stage_restarts():
+    reporter = _Reporter()
+    reporter._start_time = time.time()
+    reporter._current_phase = "phase"
+    reporter.callback = lambda _raw: None
+
+    reporter._report_progress("generating_file", 5, 6)
+    first = reporter._overall_high_water
+    # 新阶段的分母变化会让原始 percentage 回落，整体进度必须保持高水位。
+    reporter._report_progress("integrity_validated", 1, 3)
+
+    assert reporter._overall_high_water >= first
+
+
+def test_eta_uses_current_step_rate_instead_of_global_elapsed():
+    events = []
+    reporter = _Reporter()
+    reporter._start_time = time.time() - 600
+    reporter._current_phase = "phase"
+    reporter.callback = events.append
+
+    # 单个步骤内部推进一半，说明该步骤剩余时间约等于已用时间；
+    # 全局耗时 600s 不应被直接当作该步骤速率。
+    reporter._report_progress("generating_file", 1, 4)
+    reporter._progress_tracks["generating_file"]["start_time"] = time.time() - 10
+    reporter._report_progress("generating_file", 2, 4)
+
+    payload = json.loads(events[-1])
+    assert 0 < payload["eta_seconds"] < 100
+
+
 def test_emit_event_swallows_callback_failure():
     reporter = _Reporter()
     reporter.callback = lambda payload: (_ for _ in ()).throw(RuntimeError("emit boom"))
@@ -162,3 +208,31 @@ def test_estimate_complexity_with_comments_skips_low_comment_factor():
 
 def test_humanize_size_supports_terabytes():
     assert ProgressMixin._humanize_size(1024**4) == "1.0 TB"
+
+
+def test_generation_steps_switch_phase_to_generating():
+    events = []
+    reporter = _Reporter()
+    reporter._start_time = time.time() - 10
+    reporter._current_phase = "analyzing"
+    reporter.callback = events.append
+
+    reporter._report_progress("generating_file", 1, 4)
+    reporter._report_progress("file_generated", 2, 4)
+
+    assert [json.loads(raw)["phase"] for raw in events] == ["generating", "generating"]
+
+
+def test_file_generation_steps_fill_weighted_bucket():
+    reporter = _Reporter()
+    reporter._start_time = time.time()
+    reporter.callback = lambda _raw: None
+
+    # 文件生成阶段从 46% 起步，推进时不应继续停在依赖图阶段的 44%。
+    reporter._report_progress("generating_file", 0, 4)
+    start = reporter._overall_high_water
+    reporter._report_progress("file_generated", 2, 4)
+    middle = reporter._overall_high_water
+
+    assert start == 46.0
+    assert middle > start

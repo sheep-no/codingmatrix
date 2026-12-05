@@ -2,6 +2,7 @@
 Agent 公共工具函数
 """
 
+import ast
 import asyncio
 import json
 import logging
@@ -98,9 +99,185 @@ def strip_leading_file_label(content: str, file_path: str) -> str:
     if not lines:
         return content
     label = lines[0].strip()
-    if label in {file_path, f"File: {file_path}", f"file: {file_path}"}:
+    normalized_path = file_path.replace("\\", "/")
+    while normalized_path.startswith("./"):
+        normalized_path = normalized_path[2:]
+    # 模型常把路径写成 Markdown 标题、加粗或反引号包裹，也可能加
+    # `File:` / `文件:` 前缀。统一归一化后再判断，避免标签被当成
+    # 代码写入（例如 `src/calc.py` 会被 Python 解析成除法表达式）。
+    normalized = label.strip("#*` \t")
+    normalized = re.sub(
+        r"^(?:file|文件|路径)\s*[:：]\s*",
+        "",
+        normalized,
+        flags=re.IGNORECASE,
+    ).strip()
+    normalized = normalized.replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    if normalized == normalized_path:
         return "".join(lines[1:]).lstrip("\r\n")
     return content
+
+
+def _shadowed_module_names(tree: ast.Module) -> set[str]:
+    """Names that may no longer refer to the module imported above them.
+
+    Covers parameters, assignments, loop/with targets, def/class names and a
+    second import binding. Being conservative here only skips a check; it must
+    never turn a real module access into a false positive.
+    """
+
+    def add_target(target: ast.AST) -> None:
+        if isinstance(target, ast.Name):
+            shadowed.add(target.id)
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            for element in target.elts:
+                add_target(element)
+        elif isinstance(target, ast.Starred):
+            add_target(target.value)
+
+    shadowed: set[str] = set()
+    import_bindings: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.arg):
+            shadowed.add(node.arg)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            shadowed.add(node.id)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            shadowed.add(node.name)
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            shadowed.add(node.name)
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            shadowed.add(node.name)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            shadowed.add(node.rest)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                top_level = alias.name.split(".")[0]
+                local_name = alias.asname or top_level
+                previous = import_bindings.get(local_name)
+                if previous is not None and previous != top_level:
+                    shadowed.add(local_name)
+                import_bindings[local_name] = top_level
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name != "*":
+                    shadowed.add(alias.asname or alias.name.split(".")[0])
+    return shadowed
+
+
+def python_module_attribute_usages(
+    tree: ast.Module, module_names: set[str]
+) -> list[tuple[str, str]]:
+    """Yield `module.attr` usages that still point at the imported module.
+
+    A rebinding (`def f(hello)`, `hello = ...`, a second import) means the name
+    no longer refers to the module, so it is skipped rather than reported.
+    """
+    usable = module_names - _shadowed_module_names(tree)
+    usages: list[tuple[str, str]] = []
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in usable
+            and not node.attr.startswith("__")
+        ):
+            usages.append((node.value.id, node.attr))
+        elif (
+            isinstance(node, ast.Call)
+            and len(node.args) >= 2
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "setattr"
+        ):
+            # pytest monkeypatch.setattr rejects a missing attribute unless
+            # raising=False is passed explicitly.
+            allows_missing = any(
+                keyword.arg == "raising"
+                and isinstance(keyword.value, ast.Constant)
+                and keyword.value.value is False
+                for keyword in node.keywords
+            )
+            first, second = node.args[0], node.args[1]
+            if (
+                not allows_missing
+                and isinstance(first, ast.Name)
+                and first.id in usable
+                and isinstance(second, ast.Constant)
+                and isinstance(second.value, str)
+                and not second.value.startswith("__")
+            ):
+                usages.append((first.id, second.value))
+    return usages
+
+
+def python_bound_names(tree: ast.Module) -> set[str]:
+    """All names bound anywhere in a module (conservative superset)."""
+    bound: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            bound.add(node.id)
+        elif isinstance(node, ast.arg):
+            bound.add(node.arg)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.add(node.name)
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            bound.add(node.name)
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            bound.add(node.name)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            bound.add(node.rest)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                bound.add(alias.asname or alias.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name != "*":
+                    bound.add(alias.asname or alias.name.split(".")[0])
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            bound.update(node.names)
+    return bound
+
+
+def python_undefined_module_bases(
+    tree: ast.Module, module_roots: set[str]
+) -> set[str]:
+    """Project module roots used as `root.attr` without being bound.
+
+    `from src.hello import main` does not bind `src`; a later `src.hello.main()`
+    raises NameError at runtime. Uses a conservative "bound anywhere" set so a
+    local reuse of the name only skips the check.
+    """
+    bound = python_bound_names(tree)
+    missing: set[str] = set()
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in module_roots
+            and node.value.id not in bound
+        ):
+            missing.add(node.value.id)
+    return missing
+
+
+_AGENT_OBJECT_REPR_RE = re.compile(r"^<([\w.]+) object at 0x[0-9A-Fa-f]+>$")
+
+
+def describe_agent(agent: Any) -> str:
+    """Return a stable role/class label for an agent instance or legacy repr."""
+    if isinstance(agent, str):
+        text = agent.strip()
+        match = _AGENT_OBJECT_REPR_RE.match(text)
+        if match:
+            return match.group(1).rsplit(".", 1)[-1]
+        return text
+    for attribute in ("name", "role_name"):
+        value = getattr(agent, attribute, None)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return type(agent).__name__
 
 
 async def extract_engineer_content(

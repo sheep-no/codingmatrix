@@ -86,6 +86,56 @@ async def test_get_embedding_requires_api_key(clean_cache, monkeypatch):
     client.post.assert_not_awaited()
 
 
+async def test_get_embedding_rejects_disabled_model(clean_cache, monkeypatch):
+    """嵌入模型被管理员禁用时给出可操作提示，且不发起外部请求。"""
+    monkeypatch.setattr(aicu.settings, "SILICONFLOW_API_KEY", "sk-test")
+    client = _mock_client()
+
+    class _Model:
+        enabled = False
+
+    class _Manager:
+        def get_model_by_name(self, model):
+            return _Model()
+
+    monkeypatch.setattr(
+        "app.services.model_config_manager.get_model_config_manager",
+        lambda: _Manager(),
+    )
+
+    with (
+        patch.object(aicu, "get_http_client", AsyncMock(return_value=client)),
+        patch.object(aicu, "_load_embedding_from_disk", return_value=None),
+    ):
+        with pytest.raises(HTTPException) as exc_info:
+            await aicu.get_embedding("hello")
+
+    assert exc_info.value.status_code == 503
+    assert "已被禁用" in exc_info.value.detail
+    client.post.assert_not_awaited()
+
+
+async def test_get_embedding_records_health_metrics(clean_cache, monkeypatch):
+    recorded = []
+
+    async def _record(model, success, latency_ms, error=""):
+        recorded.append((model, success))
+
+    monkeypatch.setattr(aicu.settings, "SILICONFLOW_API_KEY", "sk-test")
+    monkeypatch.setattr(
+        "app.utils.model_health.record_model_health", _record
+    )
+
+    with (
+        patch.object(aicu, "get_http_client", AsyncMock(return_value=_mock_client())),
+        patch.object(aicu, "_load_embedding_from_disk", return_value=None),
+        patch.object(aicu, "_save_embedding_to_disk"),
+    ):
+        await aicu.get_embedding("health-sample")
+
+    assert recorded == [(aicu.DEFAULT_EMBEDDING_MODEL, True)]
+
+
 async def test_memory_cache_evicts_when_over_maxsize(clean_cache, monkeypatch):
     """AIU3：写入超过上限的新鲜条目时，缓存规模保持在 MAXSIZE。"""
     monkeypatch.setattr(aicu.settings, "SILICONFLOW_API_KEY", "sk-test")

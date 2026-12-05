@@ -395,6 +395,40 @@ class ModelConfigManager:
     def get_agent_config(self) -> AgentConfig:
         """获取 Agent 配置"""
         return self._agent_config
+
+    def get_defaults(self) -> Dict[str, str]:
+        """获取按用途声明的默认模型。"""
+        return dict(self._defaults)
+
+    def update_default(self, purpose: str, model_id: str) -> bool:
+        """更新按用途默认模型并持久化。
+
+        仅改动文件内的 defaults 区块，避免把内存中的其他配置（如 Agent
+        角色）顺带写回文件，造成与本次切换无关的配置漂移。
+        """
+        if model_id not in self._models:
+            return False
+        try:
+            data = load_model_config(self.config_path) if self.config_path.exists() else {}
+        except Exception as e:
+            logger.error(f"读取模型配置失败，无法更新默认模型: {e}")
+            return False
+
+        defaults = data.get("defaults")
+        if not isinstance(defaults, dict):
+            defaults = {}
+        defaults[purpose] = model_id
+        data["defaults"] = defaults
+        data["last_updated"] = datetime.now().isoformat()
+
+        try:
+            save_model_config(self.config_path, data)
+        except Exception as e:
+            logger.error(f"保存默认模型失败: {e}")
+            return False
+
+        self._defaults[purpose] = model_id
+        return True
     
     def update_agent_role(self, role: str, model_id: str) -> bool:
         """更新 Agent 角色模型"""

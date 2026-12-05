@@ -42,6 +42,52 @@ class TestParamsContract:
         }
 
 
+class TestOperationAliases:
+    @pytest.mark.parametrize("alias,canonical", [
+        ("create", "write"),
+        ("create_file", "write"),
+        ("write_file", "write"),
+        ("mkdir", "create_dir"),
+        ("ls", "list_dir"),
+        ("rm", "delete"),
+        ("rename", "move"),
+        ("cp", "copy"),
+    ])
+    def test_alias_is_normalized(self, alias, canonical):
+        node = FileProcessingNode("n1", {"operation": alias})
+
+        assert node.params["operation"] == canonical
+
+    def test_create_alias_passes_validation_and_writes(self, node_factory, tmp_path):
+        node = node_factory(
+            {"operation": "create", "path": "hello.txt", "content": "hi"}
+        )
+
+        assert node.params["operation"] == "write"
+        assert node.validate_params() == []
+
+    @pytest.mark.asyncio
+    async def test_create_alias_executes_as_write(self, node_factory, tmp_path):
+        node = node_factory(
+            {"operation": "create", "path": "hello.txt", "content": "hi"}
+        )
+
+        result = await node.execute({})
+
+        assert result.success is True
+        assert (tmp_path / "hello.txt").read_text(encoding="utf-8") == "hi"
+
+    def test_invalid_operation_lists_canonical_operations(self):
+        node = FileProcessingNode("n1", {"operation": "chmod"})
+
+        errors = node.validate_params()
+
+        assert errors == [
+            "Invalid operation: chmod. "
+            "Allowed: read, write, copy, move, delete, create_dir, list_dir"
+        ]
+
+
 class TestValidateParams:
     def test_missing_operation(self):
         node = FileProcessingNode("n1", {})

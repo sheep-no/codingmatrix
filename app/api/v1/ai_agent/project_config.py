@@ -42,4 +42,5 @@ SKIP_DIRS = {'__pycache__', 'node_modules', '.git', 'venv', '.venv', 'dist', 'bu
 
 MAX_TEXT_FILE_SIZE = 1024 * 1024
 
-MAX_SAVED_PROJECTS_PER_USER = 50
+# 与 ProjectGenerator 的保存上限保持一致，避免接口返回 50 而界面只允许 3 个。
+MAX_SAVED_PROJECTS_PER_USER = 3

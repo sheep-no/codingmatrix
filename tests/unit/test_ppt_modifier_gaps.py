@@ -50,7 +50,7 @@ def test_apply_target_without_slide_number_iterates_all():
     modifier = _modifier()
     seen = []
     modifier.prs = SimpleNamespace(slides=[object(), object()])
-    modifier._modify_slide = lambda slide, target: seen.append(slide)
+    modifier._modify_slide = lambda slide, target: seen.append(slide) or 1
 
     assert modifier._apply_target(_target()) is True
     assert len(seen) == 2
@@ -59,7 +59,9 @@ def test_apply_target_without_slide_number_iterates_all():
 def test_modify_slide_skips_shapes_without_text_frame():
     modifier = _modifier()
     seen = []
-    modifier._modify_text_frame = lambda frame, target: seen.append(frame)
+    modifier._modify_text_frame = (
+        lambda frame, target, shape=None, is_title=False: seen.append(frame) or 1
+    )
     slide = SimpleNamespace(shapes=[
         SimpleNamespace(has_text_frame=False),
         SimpleNamespace(has_text_frame=True, text_frame="frame"),

@@ -53,6 +53,20 @@ def test_sandbox_dirs_root_falls_back(tmp_path, monkeypatch):
     assert dirs["HOME"] == dirs["WORK_DIR"]
 
 
+def test_sanitize_error_hides_sandbox_paths(executor):
+    raw = (
+        'Traceback (most recent call last):\n'
+        '  File "/sandbox/2/workspace/exec_ab12cd34.py", line 1, in <module>\n'
+        "ZeroDivisionError: division by zero"
+    )
+    cleaned = executor._sanitize_error(raw)
+
+    assert "/sandbox/2" not in cleaned
+    assert "exec_ab12cd34.py" not in cleaned
+    assert "<sandbox>/main.py" in cleaned
+    assert "ZeroDivisionError" in cleaned
+
+
 def test_child_limits_cpu_and_address_space(executor, monkeypatch):
     calls = []
     fake_resource = SimpleNamespace(
@@ -178,6 +192,24 @@ async def test_execute_python_timeout(executor, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("returncode", [-module.signal.SIGKILL, -module.signal.SIGXCPU])
+async def test_execute_python_signal_kill_reports_timeout(
+    executor, monkeypatch, returncode
+):
+    """RLIMIT_CPU 先发信号时 stderr 为空，仍要返回可读的超时原因。"""
+    proc = _Proc(returncode=returncode)
+
+    async def fake_exec(*_args, **_kwargs):
+        return proc
+
+    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", fake_exec)
+    result = await executor._execute_python("while True: pass", 3)
+
+    assert result.success is False
+    assert result.error == "执行超时（超过 3 秒）"
+
+
+@pytest.mark.asyncio
 async def test_execute_python_nonzero_exit(executor, monkeypatch):
     proc = _Proc(returncode=2, stdout=b"", stderr=b"boom")
 
@@ -290,6 +322,26 @@ async def test_execute_go_compile_failure(executor, monkeypatch, tmp_path):
     assert result.success is False
     assert "compile error" in result.error
     assert result.exit_code == 1
+    assert not list(tmp_path.glob("exec_*"))
+
+
+@pytest.mark.asyncio
+async def test_execute_go_compile_timeout(executor, monkeypatch, tmp_path):
+    compile_proc = _Proc(returncode=-9)
+
+    async def fake_exec(*_args, **_kwargs):
+        return compile_proc
+
+    async def timeout(_coro, timeout):
+        raise module.asyncio.TimeoutError
+
+    monkeypatch.setattr(module.asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(module.asyncio, "wait_for", timeout)
+    result = await executor._execute_go("package main\nfunc main() {}", 3)
+
+    assert result.success is False
+    assert result.error == "执行超时（超过 3 秒）"
+    assert compile_proc.killed
     assert not list(tmp_path.glob("exec_*"))
 
 

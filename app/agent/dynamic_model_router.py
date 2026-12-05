@@ -1,10 +1,12 @@
 """动态模型路由器 - 基于延迟、成功率、队列深度的智能路由（支持全局健康感知）"""
 
 import asyncio
+import json
 import logging
 import os
 import random
 import sqlite3
+import sys
 import threading
 import time
 from collections import deque
@@ -539,10 +541,142 @@ class DynamicModelRouter:
         DEFAULT_ARCHITECT_MODEL,
     ]
 
-    def __init__(self):
+    def __init__(self, persist_path: str | Path | None = None):
         self._metrics: dict[str, ModelMetrics] = {}
         self._lock = asyncio.Lock()
         self._fallback_order = self._load_fallback_chain("default")
+        self._persist_path = self._resolve_persist_path(persist_path)
+        self._load_persisted_metrics()
+
+    @staticmethod
+    def _resolve_persist_path(persist_path: str | Path | None) -> Path | None:
+        """健康指标落盘路径。
+
+        进程内 _metrics 会在重启后清空，导致面板把已稳定运行的模型显示为未知。
+        默认写入仓库 data/ 下的 sqlite；测试进程不落盘，避免用例间互相污染。
+        """
+        if persist_path is not None:
+            return Path(persist_path)
+        explicit = os.getenv("MODEL_HEALTH_DB_PATH")
+        if explicit:
+            return Path(explicit)
+        if os.getenv("PYTEST_CURRENT_TEST") or "pytest" in sys.modules:
+            return None
+        return Path(__file__).resolve().parents[2] / "data" / "model_health.db"
+
+    def _connect_metrics_db(self) -> sqlite3.Connection:
+        path = self._persist_path
+        if path is None:  # pragma: no cover - 调用方已判空
+            raise RuntimeError("health metrics persistence is disabled")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(path, timeout=5)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=5000")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS model_metrics ("
+            "model_name TEXT PRIMARY KEY, "
+            "total_requests INTEGER NOT NULL DEFAULT 0, "
+            "successful_requests INTEGER NOT NULL DEFAULT 0, "
+            "failed_requests INTEGER NOT NULL DEFAULT 0, "
+            "total_latency_ms REAL NOT NULL DEFAULT 0, "
+            "recent_latencies TEXT NOT NULL DEFAULT '[]', "
+            "consecutive_failures INTEGER NOT NULL DEFAULT 0, "
+            "last_error_time REAL, "
+            "last_success_time REAL)"
+        )
+        conn.commit()
+        return conn
+
+    def _load_persisted_metrics(self) -> None:
+        if self._persist_path is None:
+            return
+        try:
+            conn = self._connect_metrics_db()
+        except (sqlite3.Error, OSError) as exc:
+            logger.warning("加载模型健康指标失败: %s", exc)
+            return
+        try:
+            rows = conn.execute(
+                "SELECT model_name, total_requests, successful_requests, "
+                "failed_requests, total_latency_ms, recent_latencies, "
+                "consecutive_failures, last_error_time, last_success_time "
+                "FROM model_metrics"
+            ).fetchall()
+        except (sqlite3.Error, OSError) as exc:
+            logger.warning("读取模型健康指标失败: %s", exc)
+            rows = []
+        finally:
+            conn.close()
+
+        for row in rows:
+            (
+                model_name,
+                total_requests,
+                successful_requests,
+                failed_requests,
+                total_latency_ms,
+                recent_raw,
+                consecutive_failures,
+                last_error_time,
+                last_success_time,
+            ) = row
+            metrics = ModelMetrics(model_name=model_name)
+            metrics.total_requests = int(total_requests or 0)
+            metrics.successful_requests = int(successful_requests or 0)
+            metrics.failed_requests = int(failed_requests or 0)
+            metrics.total_latency_ms = float(total_latency_ms or 0)
+            try:
+                metrics.recent_latencies = deque(
+                    json.loads(recent_raw or "[]"), maxlen=100
+                )
+            except (TypeError, ValueError):
+                metrics.recent_latencies = deque(maxlen=100)
+            metrics.consecutive_failures = int(consecutive_failures or 0)
+            metrics.last_error_time = last_error_time
+            metrics.last_success_time = last_success_time
+            self._metrics[model_name] = metrics
+
+    def _persist_metric(self, metrics: ModelMetrics) -> None:
+        if self._persist_path is None:
+            return
+        try:
+            conn = self._connect_metrics_db()
+        except (sqlite3.Error, OSError) as exc:
+            logger.warning("连接模型健康指标库失败: %s", exc)
+            return
+        try:
+            conn.execute(
+                "INSERT INTO model_metrics ("
+                "model_name, total_requests, successful_requests, failed_requests, "
+                "total_latency_ms, recent_latencies, consecutive_failures, "
+                "last_error_time, last_success_time"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(model_name) DO UPDATE SET "
+                "total_requests=excluded.total_requests, "
+                "successful_requests=excluded.successful_requests, "
+                "failed_requests=excluded.failed_requests, "
+                "total_latency_ms=excluded.total_latency_ms, "
+                "recent_latencies=excluded.recent_latencies, "
+                "consecutive_failures=excluded.consecutive_failures, "
+                "last_error_time=excluded.last_error_time, "
+                "last_success_time=excluded.last_success_time",
+                (
+                    metrics.model_name,
+                    metrics.total_requests,
+                    metrics.successful_requests,
+                    metrics.failed_requests,
+                    metrics.total_latency_ms,
+                    json.dumps(list(metrics.recent_latencies)),
+                    metrics.consecutive_failures,
+                    metrics.last_error_time,
+                    metrics.last_success_time,
+                ),
+            )
+            conn.commit()
+        except (sqlite3.Error, OSError) as exc:
+            logger.warning("保存模型健康指标失败: %s", exc)
+        finally:
+            conn.close()
 
     def _load_fallback_chain(self, chain_name: str = "default") -> list[str]:
         """从配置文件加载降级链（v3.0: 统一为 fallback_chain）"""
@@ -586,6 +720,7 @@ class DynamicModelRouter:
                 metrics.record_success(latency_ms)
             else:
                 metrics.record_failure(error, latency_ms)
+            await asyncio.to_thread(self._persist_metric, metrics)
 
     async def start_call(self, model_name: str):
         """标记模型开始处理请求"""
@@ -648,15 +783,26 @@ class DynamicModelRouter:
         async with self._lock:
             report = {}
             for name, metrics in self._metrics.items():
+                if metrics.total_requests == 0:
+                    status = "unknown"
+                elif metrics.consecutive_failures >= 3 or metrics.health_score < 50:
+                    status = "circuit_breaker"
+                elif metrics.health_score >= 80:
+                    status = "healthy"
+                else:
+                    status = "degraded"
+                sample_size = len(metrics.recent_latencies)
                 report[name] = {
                     "health_score": round(metrics.health_score, 2),
                     "success_rate": round(metrics.success_rate, 4),
                     "avg_latency_ms": round(metrics.avg_latency_ms, 2),
                     "p95_latency_ms": round(metrics.p95_latency_ms, 2),
+                    "p95_is_estimated": sample_size < 5,
+                    "sample_size": sample_size,
                     "total_requests": metrics.total_requests,
                     "active_requests": metrics.active_requests,
                     "consecutive_failures": metrics.consecutive_failures,
-                    "status": "healthy" if metrics.health_score > 70 else "degraded" if metrics.health_score > 30 else "circuit_breaker"
+                    "status": status,
                 }
             return report
 
@@ -668,6 +814,26 @@ class DynamicModelRouter:
                     del self._metrics[model_name]
             else:
                 self._metrics.clear()
+            await asyncio.to_thread(self._delete_persisted_metrics, model_name)
+
+    def _delete_persisted_metrics(self, model_name: str | None) -> None:
+        if self._persist_path is None:
+            return
+        try:
+            conn = self._connect_metrics_db()
+        except (sqlite3.Error, OSError) as exc:
+            logger.warning("连接模型健康指标库失败: %s", exc)
+            return
+        try:
+            if model_name:
+                conn.execute("DELETE FROM model_metrics WHERE model_name = ?", (model_name,))
+            else:
+                conn.execute("DELETE FROM model_metrics")
+            conn.commit()
+        except (sqlite3.Error, OSError) as exc:
+            logger.warning("删除模型健康指标失败: %s", exc)
+        finally:
+            conn.close()
 
     def get_assignment(self, complexity=None) -> ModelAssignment:
         """获取模型分配（不再依赖复杂度，直接读取 roles 配置）"""

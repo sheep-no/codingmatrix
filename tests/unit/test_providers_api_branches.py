@@ -282,6 +282,35 @@ def test_sync_refetches_when_cache_expired(client, monkeypatch):
     assert provider.models[0].id == "fresh"
 
 
+def test_sync_empty_model_list_reports_failure(client, monkeypatch):
+    provider = _add(get_dynamic_provider_manager())
+
+    async def _empty(_p):
+        return []
+
+    monkeypatch.setattr(pv, "fetch_models_openai", _empty)
+    payload = client.post(f"/api/v1/providers/{provider.id}/sync").json()
+
+    assert payload["count"] == 0
+    assert "未返回任何模型" in payload["error"]
+    assert "同步失败" in payload["message"]
+    assert provider.sync_error == payload["error"]
+    assert provider.last_sync == 0
+
+
+def test_sync_dns_error_is_translated(client, monkeypatch):
+    provider = _add(get_dynamic_provider_manager())
+
+    async def _dns_fail(_p):
+        raise pv.httpx.ConnectError("[Errno -2] Name or service not known")
+
+    monkeypatch.setattr(pv, "fetch_models_openai", _dns_fail)
+    payload = client.post(f"/api/v1/providers/{provider.id}/sync").json()
+
+    assert payload["error"] == "域名解析失败，请检查接口地址是否正确"
+    assert provider.sync_error == payload["error"]
+
+
 class _Response:
     def __init__(self, status_code=200, text="body"):
         self.status_code = status_code
@@ -367,6 +396,18 @@ def test_test_connection_timeout_and_generic_error(client, fake_http):
     fake_http.error = RuntimeError("boom")
     payload = client.post(f"/api/v1/providers/{provider.id}/test").json()
     assert payload["message"] == "连接失败: boom"
+
+
+def test_test_connection_dns_error_is_translated(client, fake_http):
+    provider = _add(get_dynamic_provider_manager())
+    fake_http.error = pv.httpx.ConnectError(
+        "[Errno -2] Name or service not known"
+    )
+
+    payload = client.post(f"/api/v1/providers/{provider.id}/test").json()
+
+    assert payload["success"] is False
+    assert payload["message"] == "域名解析失败，请检查接口地址是否正确"
 
 
 def test_test_connection_blocked_by_outbound_check(client, monkeypatch):

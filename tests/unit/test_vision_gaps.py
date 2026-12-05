@@ -10,6 +10,7 @@ from app.utils.vision import (
     _extract_json_object,
     check_image_safety,
     extract_text_from_image,
+    extract_text_result_from_image,
     generate_code_from_image,
     image_to_base64,
 )
@@ -103,22 +104,47 @@ async def test_call_vision_model_handles_non_dict_choice():
 async def test_extract_text_delegates_to_analyze_image(monkeypatch, tmp_path):
     captured = {}
 
-    async def fake_analyze(image_path, prompt, model):
-        captured.update(image=image_path, prompt=prompt, model=model)
-        return {"text": "识别文字"}
+    async def fake_analyze(image_path, prompt, model, api_key_token=None, **kwargs):
+        captured.update(image=image_path, prompt=prompt, model=model, **kwargs)
+        return {"text": "识别文字", "model_used": "ocr-model"}
 
     monkeypatch.setattr(vision, "analyze_image", fake_analyze)
 
     text = await extract_text_from_image(str(tmp_path / "a.png"))
 
     assert text == "识别文字"
-    assert captured["model"] == vision.OCR_MODEL
+    assert captured["model"] is None
+    assert captured["fallback_models"] == vision.OCR_MODEL_FALLBACK
+
+
+async def test_extract_text_result_reports_used_model(monkeypatch, tmp_path):
+    async def fake_analyze(image_path, prompt, model, **kwargs):
+        return {"text": "HELLO 42", "model_used": "Qwen/Qwen3.5-4B"}
+
+    monkeypatch.setattr(vision, "analyze_image", fake_analyze)
+
+    result = await extract_text_result_from_image(str(tmp_path / "a.png"))
+
+    assert result == {"text": "HELLO 42", "model_used": "Qwen/Qwen3.5-4B"}
+
+
+async def test_extract_text_result_gives_actionable_unconfigured_hint(monkeypatch, tmp_path):
+    async def fake_analyze(*_args, **_kwargs):
+        raise vision.HTTPException(status_code=503, detail="所有视觉模型均失败：Provider siliconflow is not configured")
+
+    monkeypatch.setattr(vision, "analyze_image", fake_analyze)
+
+    with pytest.raises(vision.HTTPException) as exc:
+        await extract_text_result_from_image(str(tmp_path / "a.png"))
+
+    assert exc.value.status_code == 503
+    assert "可使用对话上传图片识别" in exc.value.detail
 
 
 async def test_generate_code_from_image(monkeypatch, tmp_path):
     calls = []
 
-    async def fake_analyze(image_path, prompt, model):
+    async def fake_analyze(image_path, prompt, model, api_key_token=None, **kwargs):
         calls.append(("vision", model))
         return {"description": "登录界面"}
 
@@ -136,7 +162,53 @@ async def test_generate_code_from_image(monkeypatch, tmp_path):
     assert result["description"] == "登录界面"
     assert result["raw_description"] == "<div>login</div>"
     assert calls[0][0] == "vision"
-    assert calls[1] == ("code", vision.DEFAULT_CODE_MODEL)
+    assert calls[1][0] == "code"
+    assert calls[1][1] == vision.CODE_MODEL_FALLBACK[0]
+    assert vision.DEFAULT_CODE_MODEL in vision.CODE_MODEL_FALLBACK
+
+
+async def test_generate_code_from_image_falls_back_when_default_model_fails(monkeypatch, tmp_path):
+    attempted = []
+
+    async def fake_analyze(image_path, prompt, model, api_key_token=None, **kwargs):
+        return {"description": "登录界面"}
+
+    async def fake_call_llm(**kwargs):
+        attempted.append(kwargs["model"])
+        if kwargs["model"] == vision.CODE_MODEL_FALLBACK[0]:
+            raise RuntimeError("provider timeout")
+        return {"choices": [{"message": {"content": "<main>fallback</main>"}}]}
+
+    import app.utils
+
+    monkeypatch.setattr(vision, "analyze_image", fake_analyze)
+    monkeypatch.setattr(app.utils, "call_llm", fake_call_llm)
+
+    result = await generate_code_from_image(str(tmp_path / "ui.png"))
+
+    assert attempted[0] == vision.CODE_MODEL_FALLBACK[0]
+    assert attempted[1] == vision.CODE_MODEL_FALLBACK[1]
+    assert result["raw_description"] == "<main>fallback</main>"
+
+
+async def test_generate_code_from_image_continues_when_analysis_fails(monkeypatch, tmp_path):
+    async def fake_analyze(*args, **kwargs):
+        raise RuntimeError("all vision models failed")
+
+    async def fake_call_llm(**kwargs):
+        return {"choices": [{"message": {"content": "<main>ok</main>"}}]}
+
+    import app.utils
+
+    monkeypatch.setattr(vision, "analyze_image", fake_analyze)
+    monkeypatch.setattr(app.utils, "call_llm", fake_call_llm)
+
+    result = await generate_code_from_image(
+        str(tmp_path / "ui.png"), requirement="登录页"
+    )
+
+    assert result["description"] == "登录页"
+    assert result["raw_description"] == "<main>ok</main>"
 
 
 def test_extract_json_object_skips_arrays_and_bad_braces():
@@ -151,7 +223,7 @@ def test_extract_json_object_handles_invalid_first_brace():
 
 
 async def test_check_image_safety_adds_review_flag_when_unsafe_without_flags(monkeypatch, tmp_path):
-    async def fake_vision(image_base64, prompt, model, timeout):
+    async def fake_vision(image_base64, prompt, model, timeout, api_key_token=None):
         return json.dumps({"safe": False, "reason": "可疑"})
 
     monkeypatch.setattr(vision, "_call_vision_model", fake_vision)
@@ -165,7 +237,7 @@ async def test_check_image_safety_adds_review_flag_when_unsafe_without_flags(mon
 
 
 async def test_check_image_safety_ignores_non_bool_safe(monkeypatch, tmp_path):
-    async def fake_vision(image_base64, prompt, model, timeout):
+    async def fake_vision(image_base64, prompt, model, timeout, api_key_token=None):
         return '{"safe": "yes", "reason": "x"}'
 
     monkeypatch.setattr(vision, "_call_vision_model", fake_vision)

@@ -308,6 +308,8 @@ class LLMClient:
                 disable_fallback=self._disable_fallback,
                 cancel_event=self._cancel_event,
                 _skip_semaphore=True,
+                # 本类随后自行 record_call，跳过 call_llm 内部记账避免双计。
+                _skip_health_recording=True,
             )
 
         call_timeout = self._model_config.get("timeout", 300)
@@ -457,6 +459,8 @@ class LLMClient:
                     disable_fallback=self._disable_fallback,
                     cancel_event=self._cancel_event,
                     _skip_semaphore=True,
+                    # 本类随后自行 record_call，跳过 call_llm 内部记账避免双计。
+                    _skip_health_recording=True,
                 )
 
             call_timeout = self._model_config.get("timeout", 300)

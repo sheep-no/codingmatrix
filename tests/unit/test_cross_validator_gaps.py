@@ -320,3 +320,118 @@ def _usage(name: str, file_path: str):
     from app.agent.cross_validator import SymbolUsage
 
     return SymbolUsage(name=name, file_path=file_path, line_number=1, context="")
+
+
+class TestModuleAttributeValidation:
+    def _validator(self):
+        from app.agent.adapters.python import PythonLanguageAdapter
+
+        return CrossValidator(
+            SharedContext("test", Path(".")),
+            language_adapter=PythonLanguageAdapter(),
+        )
+
+    def test_flags_attribute_missing_from_imported_module(self):
+        files = {
+            "hello.py": 'print("Hello World")\n',
+            "test_hello.py": (
+                "import hello\n\n"
+                "def test_output(tmp_path, monkeypatch):\n"
+                "    monkeypatch.setattr("
+                "hello, '_get_storage_path', lambda: str(tmp_path))\n"
+                "    hello.main()\n"
+            ),
+        }
+
+        issues = self._validator()._validate_module_attributes(files)
+
+        names = {issue["message"] for issue in issues}
+        assert all(issue["type"] == "module_attribute_not_defined" for issue in issues)
+        assert any("_get_storage_path" in message for message in names)
+        assert any("'main'" in message for message in names)
+
+    def test_accepts_attributes_defined_or_imported_by_module(self):
+        files = {
+            "hello.py": "import os\n\nCONFIG = {}\n\ndef main():\n    return os.name\n",
+            "test_hello.py": (
+                "import hello\n\n"
+                "def test_output():\n"
+                "    hello.main()\n"
+                "    hello.CONFIG\n"
+                "    hello.os\n"
+            ),
+        }
+
+        assert self._validator()._validate_module_attributes(files) == []
+
+    def test_ignores_modules_with_dynamic_getattr(self):
+        files = {
+            "hello.py": "def __getattr__(name):\n    return name\n",
+            "test_hello.py": "import hello\n\ndef test_output():\n    hello.main()\n",
+        }
+
+        assert self._validator()._validate_module_attributes(files) == []
+
+    def test_setattr_with_raising_false_skips_missing_attribute(self):
+        files = {
+            "hello.py": "def main():\n    pass\n",
+            "test_hello.py": (
+                "import hello\n\n"
+                "def test_output(monkeypatch):\n"
+                "    monkeypatch.setattr(hello, 'missing', 1, raising=False)\n"
+                "    hello.main()\n"
+            ),
+        }
+
+        assert self._validator()._validate_module_attributes(files) == []
+
+    def test_setattr_without_raising_false_flags_missing_attribute(self):
+        files = {
+            "hello.py": "def main():\n    pass\n",
+            "test_hello.py": (
+                "import hello\n\n"
+                "def test_output(monkeypatch):\n"
+                "    monkeypatch.setattr(hello, 'missing', 1)\n"
+                "    hello.main()\n"
+            ),
+        }
+
+        issues = self._validator()._validate_module_attributes(files)
+
+        assert [issue["type"] for issue in issues] == [
+            "module_attribute_not_defined"
+        ]
+        assert "'missing'" in issues[0]["message"]
+
+    def test_flags_project_module_used_without_import(self):
+        files = {
+            "src/__init__.py": "",
+            "src/hello.py": "def main():\n    return 1\n",
+            "tests/test_hello.py": (
+                "from src.hello import main\n\n"
+                "def test_main():\n"
+                "    src.hello.main()\n"
+            ),
+        }
+
+        issues = self._validator()._validate_module_attributes(files)
+
+        assert [issue["type"] for issue in issues] == ["module_not_imported"]
+        assert "src" in issues[0]["message"]
+
+    def test_ignores_file_label_line_before_imports(self):
+        files = {
+            "hello.py": 'print("Hello World")\n',
+            "test_hello.py": (
+                "test_hello.py\n"
+                "import hello\n\n"
+                "def test_output():\n"
+                "    hello.missing()\n"
+            ),
+        }
+
+        issues = self._validator()._validate_module_attributes(files)
+
+        assert [issue["type"] for issue in issues] == [
+            "module_attribute_not_defined"
+        ]

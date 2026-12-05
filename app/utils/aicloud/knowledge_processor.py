@@ -12,7 +12,7 @@ import hashlib
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from app.agent.models import DEFAULT_EMBEDDING_MODEL
 
@@ -167,10 +167,10 @@ def chunk_text(
     return chunks
 
 
-async def embed_chunks(
+async def embed_chunks_with_error(
     chunks: List[DocumentChunk],
     model: str = DEFAULT_EMBEDDING_MODEL
-) -> List[Tuple[DocumentChunk, List[float]]]:
+) -> Tuple[List[Tuple[DocumentChunk, List[float]]], Optional[Exception]]:
     """
     为文本块生成向量
     
@@ -179,20 +179,25 @@ async def embed_chunks(
         model: Embedding 模型
     
     Returns:
-        (chunk, vector) 元组列表
+        (成功的 (chunk, vector) 列表, 首个失败异常)
 
     向量化失败的块会被跳过，不再写入零向量占位：零向量与任何查询的余弦相似度
     恒为 0.0，检索时仍会被当作有效结果返回，造成静默的垃圾检索且无失败标记（KP2）。
+
+    同时返回首个异常，让上传端点区分「未配置 Key」和临时故障，给出可操作提示。
     """
     from app.utils.AiCodeUtil import get_embedding
     
     results = []
     failed = 0
+    first_error: Optional[Exception] = None
     for chunk in chunks:
         try:
             vector = await get_embedding(chunk.content, model=model)
         except Exception as e:
             failed += 1
+            if first_error is None:
+                first_error = e
             logger.error(f"Embedding 失败: {e}, 内容: {chunk.content[:50]}...")
             continue
         # 空向量或非序列返回值在相似度计算中同样恒为 0，按失败处理（KP3）
@@ -205,6 +210,15 @@ async def embed_chunks(
     if failed:
         logger.warning(f"Embedding 跳过 {failed}/{len(chunks)} 个文本块")
     
+    return results, first_error
+
+
+async def embed_chunks(
+    chunks: List[DocumentChunk],
+    model: str = DEFAULT_EMBEDDING_MODEL
+) -> List[Tuple[DocumentChunk, List[float]]]:
+    """兼容旧调用方：只返回成功向量化的分块。"""
+    results, _ = await embed_chunks_with_error(chunks, model=model)
     return results
 
 
@@ -228,7 +242,8 @@ def cosine_similarity(vec1: List[float], vec2: List[float]) -> float:
 def search_similar_chunks(
     query_vector: List[float],
     chunks_with_vectors: List[Tuple[DocumentChunk, List[float]]],
-    top_k: int = 5
+    top_k: int = 5,
+    min_score: float = 0.0,
 ) -> List[Tuple[DocumentChunk, float]]:
     """
     检索相似文本块
@@ -247,7 +262,7 @@ def search_similar_chunks(
     scores = []
     for chunk, vector in chunks_with_vectors:
         score = cosine_similarity(query_vector, vector)
-        if score > 0.0:
+        if score > 0.0 and score >= min_score:
             scores.append((chunk, score))
     
     # 按相似度降序排序

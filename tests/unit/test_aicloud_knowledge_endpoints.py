@@ -26,6 +26,27 @@ def _upload(payload: bytes, filename: str = "doc.txt") -> UploadFile:
     return UploadFile(file=io.BytesIO(payload), filename=filename, size=len(payload))
 
 
+def _chunk(content: str, index: int = 0):
+    return SimpleNamespace(content=content, chunk_index=index, content_hash=f"hash-{index}")
+
+
+class TestFilenameSanitization:
+    def test_strips_posix_and_windows_directories(self):
+        assert api._sanitize_upload_filename("../../evil_test.md") == "evil_test.md"
+        assert api._sanitize_upload_filename(r"C:\tmp\evil.md") == "evil.md"
+
+    @pytest.mark.parametrize("filename", ["", "..", "../", r"C:\\"])
+    def test_rejects_names_without_basename(self, filename):
+        with pytest.raises(HTTPException) as error:
+            api._sanitize_upload_filename(filename)
+        assert error.value.status_code == 400
+
+    def test_rejects_overlong_name(self):
+        with pytest.raises(HTTPException) as error:
+            api._sanitize_upload_filename("a" * 256 + ".md")
+        assert error.value.status_code == 400
+
+
 class TestCurrentUser:
     @pytest.mark.asyncio
     async def test_returns_int_from_sub(self):
@@ -192,6 +213,72 @@ class TestUploadFailures:
         assert doc.error_message == "文档内容为空或无法解析"
 
     @pytest.mark.asyncio
+    async def test_upload_stores_only_basename(self, test_db, monkeypatch, tmp_path):
+        monkeypatch.setattr(api, "KNOWLEDGE_STORAGE_PATH", str(tmp_path))
+        monkeypatch.setattr(api, "parse_document", lambda _path: "")
+        monkeypatch.setattr(api, "chunk_text", lambda *_a, **_k: [])
+
+        with pytest.raises(HTTPException):
+            await api.upload_document(
+                file=_upload(b"data", "../../evil_test.md"),
+                collection="default",
+                description=None,
+                tags=None,
+                chunk_size=500,
+                chunk_overlap=50,
+                db=test_db,
+                user_id=1,
+            )
+
+        doc = (
+            await test_db.execute(
+                select(AicloudKnowledgeDoc).where(
+                    AicloudKnowledgeDoc.filename == "evil_test.md"
+                )
+            )
+        ).scalars().one()
+        assert doc.filename == "evil_test.md"
+
+    @pytest.mark.asyncio
+    async def test_missing_embedding_key_returns_actionable_503(self, test_db, monkeypatch, tmp_path):
+        async def _allow(user_id, db):
+            return None
+
+        async def _embed(chunks, model=None):
+            return [], HTTPException(
+                status_code=401,
+                detail="SiliconFlow API Key 未配置，请在 Settings → API Key 管理中添加（用于文本向量化）",
+            )
+
+        monkeypatch.setattr(api, "check_aicloud_permission", _allow)
+        monkeypatch.setattr(api, "KNOWLEDGE_STORAGE_PATH", str(tmp_path))
+        monkeypatch.setattr(api, "parse_document", lambda _path: "正文" * 50)
+        monkeypatch.setattr(api, "chunk_text", lambda *_a, **_k: [_chunk("块一")])
+        monkeypatch.setattr(api, "embed_chunks_with_error", _embed)
+
+        with pytest.raises(HTTPException) as error:
+            await api.upload_document(
+                file=_upload(b"data", "no-key.txt"),
+                collection="default",
+                description=None,
+                tags=None,
+                chunk_size=500,
+                chunk_overlap=50,
+                db=test_db,
+                user_id=1,
+            )
+
+        assert error.value.status_code == 503
+        assert "API Key" in error.value.detail
+        doc = (
+            await test_db.execute(
+                select(AicloudKnowledgeDoc).where(AicloudKnowledgeDoc.filename == "no-key.txt")
+            )
+        ).scalars().one()
+        assert doc.status == "failed"
+        assert "API Key" in doc.error_message
+
+    @pytest.mark.asyncio
     async def test_failure_status_recording_error_is_swallowed(self, test_db, monkeypatch, tmp_path):
         monkeypatch.setattr(api, "KNOWLEDGE_STORAGE_PATH", str(tmp_path))
 
@@ -257,6 +344,76 @@ class TestUploadFailures:
                 db=MissingLookup(),
                 user_id=1,
             )
+
+
+class TestRetryDocument:
+    @pytest.mark.asyncio
+    async def test_retry_failed_document_reindexes(self, test_db, monkeypatch, tmp_path):
+        source = tmp_path / "retry.txt"
+        source.write_text("可用于重试的正文", encoding="utf-8")
+        doc = AicloudKnowledgeDoc(
+            id="retry-doc",
+            user_id=1,
+            filename="retry.txt",
+            file_type=".txt",
+            file_size=source.stat().st_size,
+            file_path=str(source),
+            status="failed",
+            error_message="文档内容为空或无法解析",
+            chunk_size=500,
+            chunk_overlap=50,
+        )
+        test_db.add(doc)
+        await test_db.commit()
+
+        async def _embed(chunks, model=None):
+            return [(chunks[0], [0.1, 0.2])], None
+
+        monkeypatch.setattr(api, "parse_document", lambda _path: "可用于重试的正文")
+        monkeypatch.setattr(api, "chunk_text", lambda *_a, **_k: [_chunk("块一")])
+        monkeypatch.setattr(api, "embed_chunks_with_error", _embed)
+
+        response = await api.retry_document(
+            doc_id="retry-doc",
+            collection="default",
+            db=test_db,
+            user_id=1,
+        )
+
+        assert response["status"] == "success"
+        assert response["chunk_count"] == 1
+        await test_db.refresh(doc)
+        assert doc.status == "completed"
+        assert doc.error_message is None
+        assert doc.chunk_count == 1
+
+    @pytest.mark.asyncio
+    async def test_retry_missing_source_keeps_failed_state(self, test_db, tmp_path):
+        doc = AicloudKnowledgeDoc(
+            id="missing-doc",
+            user_id=1,
+            filename="missing.txt",
+            file_type=".txt",
+            file_size=0,
+            file_path=str(tmp_path / "missing.txt"),
+            status="failed",
+            error_message="旧错误",
+        )
+        test_db.add(doc)
+        await test_db.commit()
+
+        with pytest.raises(HTTPException) as error:
+            await api.retry_document(
+                doc_id="missing-doc",
+                collection="default",
+                db=test_db,
+                user_id=1,
+            )
+
+        assert error.value.status_code == 404
+        await test_db.refresh(doc)
+        assert doc.status == "failed"
+        assert "源文件不存在" in doc.error_message
 
 
 class TestSearchWithoutCollection:
@@ -325,7 +482,8 @@ class TestListDocuments:
 
         assert result[0]["id"] == "d1"
         assert result[0]["created_at"] is None
-        assert "JOIN" in captured["sql"].upper()
+        assert "EXISTS" in captured["sql"].upper()
+        assert "JOIN" not in captured["sql"].upper()
 
     @pytest.mark.asyncio
     async def test_collection_none_skips_join(self):

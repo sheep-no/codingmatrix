@@ -1,5 +1,6 @@
 """Versioned model context persistence for Agent sessions."""
 
+import re
 import uuid
 from copy import deepcopy
 from dataclasses import dataclass
@@ -22,6 +23,27 @@ from app.services.unified_state_service import (
 MODEL_CONTEXT_TASK_TYPE = "agent_model_context"
 MODEL_CONTEXT_SCHEMA_VERSION = "1"
 MODEL_CONTEXT_TASK_NAMESPACE = uuid.UUID("fe624d7d-bcbf-4b57-9607-0ec582e55b42")
+
+_AGENT_OBJECT_REPR_RE = re.compile(r"^<([\w.]+) object at 0x[0-9A-Fa-f]+>$")
+
+
+def sanitize_agent_label(agent: Any) -> Optional[str]:
+    """Normalize a stored agent identifier to a role/class label.
+
+    Older checkpoints persisted ``str(engineer)`` (a Python object repr). Turn
+    those into a stable class name and leave normal role strings untouched.
+    """
+    if agent is None:
+        return None
+    if not isinstance(agent, str):
+        agent = str(agent)
+    text = agent.strip()
+    if not text:
+        return None
+    match = _AGENT_OBJECT_REPR_RE.match(text)
+    if match:
+        return match.group(1).rsplit(".", 1)[-1]
+    return text
 
 
 @dataclass(frozen=True)
@@ -64,6 +86,7 @@ def merge_model_context(current: Optional[dict[str, Any]], update: dict[str, Any
     for key in ("config_version", "current_model", "current_agent"):
         if key in update:
             merged[key] = update[key]
+    merged["current_agent"] = sanitize_agent_label(merged.get("current_agent"))
 
     if "roles" in update:
         merged["roles"] = dict(update.get("roles") or {})
@@ -122,6 +145,7 @@ async def get_model_context_snapshot(
     context = deepcopy((checkpoint.state_json or {}).get("model_context"))
     if not isinstance(context, dict):
         return None
+    context["current_agent"] = sanitize_agent_label(context.get("current_agent"))
     return ModelContextSnapshot(context=context, revision=int(checkpoint.revision))
 
 
@@ -208,6 +232,7 @@ __all__ = [
     "build_runtime_model_context",
     "get_model_context",
     "get_model_context_snapshot",
+    "sanitize_agent_label",
     "merge_model_context",
     "save_model_context",
 ]

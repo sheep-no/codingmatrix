@@ -16,6 +16,7 @@ PPT API 端点单元测试
 import json
 import os
 import sys
+import time
 import uuid
 
 import pytest
@@ -259,6 +260,10 @@ class TestModifyPpt:
         ppt_id = str(uuid.uuid4())
         _create_pptx_file(tmp_output / f"{ppt_id}.pptx")
         _register_owner(tmp_output, ppt_id)
+        (tmp_output / f"{ppt_id}_slides.json").write_text(
+            '{"title": "季度复盘", "slides": [{"title": "内容页"}]}',
+            encoding="utf-8",
+        )
 
         mock_modify.return_value = {
             "success": True,
@@ -273,7 +278,143 @@ class TestModifyPpt:
         })
         assert resp.status_code == 200
         assert resp.json()["success"] is True
-        assert "task_id" in resp.json()
+        new_task_id = resp.json()["task_id"]
+        assert (tmp_output / f"{new_task_id}_slides.json").exists()
+
+    @patch("app.api.v1.aiGeneratorPptx.persist_get_ppt_quality_report", new_callable=AsyncMock)
+    @patch("app.utils.pptx.visual_modifier.modify_ppt_visual", new_callable=AsyncMock)
+    def test_modify_preserves_source_outline_metadata(
+        self, mock_modify, mock_report, client, tmp_output
+    ):
+        ppt_id = str(uuid.uuid4())
+        _create_pptx_file(tmp_output / f"{ppt_id}.pptx")
+        _register_owner(tmp_output, ppt_id, user_id="1")
+        (tmp_output / f"{ppt_id}_slides.json").write_text(
+            '{"title": "季度复盘", "slides": [{"title": "内容页"}]}',
+            encoding="utf-8",
+        )
+        mock_modify.return_value = {
+            "success": True,
+            "message": "修改完成",
+            "intent": None,
+            "analysis": None,
+            "preview_count": 0,
+        }
+        mock_report.return_value = SimpleNamespace(
+            outline_id="outline-source",
+            outline_version=3,
+            quality_mode="refined",
+        )
+        app.dependency_overrides[verify_token] = lambda: {"sub": "1", "role": "user"}
+
+        resp = client.post(f"/api/v1/pptx/{ppt_id}/modify", json={
+            "user_input": "把标题改成红色",
+        })
+
+        assert resp.status_code == 200
+        new_task_id = resp.json()["task_id"]
+        copied = json.loads((tmp_output / f"{new_task_id}_slides.json").read_text(encoding="utf-8"))
+        assert copied["outline_id"] == "outline-source"
+        assert copied["outline_version"] == 3
+        assert copied["quality_mode"] == "refined"
+
+    @patch("app.api.v1.aiGeneratorPptx.persist_get_ppt_quality_report", new_callable=AsyncMock)
+    @patch("app.utils.pptx.visual_modifier.modify_ppt_visual", new_callable=AsyncMock)
+    def test_direct_modify_updates_snapshot_content(
+        self, mock_modify, mock_report, client, tmp_output
+    ):
+        ppt_id = str(uuid.uuid4())
+        _create_pptx_file(tmp_output / f"{ppt_id}.pptx")
+        _register_owner(tmp_output, ppt_id, user_id="1")
+        (tmp_output / f"{ppt_id}_slides.json").write_text(
+            json.dumps({
+                "title": "季度复盘",
+                "slides": [{
+                    "id": "slide-2",
+                    "title": "原内容页",
+                    "content_blocks": [{"content": "原正文"}],
+                }],
+            }),
+            encoding="utf-8",
+        )
+        mock_modify.return_value = {
+            "success": True,
+            "message": "修改完成",
+            "intent": None,
+            "analysis": None,
+            "preview_count": 0,
+        }
+        mock_report.return_value = SimpleNamespace(
+            outline_id="outline-source",
+            outline_version=3,
+            quality_mode="standard",
+        )
+        app.dependency_overrides[verify_token] = lambda: {"sub": "1", "role": "user"}
+
+        resp = client.post(f"/api/v1/pptx/{ppt_id}/modify", json={
+            "user_input": "第2页：把标题改成「新的内容页」",
+            "analyze_before_modify": False,
+        })
+
+        assert resp.status_code == 200
+        new_task_id = resp.json()["task_id"]
+        copied = json.loads((tmp_output / f"{new_task_id}_slides.json").read_text(encoding="utf-8"))
+        assert copied["slides"][0]["title"] == "新的内容页"
+
+    def test_derived_quality_report_uses_snapshot_outline_metadata(
+        self, client, tmp_output, sample_outline
+    ):
+        from app.api.v1 import aiGeneratorPptx as pptx
+
+        ppt_id = str(uuid.uuid4())
+        _register_owner(tmp_output, ppt_id)
+        (tmp_output / f"{ppt_id}_slides.json").write_text(
+            json.dumps({
+                "outline_id": "outline-source",
+                "outline_version": 2,
+                "quality_mode": "refined",
+                "slides": sample_outline["slides"],
+            }),
+            encoding="utf-8",
+        )
+
+        report = pptx._derive_quality_report(ppt_id, {"sub": "test_user"})
+
+        assert report["outline_id"] == "outline-source"
+        assert report["outline_version"] == 2
+        assert report["quality_mode"] == "refined"
+
+    def test_derived_quality_report_keeps_missing_outline_empty(
+        self, client, tmp_output
+    ):
+        from app.api.v1 import aiGeneratorPptx as pptx
+
+        ppt_id = str(uuid.uuid4())
+        _register_owner(tmp_output, ppt_id)
+        (tmp_output / f"{ppt_id}_slides.json").write_text(
+            json.dumps({
+                "title": "无大纲旧成品",
+                "slides": [{
+                    "id": "slide-1",
+                    "title": "封面",
+                    "content_blocks": [{"content": "封面副标题"}],
+                }],
+            }),
+            encoding="utf-8",
+        )
+
+        report = pptx._derive_quality_report(ppt_id, {"sub": "test_user"})
+
+        assert report["outline_id"] is None
+
+    def test_modify_rejects_blank_input(self, client, tmp_output):
+        ppt_id = str(uuid.uuid4())
+        _create_pptx_file(tmp_output / f"{ppt_id}.pptx")
+        _register_owner(tmp_output, ppt_id)
+
+        resp = client.post(f"/api/v1/pptx/{ppt_id}/modify", json={"user_input": "   "})
+
+        assert resp.status_code == 400
 
     def test_modify_pptx_not_found(self, client, tmp_output):
         resp = client.post(f"/api/v1/pptx/{uuid.uuid4()}/modify", json={
@@ -331,10 +472,52 @@ class TestAnalyzePpt:
         resp = client.get(f"/api/v1/pptx/{ppt_id}/analyze")
         assert resp.status_code == 200
         assert resp.json()["success"] is True
+        call_kwargs = mock_analyze.call_args.kwargs
+        assert call_kwargs["start_slide"] == 1
+        assert call_kwargs["max_slides"] == 2
+        assert resp.json()["page_size"] == 2
+
+    @patch("app.utils.pptx.visual_modifier.analyze_ppt_for_modification", new_callable=AsyncMock)
+    def test_analyze_custom_page_and_cap(self, mock_analyze, client, tmp_output):
+        ppt_id = str(uuid.uuid4())
+        _create_pptx_file(tmp_output / f"{ppt_id}.pptx")
+        _register_owner(tmp_output, ppt_id)
+        mock_analyze.return_value = {"success": True}
+
+        resp = client.get(
+            f"/api/v1/pptx/{ppt_id}/analyze?start_slide=3&max_slides=99"
+        )
+
+        assert resp.status_code == 200
+        call_kwargs = mock_analyze.call_args.kwargs
+        assert call_kwargs["start_slide"] == 3
+        assert call_kwargs["max_slides"] == 2
 
     def test_analyze_not_found(self, client, tmp_output):
         resp = client.get(f"/api/v1/pptx/{uuid.uuid4()}/analyze")
         assert resp.status_code == 404
+
+    def test_analyze_timeout_returns_readable_504(self, client, tmp_output, monkeypatch):
+        import asyncio
+
+        import app.api.v1.aiGeneratorPptx as pptx_module
+
+        ppt_id = str(uuid.uuid4())
+        _create_pptx_file(tmp_output / f"{ppt_id}.pptx")
+        _register_owner(tmp_output, ppt_id)
+
+        async def _slow(**_kwargs):
+            await asyncio.sleep(1)
+
+        monkeypatch.setattr(
+            "app.utils.pptx.visual_modifier.analyze_ppt_for_modification", _slow
+        )
+        monkeypatch.setattr(pptx_module, "PPT_ANALYZE_TIMEOUT_SECONDS", 0.05)
+
+        resp = client.get(f"/api/v1/pptx/{ppt_id}/analyze")
+
+        assert resp.status_code == 504
+        assert "分析超时" in resp.json()["message"]
 
     @patch("app.utils.pptx.visual_modifier.analyze_ppt_for_modification", new_callable=AsyncMock)
     def test_analyze_with_slide_number(self, mock_analyze, client, tmp_output):
@@ -411,7 +594,8 @@ class TestListHistory:
         assert record["task_id"] == ppt_id
         assert record["ppt_id"] == ppt_id
         assert record["id"] == ppt_id
-        assert record["slide_count"] == 3
+        # 3 页内容 + 封面，历史展示成品总页数
+        assert record["slide_count"] == 4
         assert record["file_size_bytes"] > 0
         assert record["created_at"]
         assert record["status"] == "completed"
@@ -437,6 +621,37 @@ class TestListHistory:
         assert data["total"] == 3
         assert len(data["records"]) == 2
 
+    def test_history_limit_caps_records(self, client, tmp_output, sample_outline):
+        for _ in range(5):
+            ppt_id = str(uuid.uuid4())
+            with open(tmp_output / f"{ppt_id}_slides.json", "w") as f:
+                json.dump(sample_outline["slides"], f)
+            _register_owner(tmp_output, ppt_id)
+
+        data = client.get("/api/v1/pptx/history?limit=2").json()
+        assert data["total"] == 5
+        assert len(data["records"]) == 2
+
+    def test_history_orders_by_time_and_limit_keeps_page(
+        self, client, tmp_output, sample_outline
+    ):
+        task_ids = []
+        for index in range(4):
+            ppt_id = str(uuid.uuid4())
+            task_ids.append(ppt_id)
+            snapshot = tmp_output / f"{ppt_id}_slides.json"
+            with open(snapshot, "w") as f:
+                json.dump(sample_outline["slides"], f)
+            os.utime(snapshot, (1_700_000_000 + index, 1_700_000_000 + index))
+            _register_owner(tmp_output, ppt_id)
+
+        first_page = client.get("/api/v1/pptx/history?limit=2&page=1").json()
+        second_page = client.get("/api/v1/pptx/history?limit=2&page=2").json()
+
+        expected = task_ids[::-1]
+        assert [r["task_id"] for r in first_page["records"]] == expected[:2]
+        assert [r["task_id"] for r in second_page["records"]] == expected[2:]
+
     def test_history_without_pptx_has_no_download_url(
         self, client, tmp_output, sample_outline
     ):
@@ -449,6 +664,105 @@ class TestListHistory:
         assert record["status"] == "failed"
         assert record["file_size_bytes"] == 0
         assert record["download_url"] is None
+
+    def test_history_prefers_running_task_status(
+        self, client, tmp_output, sample_outline, monkeypatch
+    ):
+        ppt_id = str(uuid.uuid4())
+        with open(tmp_output / f"{ppt_id}_slides.json", "w") as f:
+            json.dump(sample_outline["slides"], f)
+        _register_owner(tmp_output, ppt_id)
+
+        async def _statuses(_db, task_ids, _user_id):
+            assert ppt_id in task_ids
+            return {
+                ppt_id: {
+                    "status": "running",
+                    "error_message": None,
+                    "progress": 20,
+                    "progress_message": "正在生成 PPT 大纲...",
+                }
+            }
+
+        monkeypatch.setattr(
+            "app.api.v1.aiGeneratorPptx._load_ppt_task_statuses",
+            _statuses,
+        )
+
+        record = client.get("/api/v1/pptx/history").json()["records"][0]
+        assert record["status"] == "running"
+        assert record["has_file"] is False
+        assert record["progress"] == 20
+        assert record["progress_message"] == "正在生成 PPT 大纲..."
+        assert record["download_url"] is None
+
+    def test_history_exposes_outline_metadata(
+        self, client, tmp_output, sample_outline, monkeypatch
+    ):
+        ppt_id = str(uuid.uuid4())
+        with open(tmp_output / f"{ppt_id}_slides.json", "w") as f:
+            json.dump(sample_outline["slides"], f)
+        _register_owner(tmp_output, ppt_id)
+
+        async def _statuses(_db, _task_ids, _user_id):
+            return {
+                ppt_id: {
+                    "status": "success",
+                    "error_message": None,
+                    "progress": 100,
+                    "progress_message": "生成完成",
+                    "outline_id": "outline-history",
+                    "outline_version": 2,
+                }
+            }
+
+        monkeypatch.setattr(
+            "app.api.v1.aiGeneratorPptx._load_ppt_task_statuses",
+            _statuses,
+        )
+
+        record = client.get(f"/api/v1/pptx/history/{ppt_id}").json()
+        assert record["outline_id"] == "outline-history"
+        assert record["outline_version"] == 2
+
+    def test_history_exposes_failed_task_error(
+        self, client, tmp_output, sample_outline, monkeypatch
+    ):
+        ppt_id = str(uuid.uuid4())
+        with open(tmp_output / f"{ppt_id}_slides.json", "w") as f:
+            json.dump(sample_outline["slides"], f)
+        _register_owner(tmp_output, ppt_id)
+
+        async def _statuses(_db, _task_ids, _user_id):
+            return {
+                ppt_id: {
+                    "status": "failed",
+                    "error_message": "模型调用失败",
+                    "progress": 20,
+                    "progress_message": "PPT 生成失败",
+                }
+            }
+
+        monkeypatch.setattr(
+            "app.api.v1.aiGeneratorPptx._load_ppt_task_statuses",
+            _statuses,
+        )
+
+        record = client.get(f"/api/v1/pptx/history/{ppt_id}").json()
+        assert record["status"] == "failed"
+        assert record["error_message"] == "模型调用失败"
+
+    def test_history_hides_prompt_sized_legacy_title(self, client, tmp_output):
+        ppt_id = str(uuid.uuid4())
+        with open(tmp_output / f"{ppt_id}_slides.json", "w", encoding="utf-8") as f:
+            json.dump(
+                [{"title": "已有 PPT 大纲内容：" + "x" * 300, "content": ["a"]}],
+                f,
+            )
+        _register_owner(tmp_output, ppt_id)
+
+        record = client.get("/api/v1/pptx/history").json()["records"][0]
+        assert record["title"] == "未命名"
 
 
 # ===========================================================================
@@ -479,7 +793,8 @@ class TestPptHistoryDetail:
         assert data["ppt_id"] == ppt_id
         assert data["task_id"] == ppt_id
         assert data["title"] == "Kubernetes 基础架构概览"
-        assert data["slide_count"] == 3
+        # 3 页内容 + 封面，历史展示成品总页数
+        assert data["slide_count"] == 4
         assert data["file_size_bytes"] > 0
         assert data["created_at"]
         assert data["status"] == "completed"
@@ -539,6 +854,40 @@ class TestDeleteHistory:
         assert not (tmp_output / f"{ppt_id}.html").exists()
         assert not (tmp_output / f"{ppt_id}.md").exists()
 
+    def test_delete_can_be_restored(self, client, tmp_output, sample_outline):
+        ppt_id = str(uuid.uuid4())
+        with open(tmp_output / f"{ppt_id}_slides.json", "w") as f:
+            json.dump(sample_outline["slides"], f)
+        _create_pptx_file(tmp_output / f"{ppt_id}.pptx")
+        _register_owner(tmp_output, ppt_id)
+
+        deleted = client.delete(f"/api/v1/pptx/history/{ppt_id}")
+        trash_id = deleted.json()["trash_id"]
+        assert not (tmp_output / f"{ppt_id}_slides.json").exists()
+
+        restored = client.post(f"/api/v1/pptx/history/restore/{trash_id}")
+        assert restored.status_code == 200
+        assert restored.json()["task_id"] == ppt_id
+        assert (tmp_output / f"{ppt_id}_slides.json").exists()
+        assert (tmp_output / f"{ppt_id}.pptx").exists()
+        assert (tmp_output / ".owners" / f"{ppt_id}.json").exists()
+
+    def test_delete_purges_expired_trash(self, client, tmp_output, sample_outline):
+        expired_trash = tmp_output / ".trash" / ("a" * 32)
+        expired_trash.mkdir(parents=True)
+        (expired_trash / "stale.pptx").write_bytes(b"stale")
+        old_mtime = time.time() - 25 * 60 * 60
+        os.utime(expired_trash, (old_mtime, old_mtime))
+
+        ppt_id = str(uuid.uuid4())
+        with open(tmp_output / f"{ppt_id}_slides.json", "w") as f:
+            json.dump(sample_outline["slides"], f)
+        _register_owner(tmp_output, ppt_id)
+
+        resp = client.delete(f"/api/v1/pptx/history/{ppt_id}")
+        assert resp.status_code == 200
+        assert not expired_trash.exists()
+
 
 # ===========================================================================
 # 9. GET /api/v1/pptx/history/stats
@@ -566,6 +915,51 @@ class TestPptStats:
         data = resp.json()
         assert data["total"] == 1
         assert data["completed"] == 1
+
+    def test_stats_never_counts_completed_above_total(self, client, tmp_output, sample_outline):
+        slides_only = str(uuid.uuid4())
+        pptx_only = str(uuid.uuid4())
+        with open(tmp_output / f"{slides_only}_slides.json", "w") as f:
+            json.dump(sample_outline["slides"], f)
+        _create_pptx_file(tmp_output / f"{pptx_only}.pptx")
+        _register_owner(tmp_output, slides_only)
+        _register_owner(tmp_output, pptx_only)
+
+        data = client.get("/api/v1/pptx/history/stats").json()
+
+        assert data["total"] == 1
+        assert data["completed"] == 0
+        assert data["failed"] == 1
+        assert data["completed"] <= data["total"]
+
+    def test_stats_counts_running_separately(
+        self, client, tmp_output, sample_outline, monkeypatch
+    ):
+        ppt_id = str(uuid.uuid4())
+        with open(tmp_output / f"{ppt_id}_slides.json", "w") as f:
+            json.dump(sample_outline["slides"], f)
+        _register_owner(tmp_output, ppt_id)
+
+        async def _statuses(_db, _task_ids, _user_id):
+            return {
+                ppt_id: {
+                    "status": "running",
+                    "error_message": None,
+                    "progress": 40,
+                    "progress_message": "正在渲染页面",
+                }
+            }
+
+        monkeypatch.setattr(
+            "app.api.v1.aiGeneratorPptx._load_ppt_task_statuses",
+            _statuses,
+        )
+
+        data = client.get("/api/v1/pptx/history/stats").json()
+        assert data["total"] == 1
+        assert data["completed"] == 0
+        assert data["failed"] == 0
+        assert data["running"] == 1
 
 
 # ===========================================================================

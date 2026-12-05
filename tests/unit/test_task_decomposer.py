@@ -46,6 +46,13 @@ class TestPromptBuilding:
         assert "chart_generation" in prompt
         assert "file_processing" in prompt
 
+    def test_prompt_includes_file_operation_contract(self):
+        """提示词内嵌文件操作白名单，避免模型生成 create 等别名。"""
+        prompt = TaskDecomposer()._build_prompt("创建文件")
+
+        assert "read, write, copy, move, delete, create_dir, list_dir" in prompt
+        assert "create/mkdir/ls" in prompt
+
 
 class TestResponseParsing:
     """测试响应解析"""
@@ -81,6 +88,31 @@ class TestResponseParsing:
         assert task_graph.nodes[1].id == "node_2"
         assert task_graph.nodes[1].type == TaskType.CODE_EXECUTION
         assert "node_1" in task_graph.nodes[1].depends_on
+
+    def test_parse_normalizes_file_operation_alias(self):
+        """拆解阶段把 create 归一化为 write，执行阶段不再报非法操作。"""
+        decomposer = TaskDecomposer()
+
+        mock_response = MagicMock()
+        mock_response.choices = [MagicMock()]
+        mock_response.choices[0].message.content = json.dumps({
+            "nodes": [
+                {
+                    "id": "node_1",
+                    "type": "file_processing",
+                    "params": {
+                        "operation": "create",
+                        "path": "hello.txt",
+                        "content": "hi",
+                    },
+                    "depends_on": [],
+                }
+            ]
+        })
+
+        task_graph = decomposer._parse_response(mock_response, "创建文件")
+
+        assert task_graph.nodes[0].params["operation"] == "write"
 
     def test_parse_json_with_fenced_code(self):
         """解析带代码块的 JSON"""

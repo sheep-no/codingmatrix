@@ -109,6 +109,19 @@ class TestCustomTemplateUpload:
         saved = json.loads(config_path.read_text(encoding="utf-8"))
         assert saved["template_id"] == "custom_user_upload"
 
+    def test_corrupt_upload_is_rejected_and_cleaned(self, tmp_path):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/v1/pptx/templates/upload",
+            files={"file": ("bad.pptx", b"not-a-zip", "application/octet-stream")},
+            data={"name": "坏模板", "description": ""},
+        )
+
+        assert resp.status_code == 400
+        assert resp.json()["message"] == "PPTX 模板无效或已损坏，请上传可正常打开的模板文件"
+        template_dir = tmp_path / "configs" / "ppt" / "custom_templates"
+        assert list(template_dir.iterdir()) == []
+
     def test_to_dict_is_json_serializable_with_enum_values(self):
         config = _sample_config()
         config.layouts = {TemplateCategory.BUSINESS: {"recommended_type": "title_content"}}
@@ -177,3 +190,61 @@ class TestSizeIntent:
             for para in shape.text_frame.paragraphs
         ]
         assert Pt(24) in sizes
+
+
+class TestContentIntent:
+    """标题/正文替换意图应被识别并真正改写文本。"""
+
+    def test_title_content_intent_carries_value(self):
+        intent = ModifyIntentParser().parse("把第2页标题改成 Q2 行动项")
+        content_targets = [t for t in intent.targets if t.property_name == "content"]
+        assert content_targets
+        assert content_targets[0].slide_number == 2
+        assert content_targets[0].element_type == "title"
+        assert content_targets[0].property_value == "Q2 行动项"
+
+    def test_title_content_applied_end_to_end(self, tmp_path):
+        src = tmp_path / "in.pptx"
+        dst = tmp_path / "out.pptx"
+        src.write_bytes(_save_minimal_pptx_bytes())
+
+        intent = ModifyIntentParser().parse("把第1页标题改成 Q2 行动项")
+        assert PPTModifier(str(src)).apply_modifications(intent, str(dst)) is True
+
+        prs = Presentation(str(dst))
+        assert prs.slides[0].shapes.title.text == "Q2 行动项"
+
+    def test_layout_phrase_is_not_treated_as_content(self):
+        intent = ModifyIntentParser().parse("把第2页标题布局改成居中")
+        assert all(t.property_name != "content" for t in intent.targets)
+
+    def test_only_largest_text_box_is_treated_as_title(self, tmp_path):
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+
+        def add_text(text, top, size, bold):
+            box = slide.shapes.add_textbox(0, top, 4000000, 500000)
+            run = box.text_frame.paragraphs[0].add_run()
+            run.text = text
+            run.font.size = Pt(size)
+            run.font.bold = bold
+
+        add_text("第二章：人工智能概念", 0, 28, True)
+        add_text("机器学习通过数据训练实现智能决策。", 2000000, 18, True)
+        add_text("人工智能技术正在快速迭代与升级。", 2600000, 18, True)
+
+        src = tmp_path / "in.pptx"
+        dst = tmp_path / "out.pptx"
+        prs.save(str(src))
+
+        intent = ModifyIntentParser().parse("把第1页标题改成 Q2 行动项")
+        assert PPTModifier(str(src)).apply_modifications(intent, str(dst)) is True
+
+        texts = [
+            shape.text_frame.text
+            for shape in Presentation(str(dst)).slides[0].shapes
+            if shape.has_text_frame
+        ]
+        assert texts[0] == "Q2 行动项"
+        assert "机器学习通过数据训练实现智能决策。" in texts
+        assert "人工智能技术正在快速迭代与升级。" in texts

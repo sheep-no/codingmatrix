@@ -71,9 +71,18 @@ class OrchestratorAgent(
         # 保存原始相对路径（给 LLM 看的，存到 progress 事件中）
         self._relative_output_dir = str(output_dir)
         self.output_dir = Path(output_dir)
-        # 相对路径（如 "1/xxx"）解析到 PROJECTS_BASE_DIR 下，作为实际写入目录
-        if not self.output_dir.is_absolute() and not str(self.output_dir).startswith("./projects"):
-            self.output_dir = Path(PROJECTS_BASE_DIR) / self.output_dir
+        # 相对路径（如 "1/xxx"、"projects/1/xxx"）统一解析到 PROJECTS_BASE_DIR 下。
+        # Path("./projects/x") 的字符串是 "projects/x"，必须先归一化前缀，
+        # 否则会拼成 projects/projects/x。
+        if not self.output_dir.is_absolute():
+            relative = str(self.output_dir).replace("\\", "/")
+            while relative.startswith("./"):
+                relative = relative[2:]
+            if relative == "projects":
+                relative = ""
+            elif relative.startswith("projects/"):
+                relative = relative[len("projects/"):]
+            self.output_dir = Path(PROJECTS_BASE_DIR) / relative
         self.enable_review = enable_review
         self.enable_validation = enable_validation
         self.enable_error_recovery = enable_error_recovery

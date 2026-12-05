@@ -131,7 +131,51 @@ async def test_rate_limit_retry_after_consistent(monkeypatch):
 
     header_retry_after = dict(start["headers"])[b"retry-after"].decode()
     assert start["status"] == 429
-    assert body["retry_after"] == int(header_retry_after) == 60
+    assert body["code"] == "RATE_LIMITED"
+    assert body["details"]["retry_after"] == int(header_retry_after) == 60
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_success_headers_use_most_restrictive_tier(monkeypatch):
+    """成功响应头应反映最紧的一档配额，避免端点 60 覆盖用户 50。"""
+    monkeypatch.setattr(
+        rate_limiter,
+        "check_multi_tier",
+        lambda *args, **kwargs: (False, "", 0, 0),
+    )
+    monkeypatch.setattr(
+        rate_limiter,
+        "get_usage",
+        lambda *args, **kwargs: [
+            (RateLimitTier.GLOBAL, 1, 1000, 60),
+            (RateLimitTier.USER, 49, 50, 60),
+            (RateLimitTier.ENDPOINT, 10, 60, 60),
+        ],
+    )
+
+    async def dummy_app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    middleware = RateLimitMiddleware(dummy_app)
+    messages = []
+
+    async def send(message):
+        messages.append(message)
+
+    scope = {
+        "type": "http",
+        "path": "/api/v1/code/execute",
+        "headers": [],
+        "client": ("1.2.3.4", 1234),
+    }
+
+    await middleware(scope, lambda: None, send)
+
+    headers = dict(messages[0]["headers"])
+    assert headers[b"x-ratelimit-limit"] == b"50"
+    assert headers[b"x-ratelimit-remaining"] == b"1"
+    assert headers[b"x-ratelimit-tier"] == b"user"
 
 
 @pytest.mark.asyncio

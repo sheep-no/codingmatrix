@@ -232,6 +232,7 @@ class _Harness(SpecFirstGenerateMixin):
         self.refinement = _FakeRefinementLoop()
         self.cross = _FakeCrossValidator()
         self.validation_calls = 0
+        self.last_validation_results = None
         self.progress_events = []
         self.association = SimpleNamespace(
             skipped=True,
@@ -303,6 +304,7 @@ class _Harness(SpecFirstGenerateMixin):
         pass
 
     def _report_validation_results(self, _results):
+        self.last_validation_results = _results
         self.validation_calls += 1
 
     def _report_current_cost(self):
@@ -432,6 +434,8 @@ async def test_generate_with_spec_first_static_happy_path(tmp_path, monkeypatch)
 
     assert result["success"] is True
     assert result["total_files_created"] == 1
+    # 会话列表用 files_total 展示完成度，必须与规划文件数一致，不能恒 0。
+    assert result["total_files"] >= result["total_files_created"] >= 1
     assert (tmp_path / "app" / "main.py").exists()
     assert result["models_used"]["backend"] == "back"
     assert harness.validation_calls == 0
@@ -465,6 +469,96 @@ async def test_generate_with_spec_first_runs_validation_when_enabled(tmp_path, m
 
     assert harness.validation_calls == 1
     assert result["validation"]["is_valid"] is True
+    # 云端 never run tests: the event must say so instead of claiming all passed
+    assert harness.last_validation_results["runtime_verified"] is False
+    assert harness.last_validation_results["static_passed"] is True
+    assert harness.last_validation_results["passed"] is False
+    assert harness.last_validation_results["status"] == "partial"
+    assert result["validation"]["passed"] is False
+    assert result["validation"]["status"] in {"partial", "failed"}
+    # 静态通过但运行时未执行属于「部分完成」，done 不能再报 success=true，
+    # 否则前端会显示「项目生成完成 100%」而忽略未运行的测试。
+    assert result["success"] is False
+    assert result["validation_pending"] is True
+    assert result["validation_status"] == "partial"
+    runtime_check = next(
+        check
+        for check in harness.last_validation_results["checks"]
+        if check.get("status") == "skipped"
+    )
+    assert "测试" in runtime_check["message"]
+
+
+@pytest.mark.asyncio
+async def test_generate_with_spec_first_validation_failure_reports_failed(tmp_path, monkeypatch):
+    harness = _Harness(tmp_path)
+    harness.enable_validation = True
+
+    async def _invalid_validation():
+        return {
+            "is_valid": False,
+            "score": 0,
+            "syntax_errors": ["main.py: invalid syntax"],
+        }
+
+    harness.validator = SimpleNamespace(run_full_validation=_invalid_validation)
+    _patch_generation_collaborators(monkeypatch, harness)
+    _fake_integrity(monkeypatch)
+
+    await harness.generate_with_spec_first("做一个后端服务")
+
+    event = harness.last_validation_results
+    assert event["static_passed"] is False
+    assert event["passed"] is False
+    assert event["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_generate_with_spec_first_marks_result_failed_when_static_validation_fails(
+    tmp_path, monkeypatch
+):
+    harness = _Harness(tmp_path)
+    harness.enable_validation = True
+
+    async def _invalid_validation():
+        return {
+            "is_valid": False,
+            "score": 0,
+            "cross_file_errors": [
+                "跨文件引用: test_hello.py 访问了 'hello' 未导出的属性 '_get_storage_path'"
+            ],
+        }
+
+    harness.validator = SimpleNamespace(run_full_validation=_invalid_validation)
+    _patch_generation_collaborators(monkeypatch, harness)
+    _fake_integrity(monkeypatch)
+
+    result = await harness.generate_with_spec_first("做一个后端服务")
+
+    # 文件写成功了，但静态校验失败时不能再报 success=true，否则外层
+    # 会显示「项目生成完成」并丢掉验证问题。
+    assert result["success"] is False
+    assert result["validation_failed"] is True
+    assert result["validation"]["status"] == "failed"
+    assert any("项目验证未通过" in error for error in result["errors"])
+
+
+@pytest.mark.asyncio
+async def test_generate_with_spec_first_files_payload_matches_disk(tmp_path, monkeypatch):
+    harness = _Harness(tmp_path)
+    _patch_generation_collaborators(monkeypatch, harness)
+    _fake_integrity(monkeypatch)
+
+    result = await harness.generate_with_spec_first("做一个后端服务")
+
+    payload_paths = [item["path"] for item in result["files"]]
+    disk_paths = sorted(
+        str(path.relative_to(tmp_path))
+        for path in tmp_path.rglob("*")
+        if path.is_file() and path.suffix != ".json"
+    )
+    assert payload_paths == disk_paths
+    assert result["total_files_created"] == len(disk_paths)
 
 
 async def _full_validation():
@@ -513,6 +607,26 @@ async def test_generate_with_spec_first_uses_cache_and_specs(tmp_path, monkeypat
     assert harness.spec_cache.saved is not None
     assert harness.spec_cache.saved["requirement"] == "做一个后端服务"
     assert any(event[0] == "cache_hit" for event in harness.progress_events)
+
+
+@pytest.mark.asyncio
+async def test_generate_with_spec_first_discards_cache_missing_requested_tests(tmp_path, monkeypatch):
+    # 线上曾复用一条「需求要求测试、计划只有 hello.py」的旧缓存，直接漏产测试文件
+    cached = SimpleNamespace(
+        requirement_hash="poisoned",
+        specs={},
+        architecture={"language": "python", "file_plan": [{"path": "hello.py"}]},
+        file_plan=[{"path": "hello.py"}],
+        dependency_graph=None,
+    )
+    harness = _Harness(tmp_path)
+    harness.spec_cache = _FakeSpecCache(cached=cached)
+    _patch_generation_collaborators(monkeypatch, harness)
+    _fake_integrity(monkeypatch)
+
+    await harness.generate_with_spec_first("创建 hello.py，并写一个测试验证输出")
+
+    assert not any(event[0] == "cache_hit" for event in harness.progress_events)
 
 
 @pytest.mark.asyncio
@@ -730,6 +844,7 @@ async def test_generate_with_spec_first_dynamic_topology_result(tmp_path, monkey
 
     assert result["success"] is True
     assert result["total_files_created"] == 3
+    assert result["total_files"] >= 3
     assert result["total_files_skipped"] == 1
 
 
@@ -1254,6 +1369,36 @@ async def test_dynamic_topology_happy_path(tmp_path, monkeypatch):
     assert result["success"] is True
     assert result["total_files_created"] == 1
     assert (tmp_path / "app" / "main.py").exists()
+
+
+@pytest.mark.asyncio
+async def test_dynamic_topology_maps_scheduler_events_to_generation_steps(tmp_path, monkeypatch):
+    """调度器的 start/completed 必须折算为文件生成步骤，否则整体进度不再推进。"""
+    harness = _dynamic_harness(tmp_path)
+    _patch_generation_collaborators(monkeypatch, harness)
+    _fake_integrity(monkeypatch)
+
+    class _ProgressingScheduler(_FakeScheduler):
+        async def run(self, file_generator, progress_report):
+            for index, path in enumerate(self.nodes):
+                progress_report("start", path, index, len(self.nodes))
+                try:
+                    await file_generator(path, {}, None)
+                except Exception:
+                    self.failed.append(path)
+                progress_report("completed", path, index + 1, len(self.nodes))
+            return {"failed_files": list(self.failed)}
+
+    monkeypatch.setattr(module, "TopologyScheduler", _ProgressingScheduler)
+    _FakeScheduler.failed = []
+
+    await harness.generate_with_spec_first("做一个后端服务")
+
+    steps = [event[0] for event in harness.progress_events]
+    assert "generating_file" in steps
+    assert "file_generated" in steps
+    assert "start" not in steps
+    assert "completed" not in steps
 
 
 @pytest.mark.asyncio

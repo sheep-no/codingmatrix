@@ -42,7 +42,8 @@ async def test_register_concurrent_email_conflict_returns_400():
     db = _FakeDB(flush_error=IntegrityError("INSERT", {}, Exception("duplicate")))
     body = UserRegister(email="dup@example.com", password="Test1234!", username="dup")
 
-    with patch.object(auth, "check_email_exists", AsyncMock(return_value=False)):
+    with patch.object(auth, "check_email_exists", AsyncMock(return_value=False)), \
+            patch.object(auth, "check_username_exists", AsyncMock(return_value=False)):
         with pytest.raises(HTTPException) as exc:
             await auth.register(body=body, db=db, csrf="ok")
 

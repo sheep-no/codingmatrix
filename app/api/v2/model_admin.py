@@ -14,6 +14,7 @@
 - PUT    /api/v2/model-config/agent/role  - 更新角色模型
 """
 
+import asyncio
 import logging
 from datetime import datetime
 from typing import List
@@ -79,6 +80,18 @@ async def switch_default_model(
             detail=f"模型 {request.model_id} 不存在，可用模型：{', '.join(MODEL_REGISTRY.keys())}"
         )
 
+    from app.services.model_config_manager import get_model_config_manager
+
+    configured = get_model_config_manager().get_model(request.model_id)
+    if configured is not None and configured.model_type != "chat":
+        raise HTTPException(
+            status_code=400,
+            detail=f"模型 {request.model_id} 不是对话模型，无法设为聊天默认模型",
+        )
+
+    if not await _persist_default_model(request.model_id):
+        raise HTTPException(status_code=500, detail="保存默认模型失败")
+
     import app.api.v1.model_manager as mm
     mm._runtime_default_model = request.model_id
 
@@ -88,6 +101,16 @@ async def switch_default_model(
         "message": f"默认模型已切换为 {model.name}",
         "new_default": request.model_id
     }
+
+
+async def _persist_default_model(model_id: str) -> bool:
+    """把默认模型写入统一配置，进程重启后仍然生效。"""
+    from app.services.model_config_manager import get_model_config_manager
+
+    manager = get_model_config_manager()
+    if manager.get_model(model_id) is None:
+        return False
+    return await asyncio.to_thread(manager.update_default, "chat", model_id)
 
 
 # ==================== Agent 模型配置管理 ====================

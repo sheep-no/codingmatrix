@@ -167,6 +167,58 @@ def test_care_policy_keeps_text_and_adds_work_options():
     assert updated.degraded_capabilities == ["structured_output"]
 
 
+def test_care_policy_does_not_wrap_degraded_fallback_text():
+    """兜底文案不应再拼关怀前缀与工作选项，避免自相矛盾的回复。"""
+    turn = CompanionTurn(
+        assistant_text="小柔刚才走神了，再说一遍好吗？",
+        degraded_capabilities=["structured_output"],
+    )
+    result = ClassificationResult(
+        emotion=EmotionState(label="sad", intensity=0.8, confidence=0.9),
+        intent=IntentState(label="task_blocked", confidence=0.9),
+        model="classifier",
+        calls=1,
+    )
+
+    updated = apply_companion_policy(turn, result)
+
+    assert updated.assistant_text == "小柔刚才走神了，再说一遍好吗？"
+    assert "你可以选择" not in updated.assistant_text
+    assert updated.response_style == "neutral"
+
+
+def test_care_work_options_avoid_agent_task_wording():
+    turn = CompanionTurn(assistant_text="我在听。")
+    result = ClassificationResult(
+        emotion=EmotionState(label="sad", intensity=0.8, confidence=0.9),
+        intent=IntentState(label="task_blocked", confidence=0.9),
+        model="classifier",
+        calls=1,
+    )
+
+    updated = apply_companion_policy(turn, result)
+
+    assert all("阻塞" not in option for option in updated.work_options)
+    assert "我在听" in updated.assistant_text
+
+
+@pytest.mark.parametrize("emotion", ["sad", "anxious", "stressed", "tired", "angry", "overwhelmed"])
+def test_care_reply_avoids_agent_failure_phrases(emotion):
+    turn = CompanionTurn(assistant_text="我在听你慢慢说。")
+    result = ClassificationResult(
+        emotion=EmotionState(label=emotion, intensity=0.8, confidence=0.9),
+        intent=IntentState(label="task_blocked", confidence=0.9),
+        model="classifier",
+        calls=1,
+    )
+
+    updated = apply_companion_policy(turn, result)
+
+    for phrase in ("暂时没能整理好", "当前阻塞点", "暂停一分钟调整状态", "调整状态"):
+        assert phrase not in updated.assistant_text
+        assert all(phrase not in option for option in updated.work_options)
+
+
 @pytest.mark.parametrize(
     "provider_content",
     [

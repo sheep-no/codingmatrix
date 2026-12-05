@@ -19,8 +19,7 @@ from app.schema.ppt_outline import (
     OutlineDraft,
     OutlineSlide,
 )
-from app.utils.security import verify_token, verify_token_ws
-
+from app.utils.security import verify_token
 
 USER_ID = "1"
 
@@ -231,6 +230,56 @@ class TestOutlineEndpoints:
         resp = client.post("/api/v1/pptx/outlines/o1/slides/s1/regenerate", json=body)
         assert resp.status_code == 200
 
+    def test_regenerate_slide_resolves_instruction_before_saving(self, client, fake_db, monkeypatch):
+        revised = _draft("approved")
+        revise = AsyncMock(return_value=revised)
+        monkeypatch.setattr(pptx, "revise_ppt_slide", revise)
+        monkeypatch.setattr(
+            pptx, "generate_ppt_from_approved_outline",
+            AsyncMock(return_value=_task_response("t1")),
+        )
+        body = {
+            "outline_version": 1,
+            "instruction": "把本页标题改成「本周产出与关键指标」",
+            "slide": _draft().slides[0].model_dump(mode="json"),
+        }
+        resp = client.post("/api/v1/pptx/outlines/o1/slides/s1/regenerate", json=body)
+        assert resp.status_code == 200
+        saved = revise.call_args.args[5]
+        assert saved.title == "本周产出与关键指标"
+        assert revise.call_args.kwargs["fill_from_base"] is True
+
+    def test_regenerate_slide_treats_field_text_as_instruction(self, client, fake_db, monkeypatch):
+        revised = _draft("approved")
+        revise = AsyncMock(return_value=revised)
+        monkeypatch.setattr(pptx, "revise_ppt_slide", revise)
+        monkeypatch.setattr(
+            pptx, "generate_ppt_from_approved_outline",
+            AsyncMock(return_value=_task_response("t1")),
+        )
+        slide = _draft().slides[0].model_dump(mode="json")
+        slide["title"] = "把本页标题改成「本周产出与关键指标」"
+        body = {"outline_version": 1, "slide": slide}
+        resp = client.post("/api/v1/pptx/outlines/o1/slides/s1/regenerate", json=body)
+        assert resp.status_code == 200
+        saved = revise.call_args.args[5]
+        assert saved.title == "本周产出与关键指标"
+        assert revise.call_args.kwargs["fill_from_base"] is True
+
+    def test_regenerate_slide_maps_unresolvable_instruction_to_422(self, client, fake_db, monkeypatch):
+        monkeypatch.setattr(
+            pptx, "resolve_slide_instruction",
+            AsyncMock(side_effect=ValueError("修改指令解析失败")),
+        )
+        body = {
+            "outline_version": 1,
+            "instruction": "随便改改",
+            "slide": _draft().slides[0].model_dump(mode="json"),
+        }
+        resp = client.post("/api/v1/pptx/outlines/o1/slides/s1/regenerate", json=body)
+        assert resp.status_code == 422
+        assert "修改指令解析失败" in resp.json()["message"]
+
     def test_regenerate_slide_error_mappings(self, client, fake_db, monkeypatch):
         body = {"outline_version": 1, "slide": _draft().slides[0].model_dump(mode="json")}
         for error, status in (
@@ -283,6 +332,68 @@ class TestOutlineEndpoints:
             AsyncMock(side_effect=pptx.StateNotFoundError("x")),
         )
         assert client.get("/api/v1/pptx/t1/quality-report").status_code == 404
+
+    def test_quality_report_derived_for_legacy_artifact(
+        self, client, fake_db, output, monkeypatch
+    ):
+        ppt_id = str(uuid.uuid4())
+        _owner(output, ppt_id)
+        (output / f"{ppt_id}_slides.json").write_text(
+            json.dumps({
+                "slides": [{
+                    "id": "slide-1",
+                    "title": "机会地图",
+                    "content_blocks": [{"content": "完整正文内容，支撑页面结论"}],
+                }]
+            })
+        )
+        monkeypatch.setattr(
+            pptx, "persist_get_ppt_quality_report",
+            AsyncMock(side_effect=pptx.StateNotFoundError("x")),
+        )
+        resp = client.get(f"/api/v1/pptx/{ppt_id}/quality-report")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["status"] == "derived"
+        assert data["task_id"] == ppt_id
+        assert 0 <= data["overall_score"] <= 100
+
+    def test_quality_report_refreshes_frozen_legacy_scores(
+        self, client, fake_db, output, monkeypatch
+    ):
+        ppt_id = str(uuid.uuid4())
+        _owner(output, ppt_id)
+        (output / f"{ppt_id}_slides.json").write_text(
+            json.dumps({
+                "slides": [{
+                    "id": "slide-2",
+                    "slide_type": "key_points",
+                    "title": "执行路线图",
+                    "key_message": "分阶段推进城市站点建设",
+                    "content_blocks": [
+                        {"content": "第一阶段完成核心城市站点建设。"},
+                        {"content": "把一次完整任务从 6 个步骤压缩为 3 个可追踪节点。"},
+                    ],
+                }]
+            }),
+            encoding="utf-8",
+        )
+        report = SimpleNamespace(
+            id="r1", task_id=ppt_id, outline_id=None, outline_version=1,
+            quality_mode="standard", overall_score=100,
+            slide_scores_json={"slide-2": 100}, issues_json=[],
+            reflow_attempts_json={}, degraded_stage=None, status="completed",
+        )
+        monkeypatch.setattr(
+            pptx, "persist_get_ppt_quality_report", AsyncMock(return_value=report)
+        )
+
+        data = client.get(f"/api/v1/pptx/{ppt_id}/quality-report").json()
+
+        assert data["rules_refreshed"] is True
+        assert data["slide_scores"]["slide-2"] == 85
+        assert data["overall_score"] == 85
+        assert any(issue["issue_type"] == "generic_boilerplate" for issue in data["issues"])
 
 
 class TestTaskEndpoints:
@@ -433,6 +544,53 @@ class TestTaskEndpoints:
         )
         assert resp.status_code == 500
 
+    def test_sync_generate_persists_quality_and_counts_cover(
+        self, client, fake_db, output, monkeypatch
+    ):
+        slides = [
+            {"title": f"页 {index}", "content_blocks": [{"content": "完整正文内容"}]}
+            for index in range(3)
+        ]
+        monkeypatch.setattr(
+            pptx, "generate_ppt_outline",
+            AsyncMock(return_value={"title": "T", "slides": slides}),
+        )
+        monkeypatch.setattr(pptx, "generate_pptx_file_enhanced", AsyncMock())
+        captured = {}
+
+        async def save_report(*args, **_kwargs):
+            captured["report_task_id"] = args[1]
+            captured["score"] = args[8]
+
+        monkeypatch.setattr(pptx, "create_unified_task", AsyncMock())
+        monkeypatch.setattr(pptx, "persist_save_ppt_quality_report", save_report)
+        monkeypatch.setattr(pptx, "transition_task", AsyncMock())
+
+        resp = client.post(
+            "/api/v1/pptx/generate",
+            json={"prompt": "季度复盘", "slide_count": 4},
+        )
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["slide_count"] == 4
+        assert len(data["slides"]) == 3
+        assert captured["report_task_id"] == data["id"]
+        assert isinstance(captured["score"], int)
+        snapshot = json.loads((output / f"{data['id']}_slides.json").read_text())
+        assert snapshot["user_id"] == USER_ID
+        assert len(snapshot["slides"]) == 3
+
+    def test_sync_generate_rejects_nonsense_topic(self, client, output, monkeypatch):
+        outline = AsyncMock()
+        monkeypatch.setattr(pptx, "generate_ppt_outline", outline)
+        resp = client.post(
+            "/api/v1/pptx/generate",
+            json={"prompt": "asdf qwer zxcv 无意义内容测试", "slide_count": 4},
+        )
+        assert resp.status_code == 422
+        outline.assert_not_awaited()
+
     def test_download_preview_slides(self, client, output):
         ppt_id = str(uuid.uuid4())
         _owner(output, ppt_id)
@@ -460,7 +618,78 @@ class TestTaskEndpoints:
         )
         response = client.get(f"/api/v1/pptx/{ppt_id}/slides")
         assert response.status_code == 200
-        assert response.json()["slides"][0]["title"] == "x"
+        data = response.json()
+        assert data["slides"][0]["type"] == "cover"
+        assert data["slides"][-1]["title"] == "x"
+        assert len(data["slides"]) == data["slide_count"] == 2
+
+    def test_slides_expose_blocks_alias_and_total_count(self, client, output):
+        ppt_id = str(uuid.uuid4())
+        _owner(output, ppt_id)
+        (output / f"{ppt_id}_slides.json").write_text(
+            json.dumps({
+                "slides": [{
+                    "title": "机会地图",
+                    "content_blocks": [{"content": "完整正文内容"}],
+                }]
+            })
+        )
+        data = client.get(f"/api/v1/pptx/{ppt_id}/slides").json()
+        assert data["slides"][0]["is_cover"] is True
+        assert data["slides"][0]["page_number"] == 1
+        assert data["slides"][1]["blocks"] == [{"content": "完整正文内容"}]
+        assert data["slides"][1]["page_number"] == 2
+        assert data["slide_count"] == 2
+
+    def test_slides_align_to_real_pptx_pages(self, client, output):
+        from pptx import Presentation
+
+        ppt_id = str(uuid.uuid4())
+        _owner(output, ppt_id)
+        presentation = Presentation()
+        for _ in range(3):
+            presentation.slides.add_slide(presentation.slide_layouts[6])
+        presentation.save(str(output / f"{ppt_id}.pptx"))
+        (output / f"{ppt_id}_slides.json").write_text(
+            json.dumps({"slides": [{"title": "唯一内容页"}]})
+        )
+
+        data = client.get(f"/api/v1/pptx/{ppt_id}/slides").json()
+
+        assert data["slide_count"] == 3
+        assert len(data["slides"]) == 3
+        assert data["slides"][0]["is_cover"] is True
+        assert data["slides"][-1]["synthesized"] is True
+
+    def test_snapshot_writer_trims_to_saved_deck_pages(self, tmp_path):
+        from pptx import Presentation
+
+        presentation = Presentation()
+        for _ in range(3):
+            presentation.slides.add_slide(presentation.slide_layouts[6])
+        pptx_path = tmp_path / "deck.pptx"
+        presentation.save(str(pptx_path))
+
+        snapshot = [{"title": f"第{index}页"} for index in range(5)]
+        aligned = pptx._snapshot_slides_for_file(snapshot, pptx_path)
+
+        assert [slide["title"] for slide in aligned] == ["第0页", "第1页"]
+
+    def test_snapshot_writer_keeps_matching_pages(self, tmp_path):
+        from pptx import Presentation
+
+        presentation = Presentation()
+        for _ in range(2):
+            presentation.slides.add_slide(presentation.slide_layouts[6])
+        pptx_path = tmp_path / "deck.pptx"
+        presentation.save(str(pptx_path))
+
+        snapshot = [{"title": "唯一内容页"}]
+        assert pptx._snapshot_slides_for_file(snapshot, pptx_path) == snapshot
+
+    def test_snapshot_writer_keeps_snapshot_when_file_missing(self, tmp_path):
+        snapshot = [{"title": "缺失文件仍保留"}]
+        assert pptx._snapshot_slides_for_file(snapshot, tmp_path / "missing.pptx") == snapshot
 
     def test_download_preview_error_paths(self, client, output):
         ppt_id = str(uuid.uuid4())
@@ -476,7 +705,7 @@ class TestTaskEndpoints:
         _owner(output, ppt_id)
         (output / f"{ppt_id}_slides.json").write_text(json.dumps([{"title": "旧"}]))
         response = client.get(f"/api/v1/pptx/{ppt_id}/slides")
-        assert response.json()["slides"][0]["title"] == "旧"
+        assert response.json()["slides"][-1]["title"] == "旧"
 
 
 class TestCancelEndpoint:
@@ -596,6 +825,61 @@ class TestUpdateEndpoint:
         )
         assert resp.status_code == 200
         assert __import__("asyncio").run(captured["func"](task_id)) is None
+
+    def test_update_preserves_title_and_adds_prompt_page(
+        self, client, fake_db, output, monkeypatch
+    ):
+        task_id = str(uuid.uuid4())
+        _owner(output, task_id)
+        existing = [
+            {"slide_number": index + 1, "title": f"旧页 {index + 1}"}
+            for index in range(4)
+        ]
+        (output / f"{task_id}_slides.json").write_text(
+            json.dumps({"title": "旧标题", "slides": existing}),
+            encoding="utf-8",
+        )
+        captured = {}
+
+        async def create_task(task_type, user_id, func, params=None):
+            captured["func"] = func
+            return str(uuid.uuid4())
+
+        async def fake_outline(
+            req, user_id=None, existing_slides=None, target_content_count=None
+        ):
+            captured["req"] = req
+            captured["existing_slides"] = existing_slides
+            captured["target_content_count"] = target_content_count
+            return {
+                "title": "模型返回的错误标题",
+                "slides": [
+                    {"slide_number": index + 1, "title": f"新页 {index + 1}"}
+                    for index in range(target_content_count)
+                ],
+            }
+
+        monkeypatch.setattr(pptx.task_manager, "create_task", create_task)
+        monkeypatch.setattr(pptx, "generate_ppt_outline", fake_outline)
+        monkeypatch.setattr(pptx, "generate_pptx_file_enhanced", AsyncMock())
+
+        resp = client.post(
+            f"/api/v1/pptx/{task_id}/update",
+            json={
+                "prompt": "把整体配色改成深蓝商务风，并在最后加一页总结",
+                "slide_count": 5,
+            },
+        )
+        assert resp.status_code == 200
+        result = __import__("asyncio").run(captured["func"](task_id))
+        assert result["ppt_id"] == task_id
+        assert captured["req"].slide_count == 6
+        assert captured["target_content_count"] == 5
+        assert captured["existing_slides"] == existing
+
+        snapshot = json.loads((output / f"{task_id}_slides.json").read_text())
+        assert snapshot["title"] == "旧标题"
+        assert len(snapshot["slides"]) == 5
 
     def test_update_task_foreign_owner(self, client, fake_db, output):
         task_id = str(uuid.uuid4())
@@ -721,7 +1005,8 @@ class TestTemplatesAndUploads:
         assert {r["status"] for r in records} == {"completed", "failed"}
         first_record = next(r for r in records if r["task_id"] == first)
         assert first_record["title"] == "Kubernetes 基础架构概览"
-        assert first_record["slide_count"] == 1
+        # 历史记录按成品总页数统计，包含渲染器单独生成的封面页。
+        assert first_record["slide_count"] == 2
 
     def test_output_dir_missing(self, client, tmp_path, monkeypatch):
         monkeypatch.setattr(pptx, "PPT_OUTPUT_DIR", tmp_path / "missing")
@@ -874,8 +1159,8 @@ class TestTemplatesAndUploads:
             files={"file": ("tpl.pptx", b"not-a-pptx", "application/octet-stream")},
             data={"name": "模板"},
         )
-        assert response.status_code == 200
-        assert response.json()["config"] is None
+        assert response.status_code == 400
+        assert response.json()["message"] == "PPTX 模板无效或已损坏，请上传可正常打开的模板文件"
 
     def test_upload_custom_template_wrong_type(self, client):
         response = client.post(
@@ -940,15 +1225,21 @@ class TestTemplatesAndUploads:
         dst.unlink()
         calls = {}
 
-        def fake_run(args, **kwargs):
+        def fake_run(args, timeout):
             calls["args"] = args
+            calls["timeout"] = timeout
             src.with_suffix(".pdf").write_bytes(b"generated")
             return SimpleNamespace(returncode=0, stderr="")
 
-        monkeypatch.setattr("subprocess.run", fake_run)
+        monkeypatch.setattr(
+            "shutil.which",
+            lambda name: "/usr/bin/libreoffice" if name in ("libreoffice", "soffice") else None,
+        )
+        monkeypatch.setattr(pptx, "_run_libreoffice_command", fake_run)
         await pptx._convert_pptx_to_pdf(src, dst)
         assert dst.exists()
-        assert calls["args"][0] == "libreoffice"
+        assert any(str(arg).endswith("libreoffice") for arg in calls["args"])
+        assert calls["timeout"] == pptx._LIBREOFFICE_TIMEOUT_SECONDS
 
     @pytest.mark.asyncio
     async def test_convert_pptx_to_pdf_failures(self, tmp_path, monkeypatch):
@@ -957,14 +1248,20 @@ class TestTemplatesAndUploads:
         src.write_bytes(b"x")
 
         monkeypatch.setattr(
-            "subprocess.run",
+            "shutil.which",
+            lambda name: "/usr/bin/libreoffice" if name in ("libreoffice", "soffice") else None,
+        )
+        monkeypatch.setattr(
+            pptx,
+            "_run_libreoffice_command",
             lambda *a, **k: SimpleNamespace(returncode=1, stderr="bad"),
         )
         with pytest.raises(RuntimeError):
             await pptx._convert_pptx_to_pdf(src, dst)
 
         monkeypatch.setattr(
-            "subprocess.run",
+            pptx,
+            "_run_libreoffice_command",
             lambda *a, **k: SimpleNamespace(returncode=0, stderr=""),
         )
         with pytest.raises(RuntimeError):

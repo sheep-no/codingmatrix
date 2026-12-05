@@ -60,3 +60,14 @@ class TestCollectFiles:
         assert {e["name"] for e in entries} == {"a.py"}
         assert rglob_threads, "目录扫描必须实际发生"
         assert main_thread not in rglob_threads, "阻塞扫描必须在工作线程中执行"
+
+    @pytest.mark.asyncio
+    async def test_entries_include_line_count(self, tmp_path):
+        # 历史会话恢复依赖该字段，缺失会让文件卡片显示 0 行
+        (tmp_path / "main.py").write_text("a = 1\nb = 2\nc = 3\n", encoding="utf-8")
+        (tmp_path / "empty.txt").write_text("", encoding="utf-8")
+
+        entries = {e["name"]: e for e in await _collect(tmp_path)}
+
+        assert entries["main.py"]["line_count"] == 4
+        assert entries["empty.txt"]["line_count"] == 0

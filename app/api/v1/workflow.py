@@ -14,6 +14,8 @@ API 端点：
 import asyncio
 import json
 import logging
+import time
+import uuid
 from datetime import datetime
 from typing import Optional
 
@@ -131,6 +133,16 @@ async def _drain_event_queue(event_queue: asyncio.Queue, timeout: float = 0.05):
             break
 
 
+async def _update_workflow_record(workflow_id: str, **fields) -> None:
+    """更新运行态工作流记录，避免分解阶段轮询 404。"""
+    async with _workflows_lock:
+        record = _workflows.get(workflow_id)
+        if record is None:
+            return
+        record.update(fields)
+        record["updated_at"] = datetime.now().isoformat()
+
+
 @router.post("/execute")
 async def execute_workflow(
     request: WorkflowRequest,
@@ -156,6 +168,8 @@ async def execute_workflow(
 
     async def generate_events():
         nonlocal history_record
+        workflow_id = f"wf_{uuid.uuid4().hex[:8]}"
+        decompose_started = time.monotonic()
         try:
             previous_workflow = None
             if session_id:
@@ -163,11 +177,28 @@ async def execute_workflow(
                     # 会话键按用户隔离，避免同名字 session_id 读到他人历史请求
                     previous_workflow = _session_workflows.get((user_id, session_id))
 
+            placeholder_graph = TaskGraph(workflow_id=workflow_id, nodes=[])
+            async with _workflows_lock:
+                _prune_expired(
+                    _workflows,
+                    datetime.now(),
+                    _WORKFLOW_TTL_SECONDS,
+                    keep_running=True,
+                )
+                _workflows[workflow_id] = {
+                    "task_graph": placeholder_graph,
+                    "request": request,
+                    "user_id": user_id,
+                    "status": "decomposing",
+                    "updated_at": datetime.now().isoformat(),
+                }
+
             yield (
                 json.dumps(
                     {
                         "event": "workflow_started",
-                        "workflow_id": "pending",
+                        "workflow_id": workflow_id,
+                        "status": "decomposing",
                         "session_id": session_id,
                         "is_continuation": previous_workflow is not None,
                         "timestamp": datetime.now().isoformat(),
@@ -218,8 +249,12 @@ async def execute_workflow(
                             json.dumps(
                                 {
                                     "event": "heartbeat",
-                                    "workflow_id": "pending",
+                                    "workflow_id": workflow_id,
                                     "stage": "decomposing",
+                                    "elapsed_seconds": round(
+                                        time.monotonic() - decompose_started, 1
+                                    ),
+                                    "message": "正在分析需求并生成任务图",
                                     "timestamp": datetime.now().isoformat(),
                                 }
                             )
@@ -229,6 +264,7 @@ async def execute_workflow(
                 if not decompose_task.done():
                     decompose_task.cancel()
 
+            task_graph.workflow_id = workflow_id
             _normalize_llm_node_models(task_graph, getattr(decomposer, "model", ""))
             validator = GraphValidator()
             is_valid, errors = validator.validate(task_graph)
@@ -250,6 +286,11 @@ async def execute_workflow(
                         }
                     )
                     + "\n"
+                )
+                await _update_workflow_record(
+                    workflow_id,
+                    status="failed",
+                    error=error_response.message,
                 )
                 return
 
@@ -342,9 +383,16 @@ async def execute_workflow(
                 )
 
             def on_node_complete(node_id: str, result):
+                metadata = getattr(result, "metadata", None) or {}
+                skipped = bool(metadata.get("skipped"))
+                reason = None
                 for node in task_graph.nodes:
                     if node.id == node_id:
-                        if getattr(result, "success", True):
+                        if skipped:
+                            node.status = TaskStatus.SKIPPED
+                            node.result = getattr(result, "data", None)
+                            node.error = None
+                        elif getattr(result, "success", True):
                             node.status = TaskStatus.COMPLETED
                             node.result = getattr(result, "data", None)
                             node.error = None
@@ -352,16 +400,28 @@ async def execute_workflow(
                             node.status = TaskStatus.FAILED
                             node.result = getattr(result, "data", None)
                             node.error = getattr(result, "error", None)
+                data = getattr(result, "data", None)
+                if skipped and isinstance(data, dict):
+                    reason = data.get("reason")
                 event_data = {
                     "event": "node_completed",
                     "node_id": node_id,
-                    "success": getattr(result, "success", True),
+                    "success": False if skipped else getattr(result, "success", True),
                     "timestamp": datetime.now().isoformat(),
                 }
-                if getattr(result, "data", None):
-                    event_data["data"] = result.data
+                if data:
+                    event_data["data"] = data
                 if getattr(result, "error", None):
                     event_data["error"] = result.error
+                if skipped:
+                    event_data["skipped"] = True
+                    event_data["reason"] = reason
+                if metadata.get("duration_seconds") is not None:
+                    event_data["duration_seconds"] = metadata["duration_seconds"]
+                if metadata.get("degraded"):
+                    # 搜索降级也算节点完成，但不能让界面显示 100%/成功；
+                    # 单独透出 degraded 供前端降级展示。
+                    event_data["degraded"] = True
                 event_queue.put_nowait(json.dumps(event_data) + "\n")
 
             def on_node_skip(node_id: str):
@@ -373,6 +433,7 @@ async def execute_workflow(
                         {
                             "event": "node_skipped",
                             "node_id": node_id,
+                            "duration_seconds": 0,
                             "timestamp": datetime.now().isoformat(),
                         }
                     )
@@ -478,12 +539,18 @@ async def execute_workflow(
 
         except TaskDecomposerError as e:
             logger.error(f"任务分解失败: {e}")
+            await _update_workflow_record(
+                workflow_id,
+                status="failed",
+                error="任务分解失败",
+            )
             yield (
                 json.dumps(
                     {
                         "event": "workflow_error",
                         "error": "decomposition_failed",
                         "message": "任务分解失败，请检查输入后重试",
+                        "workflow_id": workflow_id,
                         "timestamp": datetime.now().isoformat(),
                     }
                 )
@@ -491,12 +558,18 @@ async def execute_workflow(
             )
         except Exception as e:
             logger.error(f"工作流执行失败: {e}", exc_info=True)
+            await _update_workflow_record(
+                workflow_id,
+                status="failed",
+                error="工作流执行失败",
+            )
             yield (
                 json.dumps(
                     {
                         "event": "workflow_error",
                         "error": "execution_failed",
                         "message": "工作流执行失败，请稍后重试",
+                        "workflow_id": workflow_id,
                         "timestamp": datetime.now().isoformat(),
                     }
                 )
@@ -537,7 +610,11 @@ def _status_from_live_cache(workflow_id: str, workflow_data: dict) -> dict:
                     "params": node.params,
                     "depends_on": node.depends_on,
                     "status": (
-                        ("completed" if results[node.id].success else "failed")
+                        (
+                            "skipped"
+                            if (getattr(results[node.id], "metadata", None) or {}).get("skipped")
+                            else ("completed" if results[node.id].success else "failed")
+                        )
                         if node.id in results
                         else node.status.value
                     ),
@@ -551,6 +628,35 @@ def _status_from_live_cache(workflow_id: str, workflow_data: dict) -> dict:
     }
 
 
+def _parse_result_summary(value):
+    if isinstance(value, dict):
+        return value
+    if not value:
+        return None
+    try:
+        parsed = json.loads(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _effective_history_status(status, summary) -> str:
+    """Use execution counts to correct legacy records saved as completed with zero successes."""
+    summary = _parse_result_summary(summary)
+    if status != "completed" or summary is None:
+        return status
+
+    successful = summary.get("successful_nodes", summary.get("completed_nodes"))
+    failed = int(summary.get("failed_nodes") or 0)
+    skipped = int(summary.get("skipped_nodes") or 0)
+
+    if failed > 0:
+        return "failed"
+    if successful is not None and int(successful) == 0:
+        return "skipped" if skipped > 0 else "failed"
+    return status
+
+
 async def _status_from_history(db: AsyncSession, workflow_id: str, user_id: str) -> Optional[dict]:
     result = await db.execute(
         select(WorkflowHistory)
@@ -561,18 +667,16 @@ async def _status_from_history(db: AsyncSession, workflow_id: str, user_id: str)
     if record is None:
         return None
 
-    summary = None
-    if record.result_summary:
-        try:
-            summary = json.loads(record.result_summary)
-        except (TypeError, ValueError):
-            logger.warning("工作流历史结果摘要无法解析: %s", workflow_id)
+    summary = _parse_result_summary(record.result_summary)
+    if record.result_summary and summary is None:
+        logger.warning("工作流历史结果摘要无法解析: %s", workflow_id)
 
+    effective_status = _effective_history_status(record.status, summary)
     graph = record.task_graph or {}
     nodes = []
     for node in graph.get("nodes", []):
         node_status = node.get("status") or "pending"
-        if record.status == "completed" and node_status not in {"failed", "skipped"}:
+        if effective_status == "completed" and node_status not in {"failed", "skipped"}:
             node_status = "completed"
         nodes.append(
             {
@@ -588,7 +692,7 @@ async def _status_from_history(db: AsyncSession, workflow_id: str, user_id: str)
 
     return {
         "workflow_id": workflow_id,
-        "status": record.status,
+        "status": effective_status,
         "task_graph": {
             "workflow_id": graph.get("workflow_id") or workflow_id,
             "version": graph.get("version") or "1.0",
@@ -650,6 +754,11 @@ async def import_workflow(
         logger.warning(f"工作流验证失败 | user_id={user_id} | errors={errors}")
         raise HTTPException(status_code=400, detail="任务图验证失败，请检查工作流定义")
 
+    # 空节点导入是无效的：前端会看到“导入成功”却没有任何画布节点。
+    # 在写入运行态前直接拒绝，让调用方明确知道文件里没有可用节点。
+    if not task_graph.nodes:
+        raise HTTPException(status_code=400, detail="工作流文件里没有节点，无法导入")
+
     workflow_id = task_graph.workflow_id
     async with _workflows_lock:
         _prune_expired(_workflows, datetime.now(), _WORKFLOW_TTL_SECONDS, keep_running=True)
@@ -664,6 +773,7 @@ async def import_workflow(
         "workflow_id": workflow_id,
         "status": "imported",
         "node_count": len(task_graph.nodes),
+        "nodes": [node.model_dump(mode="json") for node in task_graph.nodes],
         "message": "工作流导入成功",
     }
 
@@ -741,9 +851,16 @@ async def execute_imported_workflow(
                 )
 
             def on_node_complete(node_id: str, result):
+                metadata = getattr(result, "metadata", None) or {}
+                skipped = bool(metadata.get("skipped"))
+                reason = None
                 for node in task_graph.nodes:
                     if node.id == node_id:
-                        if getattr(result, "success", True):
+                        if skipped:
+                            node.status = TaskStatus.SKIPPED
+                            node.result = getattr(result, "data", None)
+                            node.error = None
+                        elif getattr(result, "success", True):
                             node.status = TaskStatus.COMPLETED
                             node.result = getattr(result, "data", None)
                             node.error = None
@@ -751,22 +868,49 @@ async def execute_imported_workflow(
                             node.status = TaskStatus.FAILED
                             node.result = getattr(result, "data", None)
                             node.error = getattr(result, "error", None)
+                data = getattr(result, "data", None)
+                if skipped and isinstance(data, dict):
+                    reason = data.get("reason")
                 event_data = {
                     "event": "node_completed",
                     "node_id": node_id,
-                    "success": getattr(result, "success", True),
+                    "success": False if skipped else getattr(result, "success", True),
                     "timestamp": datetime.now().isoformat(),
                 }
-                if getattr(result, "data", None):
-                    event_data["data"] = result.data
+                if data:
+                    event_data["data"] = data
                 if getattr(result, "error", None):
                     event_data["error"] = result.error
+                if skipped:
+                    event_data["skipped"] = True
+                    event_data["reason"] = reason
+                if metadata.get("duration_seconds") is not None:
+                    event_data["duration_seconds"] = metadata["duration_seconds"]
+                if metadata.get("degraded"):
+                    event_data["degraded"] = True
                 event_queue.put_nowait(json.dumps(event_data) + "\n")
+
+            def on_node_skip(node_id: str):
+                for node in task_graph.nodes:
+                    if node.id == node_id:
+                        node.status = TaskStatus.SKIPPED
+                event_queue.put_nowait(
+                    json.dumps(
+                        {
+                            "event": "node_skipped",
+                            "node_id": node_id,
+                            "duration_seconds": 0,
+                            "timestamp": datetime.now().isoformat(),
+                        }
+                    )
+                    + "\n"
+                )
 
             executor_task = asyncio.create_task(
                 executor.execute(
                     on_node_start=on_node_start,
                     on_node_complete=on_node_complete,
+                    on_node_skip=on_node_skip,
                 )
             )
 
@@ -882,6 +1026,7 @@ async def execute_imported_workflow(
 async def export_workflow(
     workflow_id: str,
     token: dict = Depends(verify_token),
+    db: AsyncSession = Depends(get_db),
 ):
     """
     导出工作流 JSON
@@ -892,37 +1037,60 @@ async def export_workflow(
     user_id = token.get("sub") or token.get("user_id")
 
     async with _workflows_lock:
-        if workflow_id not in _workflows:
-            raise HTTPException(status_code=404, detail="Workflow not found")
+        workflow_data = _workflows.get(workflow_id)
+        if workflow_data is not None:
+            if str(workflow_data.get("user_id")) != str(user_id):
+                raise HTTPException(status_code=403, detail="无权导出此工作流")
+            task_graph = workflow_data["task_graph"]
 
-        workflow_data = _workflows[workflow_id]
-        if workflow_data.get("user_id") != user_id:
-            raise HTTPException(status_code=403, detail="无权导出此工作流")
-        task_graph = workflow_data["task_graph"]
+            if hasattr(task_graph, "model_dump"):
+                export_data = task_graph.model_dump()
+            else:
+                export_data = {
+                    "workflow_id": task_graph.workflow_id,
+                    "version": task_graph.version,
+                    "nodes": [
+                        {
+                            "id": node.id,
+                            "type": node.type.value,
+                            "params": node.params,
+                            "depends_on": node.depends_on,
+                        }
+                        for node in task_graph.nodes
+                    ],
+                    "timeout": task_graph.timeout,
+                    "exportable": task_graph.exportable,
+                }
 
-        if hasattr(task_graph, "model_dump"):
-            export_data = task_graph.model_dump()
-        else:
-            export_data = {
-                "workflow_id": task_graph.workflow_id,
-                "version": task_graph.version,
-                "nodes": [
-                    {
-                        "id": node.id,
-                        "type": node.type.value,
-                        "params": node.params,
-                        "depends_on": node.depends_on,
-                    }
-                    for node in task_graph.nodes
-                ],
-                "timeout": task_graph.timeout,
-                "exportable": task_graph.exportable,
+            return {
+                "workflow_id": workflow_id,
+                "export_data": export_data,
             }
 
-        return {
-            "workflow_id": workflow_id,
-            "export_data": export_data,
-        }
+    # 进程重启或缓存过期后，内存中已没有运行态，但历史记录仍在数据库。
+    if not hasattr(db, "execute"):
+        # 直接调用（未经 FastAPI 依赖注入）时没有可用会话，保持原有 404 语义。
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    result = await db.execute(
+        select(WorkflowHistory)
+        .where(WorkflowHistory.workflow_id == workflow_id)
+        .where(WorkflowHistory.user_id == str(user_id))
+    )
+    record = result.scalars().first()
+    graph = record.task_graph if record is not None else None
+    if not graph:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+
+    return {
+        "workflow_id": workflow_id,
+        "export_data": {
+            "workflow_id": graph.get("workflow_id") or workflow_id,
+            "version": graph.get("version") or "1.0",
+            "nodes": graph.get("nodes") or [],
+            "timeout": graph.get("timeout") or 1800,
+            "exportable": graph.get("exportable", True),
+        },
+    }
 
 
 @router.delete("/{workflow_id}")
@@ -977,11 +1145,21 @@ async def get_workflow_history(
     result = await db.execute(query.offset(offset).limit(page_size))
     records = result.scalars().all()
 
+    items = []
+    for record in records:
+        item = record.to_dict()
+        if "status" in item:
+            item["status"] = _effective_history_status(
+                item.get("status"),
+                item.get("result_summary"),
+            )
+        items.append(item)
+
     return {
         "total": total,
         "page": page,
         "page_size": page_size,
-        "items": [r.to_dict() for r in records],
+        "items": items,
     }
 
 
@@ -1004,7 +1182,13 @@ async def get_workflow_history_detail(
     if not record:
         raise HTTPException(status_code=404, detail="工作流历史记录不存在")
 
-    return record.to_dict()
+    item = record.to_dict()
+    if "status" in item:
+        item["status"] = _effective_history_status(
+            item.get("status"),
+            item.get("result_summary"),
+        )
+    return item
 
 
 @router.delete("/history/{workflow_id}")

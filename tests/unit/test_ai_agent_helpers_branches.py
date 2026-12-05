@@ -84,6 +84,7 @@ def test_validate_target_rejects_outside_and_other_user(tmp_path, monkeypatch):
     with pytest.raises(HTTPException) as error:
         helpers._validate_project_target("1/demo", "2")
     assert error.value.status_code == 403
+    assert "用户ID/项目名" in error.value.detail
 
 
 def test_validate_target_accepts_supported_layouts(tmp_path, monkeypatch):
@@ -112,6 +113,7 @@ def test_validate_project_path_missing_and_file(tmp_path, monkeypatch):
     with pytest.raises(HTTPException) as error:
         helpers._validate_project_path("1/file.txt", "1")
     assert error.value.status_code == 400
+    assert "单个文件" in error.value.detail
 
 
 def test_resolve_output_dir_variants(tmp_path, monkeypatch):

@@ -13,7 +13,12 @@ from app.api.v1.ai_agent.model_context_endpoints import (
     update_agent_model_context,
 )
 from app.api.v1.ai_agent.schemas import AgentModelContextUpdate
-from app.services.model_context_service import get_model_context, save_model_context
+from app.services.model_context_service import (
+    get_model_context,
+    merge_model_context,
+    sanitize_agent_label,
+    save_model_context,
+)
 from app.services.agent_state_adapter import ensure_project_session, persist_agent_state
 from app.services.unified_state_service import StateConflictError, create_session
 
@@ -58,6 +63,65 @@ async def test_model_context_uses_an_independent_revision_stream(db):
         "model": "model-a", "calls": 2, "success_rate": 95
     }
     assert context["current_model"] == "model-a"
+
+
+def test_sanitize_agent_label_replaces_object_repr():
+    assert sanitize_agent_label(
+        "<app.agent.backend_engineer.BackendEngineer object at 0x7f00deadbeef>"
+    ) == "BackendEngineer"
+    assert sanitize_agent_label("后端工程师") == "后端工程师"
+    assert sanitize_agent_label("") is None
+    assert sanitize_agent_label(None) is None
+
+
+def test_merge_model_context_sanitizes_legacy_agent_repr():
+    merged = merge_model_context(
+        None,
+        {"current_agent": "<app.agent.frontend_engineer.FrontendEngineer object at 0x1>"},
+    )
+
+    assert merged["current_agent"] == "FrontendEngineer"
+
+
+@pytest.mark.asyncio
+async def test_model_context_snapshot_returns_sanitized_agent(db):
+    session = await create_session(db, 1, "agent", external_id="legacy-agent")
+    from app.services.model_context_service import (
+        MODEL_CONTEXT_TASK_TYPE,
+        get_model_context_snapshot,
+    )
+    from app.services.unified_state_service import save_checkpoint
+
+    task = Task(
+        task_id="legacy-model-context",
+        session_id=session.id,
+        idempotency_key="legacy-model-context",
+        task_type=MODEL_CONTEXT_TASK_TYPE,
+        user_id=1,
+        params={},
+        status="pending",
+    )
+    db.add(task)
+    await db.flush()
+    await save_checkpoint(
+        db,
+        task.task_id,
+        1,
+        revision=1,
+        step="model_context",
+        state={
+            "session_id": session.id,
+            "model_context": {
+                "current_agent": "<app.agent.backend_engineer.BackendEngineer object at 0x1>"
+            },
+        },
+        idempotency_key="legacy-model-context:1",
+    )
+    await db.flush()
+
+    snapshot = await get_model_context_snapshot(db, 1, session.id)
+
+    assert snapshot.context["current_agent"] == "BackendEngineer"
 
 
 @pytest.mark.asyncio

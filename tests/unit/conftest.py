@@ -48,6 +48,24 @@ async def setup_database():
     yield
 
 
+@pytest.fixture(scope="function", autouse=True)
+def reset_rate_limiter():
+    """每个测试前清空限流计数。
+
+    39fa 新增的端点用例在单个 60 秒窗口内会超过自定义限流端点阈值
+    （如 /api/v1/pptx 60 次/60 秒）和 slowapi 全局阈值（100 次/分钟），
+    导致后续用例误吃 429。限流逻辑本身由 test_rate_limiter.py 用独立实例
+    覆盖，这里仅隔离共享单例的状态。
+    """
+    from app.middleware.rate_limiter import rate_limiter
+    from app.utils.rate_limiter import limiter
+
+    with rate_limiter._lock:
+        rate_limiter._history.clear()
+    limiter.reset()
+    yield
+
+
 @pytest.fixture(scope="function")
 async def test_db() -> AsyncGenerator[AsyncSession, None]:
     """创建测试数据库会话"""

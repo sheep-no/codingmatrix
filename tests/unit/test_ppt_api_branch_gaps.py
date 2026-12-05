@@ -131,7 +131,7 @@ def test_approve_outline_not_found_maps_404(client, fake_db, monkeypatch):
 def test_fit_editorial_text_empty_value_reaches_fallback_return():
     value, size = pptx._fit_editorial_text("", 1.0, 0.01, 18)
     assert value == ""
-    assert size == 8
+    assert size == 14
 
 
 def test_cropped_picture_equal_ratio_skips_crop(tmp_path):
@@ -238,6 +238,28 @@ async def test_outline_dict_response_without_choices_uses_string(monkeypatch):
     monkeypatch.setattr(pptx, "call_llm", AsyncMock(return_value={}))
     outline = await pptx.generate_ppt_outline(_request(), user_id=USER_ID)
     assert outline == {}
+
+
+def test_fit_outline_content_slides_pads_to_requested_total():
+    """模型少给页面时按蓝图补足，保证「4 页」请求得到 3 个内容页。"""
+    slides = [
+        {"title": "封面", "slide_type": "title"},
+        {"title": "机会", "slide_type": "key_points", "content": ["a"]},
+        {"title": "结束", "slide_type": "end"},
+    ]
+
+    fitted = pptx._fit_outline_content_slides(slides, 3, "团队周报")
+
+    assert len(fitted) == 3
+    assert all(slide["slide_type"] not in {"title", "end"} for slide in fitted)
+
+
+def test_fit_outline_content_slides_trims_extra_pages():
+    slides = [{"title": f"内容 {i}", "slide_type": "key_points"} for i in range(6)]
+
+    fitted = pptx._fit_outline_content_slides(slides, 3, "团队周报")
+
+    assert [slide["title"] for slide in fitted] == ["内容 0", "内容 1", "内容 2"]
 
 
 @pytest.mark.asyncio
@@ -752,11 +774,15 @@ async def test_convert_pptx_to_pdf_moves_generated_file(tmp_path, monkeypatch):
     dst = target_dir / "deck.pdf"
     src.write_bytes(b"x")
 
-    def fake_run(_args, **_kwargs):
+    def fake_run(_args, _timeout):
         src.with_suffix(".pdf").write_bytes(b"generated")
         return SimpleNamespace(returncode=0, stderr="")
 
-    monkeypatch.setattr("subprocess.run", fake_run)
+    monkeypatch.setattr(
+        "shutil.which",
+        lambda name: "/usr/bin/libreoffice" if name in ("libreoffice", "soffice") else None,
+    )
+    monkeypatch.setattr(pptx, "_run_libreoffice_command", fake_run)
     await pptx._convert_pptx_to_pdf(src, dst)
     assert dst.read_bytes() == b"generated"
 

@@ -100,6 +100,32 @@ class TestHelpers:
         )
         assert auth._history_payload(record)["metadata"] == {}
 
+    def test_history_payload_naive_utc_is_iso_with_z(self):
+        record = SimpleNamespace(
+            id=1,
+            conversation_id=2,
+            prompt="p",
+            response="r",
+            thinking=None,
+            title="t",
+            created_at=datetime(2026, 12, 1, 14, 32, 23),
+            metadata_json=None,
+        )
+        assert auth._history_payload(record)["created_at"] == "2026-12-01T14:32:23Z"
+
+    def test_history_payload_aware_timestamp_is_converted_to_utc(self):
+        record = SimpleNamespace(
+            id=1,
+            conversation_id=2,
+            prompt="p",
+            response="r",
+            thinking=None,
+            title="t",
+            created_at=datetime(2026, 12, 1, 22, 32, 23, tzinfo=timezone(timedelta(hours=8))),
+            metadata_json=None,
+        )
+        assert auth._history_payload(record)["created_at"] == "2026-12-01T14:32:23Z"
+
     def test_remaining_ttl_no_exp(self):
         assert auth._remaining_ttl({}) == 0
 
@@ -186,7 +212,10 @@ async def test_login_encrypted_mode_success(monkeypatch):
     )
 
     assert response.status_code == 200
-    assert json.loads(response.body)["encryption_enabled"] is True
+    body = json.loads(response.body)
+    assert body["encryption_enabled"] is True
+    assert body["expires_in"] == auth.settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+    assert body["refresh_expires_in"] == auth.REFRESH_TOKEN_EXPIRE_SECONDS
 
 
 @pytest.mark.asyncio
@@ -377,6 +406,21 @@ async def test_register_existing_email(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_register_existing_username(monkeypatch):
+    monkeypatch.setattr(auth, "validate_password_strength", lambda p: (True, ""))
+    monkeypatch.setattr(auth, "check_email_exists", AsyncMock(return_value=False))
+    monkeypatch.setattr(auth, "check_username_exists", AsyncMock(return_value=True))
+    with pytest.raises(HTTPException) as exc:
+        await auth.register(
+            body=UserRegister(email="a@b.c", password="Test1234!", username="taken"),
+            db=_DB(),
+            csrf="csrf",
+        )
+    assert exc.value.status_code == 400
+    assert exc.value.detail == "用户名已存在"
+
+
+@pytest.mark.asyncio
 async def test_register_success(monkeypatch):
     monkeypatch.setattr(auth, "validate_password_strength", lambda p: (True, ""))
     monkeypatch.setattr(auth, "check_email_exists", AsyncMock(return_value=False))
@@ -478,7 +522,7 @@ async def test_get_conversation_detail_error(monkeypatch):
 @pytest.mark.asyncio
 async def test_refresh_missing_cookie():
     with pytest.raises(HTTPException) as exc:
-        await auth.refresh_token(request=_Req(), db=_DB(), csrf="csrf")
+        await auth.refresh_token(request=_Req(), db=_DB())
     assert exc.value.status_code == 401
 
 
@@ -488,10 +532,11 @@ async def test_refresh_missing_sub(monkeypatch):
 
     monkeypatch.setattr(token_denylist, "is_token_revoked", AsyncMock(return_value=False))
     monkeypatch.setattr(auth, "verify_refresh_token", lambda token: {})
+    monkeypatch.setattr(auth, "validate_csrf_request", AsyncMock())
 
     with pytest.raises(HTTPException) as exc:
         await auth.refresh_token(
-            request=_Req(cookies={"refresh_token": "t"}), db=_DB(), csrf="csrf"
+            request=_Req(cookies={"refresh_token": "t"}), db=_DB()
         )
     assert exc.value.status_code == 403
 
@@ -507,12 +552,15 @@ async def test_refresh_success_no_permission(monkeypatch):
     monkeypatch.setattr(auth, "create_access_token", lambda **kw: "new")
     monkeypatch.setattr(auth, "get_csrf_token", AsyncMock(return_value="csrf"))
     monkeypatch.setattr(auth, "log_token_refresh", AsyncMock())
+    monkeypatch.setattr(auth, "validate_csrf_request", AsyncMock())
 
     response = await auth.refresh_token(
-        request=_Req(cookies={"refresh_token": "t"}), db=_DB(), csrf="csrf"
+        request=_Req(cookies={"refresh_token": "t"}), db=_DB()
     )
     assert response.status_code == 200
-    assert json.loads(response.body)["username"] == "unknown"
+    body = json.loads(response.body)
+    assert body["username"] == "unknown"
+    assert body["expires_in"] == auth.settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
 
 
 @pytest.mark.asyncio
@@ -536,9 +584,10 @@ async def test_refresh_role_mapping(monkeypatch, level):
     monkeypatch.setattr(auth, "create_access_token", _create)
     monkeypatch.setattr(auth, "get_csrf_token", AsyncMock(return_value="csrf"))
     monkeypatch.setattr(auth, "log_token_refresh", AsyncMock())
+    monkeypatch.setattr(auth, "validate_csrf_request", AsyncMock())
 
     await auth.refresh_token(
-        request=_Req(cookies={"refresh_token": "t"}), db=_DB(), csrf="csrf"
+        request=_Req(cookies={"refresh_token": "t"}), db=_DB()
     )
     assert captured["role"] == level
 
@@ -549,10 +598,11 @@ async def test_refresh_generic_error(monkeypatch):
 
     monkeypatch.setattr(token_denylist, "is_token_revoked", AsyncMock(return_value=False))
     monkeypatch.setattr(auth, "verify_refresh_token", MagicMock(side_effect=RuntimeError("x")))
+    monkeypatch.setattr(auth, "validate_csrf_request", AsyncMock())
 
     with pytest.raises(HTTPException) as exc:
         await auth.refresh_token(
-            request=_Req(cookies={"refresh_token": "t"}), db=_DB(), csrf="csrf"
+            request=_Req(cookies={"refresh_token": "t"}), db=_DB()
         )
     assert exc.value.status_code == 502
 
@@ -565,6 +615,58 @@ async def test_logout_without_tokens(monkeypatch):
     response = await auth.logout(request=_Req(), token={"sub": "1"}, csrf="csrf")
     assert response.status_code == 200
     assert json.loads(response.body)["revoked_tokens"] == 0
+
+
+@pytest.mark.asyncio
+async def test_logout_accepts_refresh_cookie_without_bearer(monkeypatch):
+    """浏览器只带 refresh_token Cookie 时也必须能登出并吊销该 token。"""
+    from app.utils import token_denylist
+
+    revoke = AsyncMock(return_value=True)
+    monkeypatch.setattr(token_denylist, "revoke_token", revoke)
+    monkeypatch.setattr(auth, "_refresh_token_ttl", lambda token: 60)
+    monkeypatch.setattr(auth, "verify_refresh_token", lambda token: {"sub": "9"})
+
+    response = await auth.logout(
+        request=_Req(cookies={"refresh_token": "refresh"}),
+        token=None,
+        csrf="csrf",
+    )
+
+    assert response.status_code == 200
+    assert json.loads(response.body)["revoked_tokens"] == 1
+    revoke.assert_awaited_once_with("refresh", 60)
+
+
+@pytest.mark.asyncio
+async def test_logout_without_any_identity_returns_401():
+    with pytest.raises(HTTPException) as exc:
+        await auth.logout(request=_Req(), token=None, csrf="csrf")
+    assert exc.value.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_logout_clears_expired_refresh_cookie(monkeypatch):
+    """过期/损坏的 Cookie 无法解析身份，也要清除 Cookie 并返回成功。"""
+    from app.utils import token_denylist
+
+    monkeypatch.setattr(token_denylist, "revoke_token", AsyncMock(return_value=False))
+    monkeypatch.setattr(auth, "_refresh_token_ttl", lambda token: 0)
+    monkeypatch.setattr(
+        auth,
+        "verify_refresh_token",
+        MagicMock(side_effect=HTTPException(status_code=401, detail="expired")),
+    )
+
+    response = await auth.logout(
+        request=_Req(cookies={"refresh_token": "expired"}),
+        token=None,
+        csrf="csrf",
+    )
+
+    assert response.status_code == 200
+    assert json.loads(response.body)["revoked_tokens"] == 0
+    assert "refresh_token=" in response.headers["set-cookie"]
 
 
 @pytest.mark.asyncio
@@ -615,7 +717,10 @@ async def test_conversations_success(monkeypatch):
     result = await auth.get_conversations.__wrapped__(limit=10, offset=0, db=db, token={"sub": "1"})
     assert result["total"] == 2
     assert result["items"][0]["prompt"] == "x" * 100
+    assert result["items"][0]["message_count"] == 6
+    assert result["items"][0]["turn_count"] == 3
     assert result["items"][1]["prompt"] == ""
+    assert result["items"][1]["message_count"] == 2
 
 
 @pytest.mark.asyncio
@@ -647,9 +752,10 @@ async def test_refresh_rejects_revoked_token(monkeypatch):
     from app.utils import token_denylist
 
     monkeypatch.setattr(token_denylist, "is_token_revoked", AsyncMock(return_value=True))
+    monkeypatch.setattr(auth, "validate_csrf_request", AsyncMock())
     with pytest.raises(HTTPException) as exc:
         await auth.refresh_token(
-            request=_Req(cookies={"refresh_token": "t"}), db=_DB(), csrf="csrf"
+            request=_Req(cookies={"refresh_token": "t"}), db=_DB()
         )
     assert exc.value.status_code == 401
 

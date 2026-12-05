@@ -173,6 +173,115 @@ class TestPPTModifier:
         success = modifier.apply_modifications(intent, self.output_path)
         assert success is False
 
+    def test_replace_title_content(self):
+        """标题内容替换后应写入新文本。"""
+        modifier = PPTModifier(self.input_path)
+        intent = ModifyIntent(
+            raw_text="test",
+            targets=[
+                ModifyTarget(
+                    slide_number=1,
+                    element_type="title",
+                    property_name="content",
+                    property_value="充电网络布局方案",
+                )
+            ],
+        )
+        assert modifier.apply_modifications(intent, self.output_path) is True
+        prs = Presentation(self.output_path)
+        assert prs.slides[0].shapes.title.text_frame.text == "充电网络布局方案"
+
+    def test_append_text(self):
+        """追加一句正文时应保留原有内容。"""
+        modifier = PPTModifier(self.input_path)
+        intent = ModifyIntent(
+            raw_text="test",
+            targets=[
+                ModifyTarget(
+                    slide_number=1,
+                    element_type="text",
+                    property_name="append_text",
+                    property_value="本页为补充说明",
+                )
+            ],
+        )
+        assert modifier.apply_modifications(intent, self.output_path) is True
+        prs = Presentation(self.output_path)
+        body = next(
+            shape for shape in prs.slides[0].shapes
+            if shape.has_text_frame and shape != prs.slides[0].shapes.title
+        )
+        texts = [paragraph.text for paragraph in body.text_frame.paragraphs]
+        assert "内容 1-1" in texts
+        assert texts[-1] == "本页为补充说明"
+
+    def test_apply_background(self):
+        """背景修改应写入整页背景，而不是文字颜色。"""
+        modifier = PPTModifier(self.input_path)
+        intent = ModifyIntent(
+            raw_text="test",
+            targets=[
+                ModifyTarget(
+                    slide_number=1,
+                    element_type="background",
+                    property_name="background",
+                    property_value="深蓝色",
+                )
+            ],
+        )
+        assert modifier.apply_modifications(intent, self.output_path) is True
+        prs = Presentation(self.output_path)
+        fill = prs.slides[0].background.fill
+        assert fill.type is not None
+        assert str(fill.fore_color.rgb) == "1E3A8A"
+
+    def test_relative_font_size(self):
+        """缩小字号应以当前字号为基础计算并夹取到安全范围。"""
+        modifier = PPTModifier(self.input_path)
+        intent = ModifyIntent(
+            raw_text="test",
+            targets=[
+                ModifyTarget(
+                    slide_number=1,
+                    element_type="title",
+                    property_name="size",
+                    property_value="缩小",
+                )
+            ],
+        )
+        assert modifier.apply_modifications(intent, self.output_path) is True
+        prs = Presentation(self.output_path)
+        size = prs.slides[0].shapes.title.text_frame.paragraphs[0].font.size
+        assert size is not None
+        assert 8 <= size.pt <= 96
+
+    def test_replace_title_and_set_font_together(self):
+        """同页标题替换和字体修改应同时生效。"""
+        modifier = PPTModifier(self.input_path)
+        intent = ModifyIntent(
+            raw_text="test",
+            targets=[
+                ModifyTarget(
+                    slide_number=1,
+                    element_type="title",
+                    property_name="content",
+                    property_value="新标题",
+                ),
+                ModifyTarget(
+                    slide_number=1,
+                    element_type="title",
+                    property_name="font",
+                    property_value="宋体",
+                ),
+            ],
+        )
+        assert modifier.apply_modifications(intent, self.output_path) is True
+        prs = Presentation(self.output_path)
+        title = prs.slides[0].shapes.title
+        assert title.text_frame.text == "新标题"
+        run = title.text_frame.paragraphs[0].runs[0]
+        assert run.font.name == "宋体"
+
 
 class TestModifyPPTFunction:
     """测试 modify_ppt 函数"""

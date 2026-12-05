@@ -21,6 +21,18 @@ def _is_docs_path(path: str) -> bool:
     )
 
 
+def _is_hashed_asset_path(path: str) -> bool:
+    """Vite 构建产物带内容哈希，可长期强缓存。"""
+    return path.startswith("/static/")
+
+
+def _is_app_shell_path(path: str) -> bool:
+    """SPA 入口 HTML 必须每次回源，避免旧壳引用已删除的 chunk。"""
+    if path.startswith(("/api/", "/static/")):
+        return False
+    return "." not in path.rsplit("/", 1)[-1]
+
+
 def _csp_for_path(path: str) -> str:
     """根据路径返回合适的 CSP 策略"""
     if _is_docs_path(path):
@@ -29,27 +41,23 @@ def _csp_for_path(path: str) -> str:
             "default-src 'self'; "
             "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net; "
             "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-            "img-src 'self' data: https:; "
+            "img-src 'self' data: https: blob:; "
             "font-src 'self' data: https://cdn.jsdelivr.net; "
             "connect-src 'self' https: wss: ws:; "
             "frame-ancestors 'none'; "
             "base-uri 'self'; "
             "form-action 'self'"
         )
-    # 应用页面不再放行 'unsafe-eval'：构建产物 (src/dist/index.html) 无内联脚本，
-    # Vue 模板在构建期编译，运行期不需要 eval；vendor 包中仅有的
-    # eval/new Function 都是拿不到 JSON.parse 时的回退分支，正常路径不可达。
-    # 已实测：eval 抛 EvalError，注入 HTML 的 <script> 被拦截。
-    # script-src 仍需保留 'unsafe-inline'：画中画窗口（VirtualGirl 的
-    # documentPictureInPicture 窗口）会继承本文档 CSP，且其聊天界面依赖窗口内
-    # 内联脚本；撤销该依赖需要引入 nonce 方案（后端注入 + 画中画复用），另立专项。
-    # style-src 同样需要 'unsafe-inline'：index.html 的 skip-link 内联样式，以及
-    # Vue :style 绑定、Element Plus 运行期插入的样式。
+    # 应用页面不放行 eval 和内联脚本：构建产物无内联脚本，画中画窗口改为加载
+    # 同源 /pip-chat.js。style-src 仍需 'unsafe-inline'：index.html 的 skip-link
+    # 内联样式、Vue :style 绑定和 Element Plus 运行期样式依赖它。
     return (
         "default-src 'self'; "
-        "script-src 'self' 'unsafe-inline'; "
+        "script-src 'self'; "
         "style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data: https:; "
+        "img-src 'self' data: https: blob:; "
+        # 图片生成、上传预览用 URL.createObjectURL 渲染；PPT 成品 PDF 在 iframe 中预览
+        "frame-src 'self' blob:; "
         "font-src 'self' data:; "
         "connect-src 'self' https: wss: ws:; "
         "object-src 'none'; "
@@ -79,11 +87,16 @@ def _build_security_headers(path: str) -> list:
         )),
         (b"x-permitted-cross-domain-policies", b"none"),
         (b"cross-origin-opener-policy", b"same-origin"),
+        (b"strict-transport-security", b"max-age=31536000; includeSubDomains"),
     ]
     if path.startswith("/api/"):
         headers.append((b"cache-control", b"no-store, no-cache, must-revalidate, private"))
         headers.append((b"pragma", b"no-cache"))
         headers.append((b"expires", b"0"))
+    elif _is_app_shell_path(path):
+        headers.append((b"cache-control", b"no-cache, must-revalidate"))
+    elif _is_hashed_asset_path(path):
+        headers.append((b"cache-control", b"public, max-age=31536000, immutable"))
     if not _is_docs_path(path):
         headers.append((b"cross-origin-embedder-policy", b"require-corp"))
     return headers

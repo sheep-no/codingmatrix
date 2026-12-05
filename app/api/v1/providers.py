@@ -33,6 +33,22 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/providers", tags=["动态供应商管理"])
 
 
+def _describe_connect_error(exc: Exception) -> str:
+    """把底层网络异常转成面向前端用户的中文提示。"""
+    detail = str(exc)
+    lowered = detail.lower()
+    dns_markers = (
+        "name or service not known",
+        "nodename nor servname",
+        "getaddrinfo",
+        "temporary failure in name resolution",
+        "name resolution",
+    )
+    if any(marker in lowered for marker in dns_markers):
+        return "域名解析失败，请检查接口地址是否正确"
+    return f"无法连接到服务器，请检查接口地址和网络（{detail[:100]}）"
+
+
 class AddProviderRequest(BaseModel):
     name: str = Field(..., description="供应商名称")
     base_url: str = Field(..., description="API Base URL")
@@ -191,16 +207,30 @@ async def sync_models(request: Request, pid: str, token: dict = Depends(verify_t
         else:
             models = await fetch_models_openai(provider)
         
+        if not models:
+            error_msg = "接口未返回任何模型，请检查接口地址与协议类型"
+            provider.sync_error = error_msg
+            return SyncResponse(
+                count=0,
+                error=error_msg,
+                message=f"模型同步失败: {error_msg}",
+            )
+
         provider.models = models
         provider.last_sync = time.time()
         provider.sync_error = ""
-        
+
         return SyncResponse(
             count=len(models),
             message=f"已同步 {len(models)} 个模型",
         )
     except Exception as e:
-        error_msg = str(e)
+        if isinstance(e, httpx.TimeoutException):
+            error_msg = "请求超时，请检查接口地址或稍后重试"
+        elif isinstance(e, httpx.ConnectError):
+            error_msg = _describe_connect_error(e)
+        else:
+            error_msg = str(e)
         provider.sync_error = error_msg
         logger.error(f"模型同步失败 ({provider.name}): {error_msg}")
         return SyncResponse(
@@ -264,5 +294,9 @@ async def test_connection(request: Request, pid: str, token: dict = Depends(veri
                 return TestResponse(success=False, message=f"HTTP {resp.status_code}: {resp.text[:100]}")
     except httpx.TimeoutException:
         return TestResponse(success=False, message="请求超时")
+    except httpx.ConnectError as e:
+        return TestResponse(success=False, message=_describe_connect_error(e))
+    except httpx.RequestError as e:
+        return TestResponse(success=False, message=_describe_connect_error(e))
     except Exception as e:
         return TestResponse(success=False, message=f"连接失败: {str(e)}")

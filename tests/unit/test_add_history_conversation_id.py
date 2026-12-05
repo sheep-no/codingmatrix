@@ -143,3 +143,16 @@ async def test_mysql_lock_timeout_raises_and_unlocks_process_lock():
 
     assert not add_history._conversation_id_locks[4].locked()
     assert db.lock_connection_closed is True
+
+
+async def test_token_usage_persisted_with_history_row():
+    db = _FakeDb()
+
+    await save_history_to_db(
+        db, 5, None, "hi", "r", commit=False,
+        model="m1", token_usage=12, prompt_tokens=7, completion_tokens=5,
+    )
+
+    row = db.added[-1]
+    assert row.model == "m1"
+    assert (row.token_usage, row.prompt_tokens, row.completion_tokens) == (12, 7, 5)

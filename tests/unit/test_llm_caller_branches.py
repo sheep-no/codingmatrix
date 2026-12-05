@@ -1800,3 +1800,83 @@ async def test_call_llm_auto_uses_user_default_key(monkeypatch):
 
     assert await llm_caller.call_llm("m", "p") == {"ok": True}
     assert seen[0].api_key == "sk-user"
+
+
+class TestHealthRecording:
+    """聊天链路调用要计入动态路由健康指标，供管理面面板展示。"""
+
+    @pytest.mark.asyncio
+    async def test_non_stream_success_records_health(self, monkeypatch):
+        recorded = []
+
+        class Router:
+            async def record_call(self, model, success, latency_ms, error=""):
+                recorded.append((model, success, latency_ms, error))
+
+        async def fake_router():
+            return Router()
+
+        monkeypatch.setattr(
+            "app.agent.dynamic_model_router.get_dynamic_router", fake_router
+        )
+
+        await llm_caller._record_llm_health("model-x", True, 42.0)
+
+        assert recorded == [("model-x", True, 42.0, "")]
+
+    @pytest.mark.asyncio
+    async def test_health_failure_does_not_break_call(self, monkeypatch):
+        async def boom():
+            raise RuntimeError("metrics down")
+
+        monkeypatch.setattr(
+            "app.agent.dynamic_model_router.get_dynamic_router", boom
+        )
+
+        # 不应抛出，主调用链路不能因统计失败而失败
+        await llm_caller._record_llm_health("model-x", True, 1.0)
+
+    @pytest.mark.asyncio
+    async def test_stream_success_records_on_completion(self, monkeypatch):
+        recorded = []
+
+        class Router:
+            async def record_call(self, model, success, latency_ms, error=""):
+                recorded.append((model, success, error))
+
+        async def fake_router():
+            return Router()
+
+        monkeypatch.setattr(
+            "app.agent.dynamic_model_router.get_dynamic_router", fake_router
+        )
+
+        stream = llm_caller._HealthRecordingStream(_agen("a", "b"), "model-x", 0.0)
+        assert [chunk async for chunk in stream] == ["a", "b"]
+
+        assert recorded == [("model-x", True, "")]
+
+    @pytest.mark.asyncio
+    async def test_stream_failure_records_failure(self, monkeypatch):
+        recorded = []
+
+        class Router:
+            async def record_call(self, model, success, latency_ms, error=""):
+                recorded.append((model, success, error))
+
+        async def fake_router():
+            return Router()
+
+        monkeypatch.setattr(
+            "app.agent.dynamic_model_router.get_dynamic_router", fake_router
+        )
+
+        stream = llm_caller._HealthRecordingStream(
+            _failing_agen(RuntimeError("stream down")), "model-x", 0.0
+        )
+        with pytest.raises(RuntimeError):
+            async for _ in stream:
+                pass
+
+        assert recorded and recorded[0][1] is False
+        assert "stream down" in recorded[0][2]
