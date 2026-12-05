@@ -46,6 +46,23 @@ async def test_code_execution_truncates_large_output():
 
 
 @pytest.mark.asyncio
+async def test_code_execution_accepts_top_level_return_and_exposes_output():
+    node = CodeExecutionNode(
+        "n1",
+        {
+            "code": "items = [1, 2, 3]; return items",
+            "output_variable": "files",
+        },
+    )
+
+    result = await node.execute({})
+
+    assert result.success is True
+    assert result.data["result"] == [1, 2, 3]
+    assert result.metadata["output_variable_value"] == [1, 2, 3]
+
+
+@pytest.mark.asyncio
 async def test_code_execution_kills_process_group_on_timeout(tmp_path):
     pid_file = tmp_path / "child_pid.txt"
     # 孙进程把 stdio 指向 DEVNULL，避免它继承父进程管道而在测试收尾时挂起；

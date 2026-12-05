@@ -58,7 +58,7 @@ class TestAnalyze:
     async def test_upload_success(self, monkeypatch):
         seen = {}
 
-        async def fake_analyze(path, prompt=None, model=None):
+        async def fake_analyze(path, prompt=None, model=None, api_key_token=None):
             seen["content"] = Path(path).read_bytes()
             return {"description": "d", "model_used": "m", "objects": [1], "text": "t"}
 
@@ -99,7 +99,7 @@ class TestAnalyze:
 
     @pytest.mark.asyncio
     async def test_data_uri_success_jpeg(self, monkeypatch):
-        async def fake_analyze(path, prompt=None, model=None):
+        async def fake_analyze(path, prompt=None, model=None, api_key_token=None):
             assert path.endswith(".jpg")
             return {"description": "d", "model_used": "m"}
 
@@ -116,7 +116,7 @@ class TestAnalyze:
     async def test_data_uri_unknown_mime_defaults_png(self, monkeypatch):
         seen = {}
 
-        async def fake_analyze(path, prompt=None, model=None):
+        async def fake_analyze(path, prompt=None, model=None, api_key_token=None):
             seen["path"] = path
             return {"description": "d", "model_used": "m"}
 
@@ -130,7 +130,7 @@ class TestAnalyze:
 
     @pytest.mark.asyncio
     async def test_cleanup_error_is_swallowed(self, monkeypatch, tmp_path):
-        async def fake_analyze(path, prompt=None, model=None):
+        async def fake_analyze(path, prompt=None, model=None, api_key_token=None):
             return {"description": "d", "model_used": "m"}
 
         monkeypatch.setattr(va, "analyze_image", fake_analyze)
@@ -159,14 +159,19 @@ class TestOCR:
 
     @pytest.mark.asyncio
     async def test_success(self, monkeypatch):
-        monkeypatch.setattr(va, "extract_text_from_image", AsyncMock(return_value="txt"))
+        monkeypatch.setattr(
+            va,
+            "extract_text_result_from_image",
+            AsyncMock(return_value={"text": "txt", "model_used": "ocr-model"}),
+        )
         result = await va.api_ocr(file=_Upload("a.png", b"data"), token={"sub": "u"})
         assert result.text == "txt"
+        assert result.model_used == "ocr-model"
 
     @pytest.mark.asyncio
     async def test_failure(self, monkeypatch):
         monkeypatch.setattr(
-            va, "extract_text_from_image", AsyncMock(side_effect=RuntimeError("x"))
+            va, "extract_text_result_from_image", AsyncMock(side_effect=RuntimeError("x"))
         )
         monkeypatch.setattr(va.logger, "error", lambda *a, **k: None)
         with pytest.raises(HTTPException) as exc:
@@ -175,7 +180,11 @@ class TestOCR:
 
     @pytest.mark.asyncio
     async def test_cleanup_error(self, monkeypatch):
-        monkeypatch.setattr(va, "extract_text_from_image", AsyncMock(return_value="t"))
+        monkeypatch.setattr(
+            va,
+            "extract_text_result_from_image",
+            AsyncMock(return_value={"text": "t", "model_used": "ocr-model"}),
+        )
         monkeypatch.setattr(
             Path, "unlink", lambda self, missing_ok=False: (_ for _ in ()).throw(RuntimeError("x"))
         )
@@ -209,9 +218,31 @@ class TestCodeFromImage:
         response = await va.api_code_from_image(
             file=_Upload("a.png", b"data"), requirement="req", token={"sub": "u"}
         )
+        assert response.success is True
         assert response.technology_stack == ["vue"]
         gen.assert_awaited_once()
         assert gen.await_args.kwargs["requirement"] == "req"
+
+    @pytest.mark.asyncio
+    async def test_no_ui_returns_422(self, monkeypatch):
+        result = {
+            "success": False,
+            "description": "",
+            "technology_stack": [],
+            "code_structure": "",
+            "raw_description": "",
+            "error_code": "NO_UI_DETECTED",
+            "error_message": "未从图片中识别到可用的 UI 界面",
+        }
+        monkeypatch.setattr(
+            va, "generate_code_from_image", AsyncMock(return_value=result)
+        )
+        with pytest.raises(HTTPException) as exc:
+            await va.api_code_from_image(
+                file=_Upload("a.png", b"data"), requirement="", token={"sub": "u"}
+            )
+        assert exc.value.status_code == 422
+        assert "UI 界面" in exc.value.detail
 
     @pytest.mark.asyncio
     async def test_failure(self, monkeypatch):

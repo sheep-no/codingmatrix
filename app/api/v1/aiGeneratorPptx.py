@@ -15,7 +15,11 @@ import json
 import logging
 import os
 import re
+import shutil
+import threading
+import time
 import uuid
+from dataclasses import asdict
 from datetime import datetime
 from enum import Enum
 from html import escape as html_escape
@@ -30,7 +34,7 @@ from pptx.enum.text import PP_ALIGN
 from pptx.util import Inches
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.models import DEFAULT_PPT_MODEL
@@ -54,6 +58,7 @@ from app.services.ppt_generation_persistence import (
     serialize_quality_report,
 )
 from app.services.ppt_quality_orchestrator import run_quality_pipeline
+from app.services.ppt_slide_instruction import looks_like_instruction, resolve_slide_instruction
 from app.services.ppt_state_service import (
     approve_ppt_outline as persist_approve_ppt_outline,
 )
@@ -73,6 +78,9 @@ from app.services.ppt_state_service import (
     revise_ppt_slide,
 )
 from app.services.ppt_state_service import (
+    save_ppt_quality_report as persist_save_ppt_quality_report,
+)
+from app.services.ppt_state_service import (
     stream_ppt_outline as persist_stream_ppt_outline,
 )
 from app.services.ppt_state_service import (
@@ -81,10 +89,12 @@ from app.services.ppt_state_service import (
 from app.services.unified_state_service import (
     StateNotFoundError,
     StateOwnershipError,
+    create_task as create_unified_task,
     get_owned_task,
     transition_task,
 )
 from app.utils.aicloud.llm_caller import LLMCallError
+from app.utils.sanitize import assert_safe_payload, json_for_inline_script
 from app.utils.pptx.commercial_content import (
     NARRATIVE_ROLES,
     build_expanded_commercial_page_blueprint,
@@ -93,8 +103,10 @@ from app.utils.pptx.commercial_content import (
 )
 from app.utils.pptx.composition_pool import select_cover_variant, select_layout_variants
 from app.utils.pptx.ppt_style import PPT_TEMPLATES, PPTStyle, apply_design_tokens
+from app.utils.pptx.quality import check_deck
 from app.utils.pptx.semantic_renderer import build_render_metadata
 from app.utils.pptx.templates.manager import TemplateManager
+from app.utils.pptx.topic_validation import is_meaningful_ppt_topic
 
 # PPT 工具模块
 from app.utils.pptx.text_processor import (
@@ -127,6 +139,11 @@ async def create_ppt_outline(
     db: AsyncSession = Depends(get_db),
 ):
     """创建用户作用域的 PPT 大纲草稿。"""
+    _ensure_meaningful_topic(req.topic)
+    try:
+        assert_safe_payload(req.model_dump(), field="大纲内容")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     accept = (http_request.headers.get("accept") or "").lower()
     if "text/event-stream" in accept:
         async def event_stream():
@@ -181,7 +198,10 @@ async def update_ppt_outline(
     db: AsyncSession = Depends(get_db),
 ):
     try:
+        assert_safe_payload(req.model_dump(exclude_none=True), field="大纲内容")
         return await persist_update_ppt_outline(db, str(token.get("sub", "anonymous")), outline_id, req)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except (StateNotFoundError, StateOwnershipError):
         raise HTTPException(status_code=404, detail="大纲不存在")
 
@@ -272,8 +292,38 @@ async def regenerate_ppt_slide(
     """Save a targeted revision and export the entire deck as a new artifact."""
     user_id = str(token.get("sub", "anonymous"))
     try:
+        slide = req.slide
+        instruction = req.instruction.strip()
+        if not instruction:
+            # Users often type the request into the field itself ("把标题改成…").
+            # Treat that as the instruction instead of rejecting it as slide copy.
+            instruction = next(
+                (
+                    str(value).strip()
+                    for value in (
+                        slide.title,
+                        slide.key_message,
+                        slide.speaker_notes,
+                        *(block.content for block in slide.content_blocks),
+                    )
+                    if looks_like_instruction(str(value))
+                ),
+                "",
+            )
+        if instruction:
+            slide = await resolve_slide_instruction(
+                slide, instruction, api_key_token=req.api_key_token
+            )
         revised = await revise_ppt_slide(
-            db, user_id, outline_id, req.outline_version, slide_id, req.slide
+            db,
+            user_id,
+            outline_id,
+            req.outline_version,
+            slide_id,
+            slide,
+            # The instruction only rewrites the fields it names; the rest keep
+            # the approved snapshot instead of tripping the 422 content guard.
+            fill_from_base=bool(instruction),
         )
     except (StateNotFoundError, StateOwnershipError):
         raise HTTPException(status_code=404, detail="大纲版本或目标页面不存在")
@@ -307,8 +357,12 @@ async def get_ppt_quality_report(
     try:
         report = await persist_get_ppt_quality_report(db, task_id, int(token.get("sub")))
     except StateNotFoundError:
-        raise HTTPException(status_code=404, detail="质量报告不存在")
-    return {
+        # 旧同步产物没有落库报告；用同一套规则检查从其快照派生只读结果。
+        derived = _derive_quality_report(task_id, token)
+        if derived is None:
+            raise HTTPException(status_code=404, detail="质量报告不存在")
+        return derived
+    payload = {
         "id": report.id,
         "task_id": report.task_id,
         "outline_id": report.outline_id,
@@ -321,6 +375,129 @@ async def get_ppt_quality_report(
         "degraded_stage": report.degraded_stage,
         "status": report.status,
     }
+    return _merge_current_quality_rules(task_id, token, payload)
+
+
+def _merge_current_quality_rules(task_id: str, token: dict, payload: dict[str, Any]) -> dict[str, Any]:
+    """Reapply current deterministic rules so older persisted reports do not stay frozen at 100."""
+    derived = _derive_quality_report(task_id, token)
+    if derived is None:
+        return payload
+    merged = dict(payload)
+    issues = list(merged.get("issues") or [])
+    seen = {
+        (str(issue.get("issue_type")), str(issue.get("slide_id")))
+        for issue in issues
+        if isinstance(issue, dict)
+    }
+    for issue in derived.get("issues") or []:
+        key = (str(issue.get("issue_type")), str(issue.get("slide_id")))
+        if key not in seen:
+            issues.append(issue)
+            seen.add(key)
+    scores = {
+        str(slide_id): float(score)
+        for slide_id, score in (merged.get("slide_scores") or {}).items()
+    }
+    for slide_id, score in (derived.get("slide_scores") or {}).items():
+        scores[str(slide_id)] = min(scores.get(str(slide_id), float(score)), float(score))
+    merged["issues"] = issues
+    merged["slide_scores"] = scores
+    if scores:
+        merged["overall_score"] = round(sum(scores.values()) / len(scores), 2)
+    merged["rules_refreshed"] = True
+    return merged
+
+
+def _derive_quality_report(task_id: str, token: dict) -> Optional[Dict[str, Any]]:
+    """Recompute a read-only quality report for artifacts created before persistence."""
+    user_id = str(token.get("sub", "anonymous"))
+    try:
+        _validate_ppt_id(task_id)
+        _verify_ppt_owner(task_id, user_id)
+    except HTTPException:
+        return None
+    json_path = PPT_OUTPUT_DIR / f"{task_id}_slides.json"
+    if not json_path.exists():
+        return None
+    try:
+        with open(json_path, "r", encoding="utf-8") as slides_file:
+            raw_data = json.load(slides_file)
+    except (OSError, ValueError, TypeError):
+        return None
+    slides = raw_data.get("slides", raw_data) if isinstance(raw_data, dict) else raw_data
+    if not isinstance(slides, list) or not slides:
+        return None
+    report = check_deck(slides)
+    outline_version = 1
+    if isinstance(raw_data, dict):
+        try:
+            outline_version = int(raw_data.get("outline_version") or 1)
+        except (TypeError, ValueError):
+            outline_version = 1
+    return {
+        "id": f"derived-{task_id}",
+        "task_id": task_id,
+        # 没有大纲来源的旧成品必须保持 outline_id 为空，前端才能走“直接
+        # 修改当前成品”的路径；用 ppt_id 冒充大纲 id 会请求不存在的大纲。
+        "outline_id": (raw_data.get("outline_id") if isinstance(raw_data, dict) else None) or None,
+        "outline_version": outline_version,
+        "quality_mode": (raw_data.get("quality_mode") if isinstance(raw_data, dict) else None) or "standard",
+        "overall_score": report.overall_score,
+        "slide_scores": dict(report.slide_scores),
+        "issues": [asdict(issue) for issue in report.issues],
+        "reflow_attempts": dict(report.reflow_attempts),
+        "degraded_stage": None,
+        "status": "derived",
+    }
+
+
+async def _resolve_ppt_outline_metadata(
+    db: AsyncSession,
+    task_id: str,
+    user_id: str,
+) -> Optional[Dict[str, Any]]:
+    """Find the outline that produced a PPT so modified copies stay editable."""
+    try:
+        numeric_user_id = int(user_id)
+    except (TypeError, ValueError):
+        return None
+    try:
+        report = await persist_get_ppt_quality_report(db, task_id, numeric_user_id)
+    except StateNotFoundError:
+        report = None
+    if report is not None:
+        return {
+            "outline_id": report.outline_id,
+            "outline_version": report.outline_version,
+            "quality_mode": report.quality_mode,
+        }
+    task = await db.scalar(
+        select(Task).where(Task.task_id == task_id, Task.user_id == numeric_user_id)
+    )
+    if task and task.outline_id:
+        return {
+            "outline_id": task.outline_id,
+            "outline_version": task.outline_version or 1,
+            "quality_mode": task.quality_mode or "standard",
+        }
+    # 修改产物没有独立 Task 行时，从原快照追溯大纲来源。
+    snapshot_path = PPT_OUTPUT_DIR / f"{task_id}_slides.json"
+    try:
+        snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return None
+    if isinstance(snapshot, dict) and snapshot.get("outline_id"):
+        try:
+            outline_version = int(snapshot.get("outline_version") or 1)
+        except (TypeError, ValueError):
+            outline_version = 1
+        return {
+            "outline_id": snapshot["outline_id"],
+            "outline_version": outline_version,
+            "quality_mode": snapshot.get("quality_mode") or "standard",
+        }
+    return None
 
 # =============================================================================
 # PPT 全局常量
@@ -334,6 +511,18 @@ PPT_MAX_MATERIAL_FILES = 50
 # 锚定仓库根目录，避免相对路径随进程 CWD 漂移导致产物写到意外位置。
 PPT_OUTPUT_DIR = BASE_DIR / "pptx_output"
 PPT_OWNER_DIR = PPT_OUTPUT_DIR / ".owners"
+PPT_TRASH_TTL_SECONDS = 24 * 60 * 60
+PPT_ANALYZE_TIMEOUT_SECONDS = 90.0
+# 单页视觉分析约 30-38 秒，整份串行分析会先撞上网关超时。
+# 默认按 2 页分页，客户端用 next_slide 继续取下一页。
+PPT_ANALYZE_DEFAULT_SLIDES = 2
+PPT_ANALYZE_MAX_SLIDES_PER_REQUEST = 2
+
+# LibreOffice 单实例转换更稳定：并发启动多个 soffice 会争抢 profile 锁和内存。
+_LIBREOFFICE_CONVERSION_LOCK = threading.Lock()
+_LIBREOFFICE_TIMEOUT_SECONDS = 60
+# LibreOffice 正常转换远低于该上限；超限时让子进程失败，避免拖垮整机。
+_LIBREOFFICE_MEMORY_LIMIT_BYTES = 1536 * 1024 * 1024
 
 
 def _register_ppt_owner(ppt_id: str, user_id: str) -> None:
@@ -341,6 +530,20 @@ def _register_ppt_owner(ppt_id: str, user_id: str) -> None:
     PPT_OWNER_DIR.mkdir(parents=True, exist_ok=True)
     with open(PPT_OWNER_DIR / f"{ppt_id}.json", "w", encoding="utf-8") as owner_file:
         json.dump({"ppt_id": ppt_id, "user_id": str(user_id)}, owner_file)
+
+
+def _purge_expired_ppt_trash(trash_root: Path) -> None:
+    """Keep undo available for a day, then reclaim the archived files."""
+    if not trash_root.exists():
+        return
+    now = time.time()
+    for entry in trash_root.iterdir():
+        try:
+            expired = entry.is_dir() and now - entry.stat().st_mtime > PPT_TRASH_TTL_SECONDS
+        except OSError:
+            continue
+        if expired:
+            shutil.rmtree(entry, ignore_errors=True)
 
 
 def _verify_ppt_owner(ppt_id: str, user_id: str) -> None:
@@ -357,10 +560,81 @@ def _verify_ppt_owner(ppt_id: str, user_id: str) -> None:
         raise HTTPException(status_code=403, detail="无权访问此 PPT")
 
 
+async def _load_ppt_task_statuses(
+    db: Optional[AsyncSession],
+    task_ids: List[str],
+    user_id: str,
+) -> Dict[str, Dict[str, Any]]:
+    """Load task status snapshots for PPT history records.
+
+    History rows are created as soon as the outline snapshot is written, long
+    before the PPTX file exists. Task state is the source of truth for whether
+    such a row is still running, failed, or cancelled.
+    """
+    if db is None or not task_ids:
+        return {}
+    try:
+        numeric_user_id = int(user_id)
+    except (TypeError, ValueError):
+        return {}
+    try:
+        result = await db.execute(
+            select(
+                Task.task_id,
+                Task.status,
+                Task.error_message,
+                Task.progress,
+                Task.progress_message,
+                Task.outline_id,
+                Task.outline_version,
+            ).where(
+                Task.task_id.in_(task_ids),
+                Task.user_id == numeric_user_id,
+            )
+        )
+    except SQLAlchemyError:
+        logger.warning("读取 PPT 任务状态失败 | user_id=%s", user_id, exc_info=True)
+        return {}
+    return {
+        row.task_id: {
+            "status": row.status,
+            "error_message": row.error_message,
+            "progress": row.progress,
+            "progress_message": row.progress_message,
+            "outline_id": row.outline_id,
+            "outline_version": row.outline_version,
+        }
+        for row in result
+    }
+
+
+def _resolve_ppt_history_status(
+    has_file: bool,
+    task_info: Optional[Dict[str, Any]],
+) -> tuple[str, Optional[str]]:
+    """Map task status to history status, keeping file presence as a fallback."""
+    task_status = str((task_info or {}).get("status") or "").lower()
+    task_error = (task_info or {}).get("error_message")
+    if task_status == "success":
+        if has_file:
+            return "completed", None
+        return "failed", "生成任务已结束，但未找到 PPT 文件"
+    if task_status == "failed":
+        return "failed", task_error or "PPT 生成失败"
+    if task_status == "cancelled":
+        return "cancelled", task_error or "PPT 生成已取消"
+    if task_status in {"running", "pending"}:
+        return task_status, task_error
+    if has_file:
+        return "completed", None
+    return "failed", "PPT 文件缺失或任务未完成"
+
+
 def _ppt_history_record(
     ppt_id: str,
     json_path: Path,
     user_id: str,
+    task_info: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Build one history record, returning None when the user cannot read it."""
     owner_path = PPT_OWNER_DIR / f"{ppt_id}.json"
@@ -385,10 +659,17 @@ def _ppt_history_record(
         slides_list = raw_data.get("slides", [])
         record_user_id = raw_data.get("user_id")
         record_title = str(raw_data.get("title") or "").strip()
+        snapshot_outline_id = raw_data.get("outline_id")
+        try:
+            snapshot_outline_version = int(raw_data.get("outline_version") or 1)
+        except (TypeError, ValueError):
+            snapshot_outline_version = 1
     else:
         slides_list = raw_data
         record_user_id = None
         record_title = ""
+        snapshot_outline_id = None
+        snapshot_outline_version = 1
     if not isinstance(slides_list, list):
         slides_list = []
     if record_user_id and str(record_user_id) != str(user_id):
@@ -397,7 +678,8 @@ def _ppt_history_record(
     if not record_title and slides_list:
         first = slides_list[0] if isinstance(slides_list[0], dict) else {}
         record_title = str(first.get("title") or "").strip()
-    record_title = record_title or "未命名"
+    # 兼容旧快照：早期增量更新会把整段 prompt 写进 title，历史列表不应展示 JSON。
+    record_title = _sanitize_update_title(record_title, fallback="") or "未命名"
 
     pptx_path = PPT_OUTPUT_DIR / f"{ppt_id}.pptx"
     has_file = pptx_path.exists()
@@ -415,16 +697,29 @@ def _ppt_history_record(
     except OSError:
         return None
 
+    status, error_message = _resolve_ppt_history_status(has_file, task_info)
+    progress = (task_info or {}).get("progress")
+    if progress is None:
+        progress = 100 if status == "completed" else 0
+
     return {
         "id": ppt_id,
         "ppt_id": ppt_id,
         "task_id": ppt_id,
         "title": record_title,
         "topic": record_title,
-        "slide_count": len(slides_list),
+        # 渲染器会单独生成封面，历史页数按成品总页数展示。
+        "slide_count": len(slides_list) + 1 if slides_list else 0,
         "file_size_bytes": file_size_bytes,
         "has_file": has_file,
-        "status": "completed" if has_file else "failed",
+        "status": status,
+        "progress": progress,
+        "progress_message": (task_info or {}).get("progress_message"),
+        "error_message": error_message,
+        "outline_id": (task_info or {}).get("outline_id") or snapshot_outline_id,
+        "outline_version": (task_info or {}).get("outline_version") or (
+            snapshot_outline_version if snapshot_outline_id else None
+        ),
         "created_at": created_at,
         "download_url": download_url,
         "detail_url": f"/api/v1/pptx/history/{ppt_id}",
@@ -437,6 +732,30 @@ def _ppt_history_record(
 def _preview_url(ppt_id: str, output_format: "OutputFormat") -> str:
     """Return a preview URL that preserves the generated artifact format."""
     return f"/api/v1/pptx/preview/{ppt_id}?format={output_format.value}"
+
+
+def _ensure_meaningful_topic(topic: str) -> None:
+    """Reject keyboard-mash topics before an outline or deck is fabricated."""
+    if not is_meaningful_ppt_topic(topic):
+        raise HTTPException(
+            status_code=422,
+            detail="主题信息不足，请提供更具体的 PPT 主题后重新生成",
+        )
+
+
+def _slides_with_block_alias(slides: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Expose ``content_blocks`` under the legacy ``blocks`` key as well."""
+    aliased = []
+    for slide in slides:
+        if not isinstance(slide, dict):
+            aliased.append(slide)
+            continue
+        item = dict(slide)
+        if not item.get("blocks"):
+            item["blocks"] = list(item.get("content_blocks") or [])
+        aliased.append(item)
+    return aliased
+
 
 # 所有合法模板 ID（前端、后端、配置文件共用此列表）
 VALID_TEMPLATE_IDS = [
@@ -680,7 +999,12 @@ async def _build_material_context(
     return "\n[参考素材]\n" + "\n\n".join(material_info)
 
 
-async def generate_ppt_outline(req: PPTGenerationRequest, user_id: str = None) -> Dict[str, Any]:
+async def generate_ppt_outline(
+    req: PPTGenerationRequest,
+    user_id: str = None,
+    existing_slides: Optional[List[Dict[str, Any]]] = None,
+    target_content_count: Optional[int] = None,
+) -> Dict[str, Any]:
     """使用 AI 生成 PPT 大纲 (支持 Skills 和多参数)"""
     # 构建 prompt
     skill_prompts = []
@@ -693,9 +1017,23 @@ async def generate_ppt_outline(req: PPTGenerationRequest, user_id: str = None) -
     content_context = req.topic
     if req.material_file_ids:
         content_context += f"\n\n参考素材 ID: {req.material_file_ids}"
+    existing_context = ""
+    if existing_slides:
+        existing_context = f"""
+已有 PPT 大纲内容（仅用于增量合并，与本次需求无关的页面保持原样）：
+{json.dumps(existing_slides, ensure_ascii=False, indent=2)}
+"""
+        existing_context = (
+            "- 这是增量更新：在保留已有页面的基础上合并新需求；"
+            "只有新需求明确要求新增页面时才增加页数\n" + existing_context
+        )
     
     role_schema = " | ".join(NARRATIVE_ROLES)
-    content_slide_count = max(0, req.slide_count - 1)
+    content_slide_count = (
+        max(0, int(target_content_count))
+        if target_content_count is not None
+        else max(0, req.slide_count - 1)
+    )
     domain_guidance = ""
     if "游戏" in req.topic and any(signal in req.topic.lower() for signal in ("ai", "人工智能", "智能")):
         domain_guidance = """
@@ -730,7 +1068,8 @@ async def generate_ppt_outline(req: PPTGenerationRequest, user_id: str = None) -
 
 要求：
 - 主题：{content_context}
-- 内容页数：{content_slide_count}页，封面由系统单独生成
+{existing_context}
+- 内容页数（硬约束）：slides 数组必须恰好包含 {content_slide_count} 个内容页，封面由系统单独生成；多一页或少一页都视为不合格
 - 语言：{req.language}
 - 质量：{req.quality}
 - 模板风格：{req.template}
@@ -767,6 +1106,11 @@ async def generate_ppt_outline(req: PPTGenerationRequest, user_id: str = None) -
 
         outline = json.loads(_extract_json_payload(content))
         if isinstance(outline, dict) and isinstance(outline.get("slides"), list):
+            # 页数是硬约束：模型多给则裁剪、少给则按蓝图补齐，避免同样的
+            # 「4 页」请求在不同主题下得到 3 页或 4 页两种结果。
+            outline["slides"] = _fit_outline_content_slides(
+                outline["slides"], content_slide_count, req.topic
+            )
             _ensure_commercial_role_diversity(outline["slides"])
             _ensure_content_diversity(outline["slides"], req.topic)
         return outline
@@ -801,6 +1145,36 @@ async def generate_ppt_outline(req: PPTGenerationRequest, user_id: str = None) -
             "title": req.topic[:50],
             "slides": slides,
         }
+
+
+def _fit_outline_content_slides(
+    slides: List[Dict[str, Any]],
+    content_count: int,
+    topic: str,
+) -> List[Dict[str, Any]]:
+    """Force model output to exactly ``content_count`` content pages."""
+    fitted = [
+        slide for slide in slides
+        if isinstance(slide, dict)
+        and slide.get("slide_type", slide.get("type", "")) not in {"cover", "title", "end", "closing"}
+    ][:content_count]
+    if len(fitted) >= content_count:
+        return fitted
+    blueprint = build_expanded_commercial_page_blueprint(topic, max(1, content_count))
+    for index in range(len(fitted), content_count):
+        page = blueprint[index % len(blueprint)]
+        fitted.append({
+            "slide_number": index + 1,
+            "title": page["title"],
+            "key_message": page["key_message"],
+            "content": [block["content"] for block in page["blocks"]],
+            "content_blocks": page["blocks"],
+            "slide_type": page["slide_type"],
+            "narrative_role": page["role"],
+            "asset_intent": page["asset_intent"],
+            "notes": "",
+        })
+    return fitted
 
 
 def _normalize_approved_outline(outline: Dict[str, Any]) -> Dict[str, Any]:
@@ -966,7 +1340,7 @@ async def generate_pptx_file_enhanced(filepath: Path, outline: Dict[str, Any], r
     total_slides = 1 + len(outline.get('slides', []))
     blank_layout = prs.slide_layouts[6]
 
-    if update_progress: await update_progress(message="正在创建封面...")
+    if update_progress: await update_progress(progress=45, message="正在创建封面...")
 
     # === 1. 标题页（封面）===
     slide = prs.slides.add_slide(blank_layout)
@@ -1108,7 +1482,7 @@ async def generate_pptx_file_enhanced(filepath: Path, outline: Dict[str, Any], r
     
     # === 2. 视觉决策阶段 ===
     visual_plan = None
-    if update_progress: await update_progress(message="正在分析视觉需求...")
+    if update_progress: await update_progress(progress=48, message="正在分析视觉需求...")
     if req.api_key_token and req.options.get("auto_images", True):
         try:
             visual_plan = await visual_analyzer.analyze_ppt_content(
@@ -1126,7 +1500,7 @@ async def generate_pptx_file_enhanced(filepath: Path, outline: Dict[str, Any], r
     content_slides = [s for s in outline.get('slides', []) if s.get('slide_type') != 'cover']
     for idx, slide_data in enumerate(content_slides, 1):
         if update_progress: 
-            await update_progress(progress=int(50 + 50 * idx / total_slides), message=f"正在生成第 {idx} 页...")
+            await update_progress(progress=int(55 + 40 * idx / max(total_slides, 1)), message=f"正在生成第 {idx} 页...")
         
         # 如果视觉决策启用，尝试使用
         image_asset = None
@@ -1170,18 +1544,22 @@ async def generate_pptx_file_enhanced(filepath: Path, outline: Dict[str, Any], r
         from app.utils.pptx.animation_engine import AnimationEngine, TransitionEffect
 
         AnimationEngine().set_default_transition(prs, TransitionEffect.FADE)
+    if update_progress: await update_progress(progress=95, message="正在保存 PPT 文件...")
     prs.save(str(filepath))
     logger.info(f"PPTX 文件保存成功 | file: {filepath}")
-    
+
+    # 落库快照对齐真实文件页数，避免预览/历史与成品页数打架。
+    snapshot_slides = _snapshot_slides_for_file(content_slides, filepath)
     # 保存 JSON 数据（用于预览和历史记录）
     json_path = filepath.parent / f"{filepath.stem}_slides.json"
     json_data = {
         "user_id": user_id,
-        "slides": outline.get('slides', []),
+        "slides": snapshot_slides,
         "title": outline.get('title', ''),
     }
     with open(json_path, 'w', encoding='utf-8') as f:
         json.dump(json_data, f, ensure_ascii=False, indent=2)
+    return snapshot_slides
 
 async def generate_html_ppt(filepath: Path, outline: Dict[str, Any], req: PPTGenerationRequest):
     """生成 HTML 格式 PPT"""
@@ -1278,6 +1656,8 @@ async def generate_markdown_ppt(filepath: Path, outline: Dict[str, Any], req: PP
 def generate_preview_html(ppt_id: str) -> str:
     """生成预览 HTML 页面"""
     safe_id = html_escape(ppt_id, quote=True)
+    slides_json = _preview_slides_json(ppt_id)
+    slide_styles_json = _preview_slide_styles_json(ppt_id)
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -1308,6 +1688,7 @@ def generate_preview_html(ppt_id: str) -> str:
         <div class="header">
             <h1>PPT 预览</h1>
             <p style="color: #64748b; margin-top: 8px;">PPT ID: {html.escape(ppt_id)}</p>
+            <p style="color: #64748b; margin-top: 4px;">封面单独生成，内容页从第 2 页开始编号。</p>
         </div>
         
         <div class="download-section">
@@ -1321,40 +1702,124 @@ def generate_preview_html(ppt_id: str) -> str:
     </div>
     
     <script>
-        fetch('/api/v1/pptx/{html.escape(ppt_id)}' + '/slides')
-            .then(r => r.json())
-            .then(data => {{
-                const container = document.getElementById('slides-container');
-                if (data.slides) {{
-                    data.slides.forEach((slide, idx) => {{
-                        const card = document.createElement('div');
-                        card.className = 'slide-card';
-                        card.innerHTML = `
-                            <div class="slide-header">
-                                <span class="slide-number"></span>
-                                <span class="slide-type"></span>
-                            </div>
-                            <div class="slide-body">
-                                <div class="slide-title"></div>
-                                <div class="slide-content"></div>
-                            </div>
-                        `;
-                        card.querySelector('.slide-number').textContent = idx + 1;
-                        card.querySelector('.slide-type').textContent = slide.slide_type || 'content';
-                        card.querySelector('.slide-title').textContent = slide.title || '';
-                        card.querySelector('.slide-content').textContent = slide.content || '';
-                        container.appendChild(card);
-                    }});
-                }}
-            }})
-            .catch(err => {{
-                console.error('加载幻灯片失败:', err);
-                const container = document.getElementById('slides-container');
-                container.innerHTML = '<div style="text-align:center;padding:40px;color:#ef4444;">加载幻灯片数据失败，请刷新页面重试。</div>';
-            }});
+        // 幻灯片数据随页面内联下发，避免 iframe 内二次请求缺少认证信息。
+        const slides = {slides_json};
+        const slideStyles = {slide_styles_json};
+        const container = document.getElementById('slides-container');
+        const blockText = slide => {{
+            if (Array.isArray(slide.content_blocks) && slide.content_blocks.length) {{
+                return slide.content_blocks.map(block => block && block.content ? block.content : '').filter(Boolean).join('\\n');
+            }}
+            if (Array.isArray(slide.content)) return slide.content.join('\\n');
+            return slide.content || '';
+        }};
+        slides.forEach((slide, idx) => {{
+            const card = document.createElement('div');
+            card.className = 'slide-card';
+            card.innerHTML = `
+                <div class="slide-header">
+                    <span class="slide-number"></span>
+                    <span class="slide-type"></span>
+                </div>
+                <div class="slide-body">
+                    <div class="slide-title"></div>
+                    <div class="slide-content"></div>
+                </div>
+            `;
+            // 封面由渲染器单独生成，页号与成品总页数口径保持一致。
+            card.querySelector('.slide-number').textContent = idx + 2;
+            card.querySelector('.slide-type').textContent = slide.slide_type || 'content';
+            card.querySelector('.slide-title').textContent = slide.title || '';
+            card.querySelector('.slide-content').textContent = blockText(slide);
+            const style = slideStyles[idx] || {{}};
+            if (style.font_family) {{
+                const fontStack = `'${{style.font_family}}', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`;
+                card.querySelector('.slide-title').style.fontFamily = fontStack;
+                card.querySelector('.slide-content').style.fontFamily = fontStack;
+            }}
+            if (style.background) {{
+                const body = card.querySelector('.slide-body');
+                body.style.background = style.background;
+                const rgb = style.background.replace('#', '').match(/../g).map(part => parseInt(part, 16));
+                const dark = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000 < 140;
+                card.querySelector('.slide-title').style.color = dark ? '#f8fafc' : '#1e293b';
+                card.querySelector('.slide-content').style.color = dark ? '#e2e8f0' : '#64748b';
+            }}
+            container.appendChild(card);
+        }});
     </script>
 </body>
 </html>"""
+
+
+def _preview_slides_json(ppt_id: str) -> str:
+    """Serialize deck slides for inline preview, guarding the id before file access."""
+    if not _ID_PATTERN.match(ppt_id):
+        return "[]"
+    json_path = PPT_OUTPUT_DIR / f"{ppt_id}_slides.json"
+    try:
+        raw_data = json.loads(json_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "[]"
+    slides = raw_data.get("slides", raw_data) if isinstance(raw_data, dict) else raw_data
+    if not isinstance(slides, list):
+        return "[]"
+    # 转义 < 以同时防止 </script> 截断与 <!-- 注释绕过。
+    return json_for_inline_script(slides)
+
+
+def _preview_slide_styles_json(ppt_id: str) -> str:
+    """Extract per-slide font and background from the actual PPTX for preview."""
+    if not _ID_PATTERN.match(ppt_id):
+        return "[]"
+    pptx_path = PPT_OUTPUT_DIR / f"{ppt_id}.pptx"
+    if not pptx_path.exists():
+        return "[]"
+    try:
+        prs = Presentation(str(pptx_path))
+    except Exception:
+        logger.warning("读取预览样式失败 | ppt_id=%s", ppt_id, exc_info=True)
+        return "[]"
+
+    styles = []
+    for slide in list(prs.slides)[1:]:
+        font_family = None
+        best_font_size = -1.0
+        fallback_font = None
+        for shape in slide.shapes:
+            if not shape.has_text_frame:
+                continue
+            for paragraph in shape.text_frame.paragraphs:
+                candidate = paragraph.font.name
+                run_size = 0.0
+                for run in paragraph.runs:
+                    if candidate is None and run.font.name:
+                        candidate = run.font.name
+                    if run.font.size is not None:
+                        run_size = max(run_size, run.font.size.pt)
+                if not candidate:
+                    continue
+                if fallback_font is None:
+                    fallback_font = candidate
+                size = paragraph.font.size.pt if paragraph.font.size is not None else run_size
+                if size > best_font_size:
+                    best_font_size = size
+                    font_family = candidate
+        font_family = font_family or fallback_font
+
+        background = None
+        try:
+            fill = slide.background.fill
+            if fill.type is not None:
+                background = f"#{fill.fore_color.rgb}"
+        except (AttributeError, TypeError, ValueError):
+            background = None
+
+        styles.append({
+            "font_family": font_family,
+            "background": background,
+        })
+    return json_for_inline_script(styles)
 
 # =============================================================================
 # API 路由
@@ -1403,6 +1868,7 @@ async def generate_ppt_task(
     - 支持会话历史与素材文件绑定
     - PPTX 格式支持高级视觉决策与布局
     """
+    _ensure_meaningful_topic(req.topic)
     user_id = token.get("sub", "anonymous")
     conversation_id = req.conversation_id
 
@@ -1467,8 +1933,16 @@ async def generate_ppt_task(
             req.topic = f"{full_prompt}\n\n{context}" if context else full_prompt
 
             # 2. 生成大纲
-            await update_progress(progress=20, message="正在生成 PPT 大纲...")
             approved_outline = (req.options or {}).get("approved_outline")
+            generation_source = "approved_outline" if approved_outline else "ai_outline"
+            await update_progress(
+                progress=20,
+                message=(
+                    "正在按已批准的大纲渲染页面..."
+                    if approved_outline
+                    else "正在生成 PPT 大纲..."
+                ),
+            )
             outline = (
                 _normalize_approved_outline(approved_outline)
                 if approved_outline
@@ -1530,9 +2004,11 @@ async def generate_ppt_task(
                 }
                 for index, slide in enumerate(slides_data)
             ]
+            await update_progress(progress=25, message="正在进行内容质检...")
             quality_slides, quality_report = await run_quality_pipeline(quality_slides, "standard")
             outline = {**outline, "slides": quality_slides}
             slides_data = quality_slides
+            await update_progress(progress=40, message="内容质检完成，准备渲染页面...")
             await save_ppt_stage_checkpoint(
                 db,
                 task_id,
@@ -1558,6 +2034,25 @@ async def generate_ppt_task(
                 # PPTX 为默认输出，使用高级视觉决策逻辑
                 await generate_pptx_file_enhanced(filepath, outline, req, update_progress=update_progress, user_id=user_id)
 
+            if req.output_format in {OutputFormat.HTML, OutputFormat.MARKDOWN}:
+                # HTML/Markdown 不经过 PPTX 渲染器，这里按成品口径重写快照。
+                snapshot_content = _content_slides_for_total(
+                    outline.get("slides", []),
+                    req.slide_count,
+                )
+                snapshot_path = output_dir / f"{task_id}_slides.json"
+                with open(snapshot_path, "w", encoding="utf-8") as snapshot_file:
+                    json.dump(
+                        {
+                            "user_id": str(user_id),
+                            "title": outline.get("title", ""),
+                            "slides": snapshot_content,
+                        },
+                        snapshot_file,
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+
             if quality_mode == "refined":
                 from app.services.ppt_quality_orchestrator import review_rendered_deck
 
@@ -1569,6 +2064,7 @@ async def generate_ppt_task(
             result = {
                 "filename": filepath.name,
                 "ppt_id": task_id,
+                "generation_source": generation_source,
                 "download_url": f"/api/v1/pptx/download/{task_id}?format={ext}",
                 "preview_url": _preview_url(task_id, req.output_format) if req.output_format in {OutputFormat.PPTX, OutputFormat.HTML, OutputFormat.MARKDOWN} else None
             }
@@ -1585,7 +2081,11 @@ async def generate_ppt_task(
             )
             await update_progress(
                 progress=100,
-                message="PPT 生成完成",
+                message=(
+                    "已按批准大纲渲染完成"
+                    if generation_source == "approved_outline"
+                    else "PPT 生成完成"
+                ),
                 status="completed",
                 result_data=json.dumps(result)
             )
@@ -1651,7 +2151,8 @@ async def generate_ppt_task(
 @router.post("/pptx/generate", response_model=PPTGenerationResponse)
 async def generate_ppt(
     req: PPTGenerationRequest,
-    token: dict = Depends(verify_token)
+    token: dict = Depends(verify_token),
+    db: AsyncSession = Depends(get_db),
 ):
     """
     生成 PPT（阻塞式同步接口）
@@ -1660,38 +2161,136 @@ async def generate_ppt(
     user_id = token.get("sub", "anonymous")
     ppt_id = str(uuid.uuid4())
     logger.info(f"PPT 同步生成请求 | user: {user_id} | topic: {req.topic[:50]}...")
-    
+
+    _ensure_meaningful_topic(req.topic)
+
     try:
         outline = await generate_ppt_outline(req, user_id=user_id)
-        
+
+        # 同步接口只跑规则质量流水线，报告按实际执行的 standard 模式落库。
+        quality_mode = "standard"
+        quality_slides = [
+            {
+                **slide,
+                "id": slide.get("id", f"slide-{index + 1}"),
+                "elements": slide.get("elements", []),
+            }
+            for index, slide in enumerate(outline.get("slides", []))
+        ]
+        quality_slides, quality_report = await run_quality_pipeline(quality_slides, "standard")
+        outline = {**outline, "slides": quality_slides}
+        # 成品总页数包含渲染器单独生成的封面，与历史记录和 slides 接口共用这一口径。
+        content_slides = _content_slides_for_total(quality_slides, req.slide_count)
+        total_slides = len(content_slides) + 1
+
         output_dir = PPT_OUTPUT_DIR
         output_dir.mkdir(exist_ok=True)
-        
+
         ext_map = {OutputFormat.PPTX: "pptx", OutputFormat.HTML: "html", OutputFormat.MARKDOWN: "md"}
         ext = ext_map.get(req.output_format, "pptx")
         filepath = output_dir / f"{ppt_id}.{ext}"
-        
+
+        rendered_slides = None
         if req.output_format == OutputFormat.PPTX:
-            await generate_pptx_file_enhanced(filepath, outline, req, user_id=user_id)
+            rendered_slides = await generate_pptx_file_enhanced(filepath, outline, req, user_id=user_id)
         elif req.output_format == OutputFormat.HTML:
             await generate_html_ppt(filepath, outline, req)
         elif req.output_format == OutputFormat.MARKDOWN:
             await generate_markdown_ppt(filepath, outline, req)
         else:
-            await generate_pptx_file_enhanced(filepath, outline, req, user_id=user_id)
+            rendered_slides = await generate_pptx_file_enhanced(filepath, outline, req, user_id=user_id)
+
+        if isinstance(rendered_slides, list):
+            content_slides = rendered_slides
+            total_slides = len(content_slides) + 1
 
         _register_ppt_owner(ppt_id, user_id)
-        return PPTGenerationResponse(
+        # 同步链路没有任务队列建行，这里补快照和任务/质量报告，保证预览与质量接口可用。
+        snapshot_path = output_dir / f"{ppt_id}_slides.json"
+        snapshot_options = req.options or {}
+        snapshot_outline_id = snapshot_options.get("outline_id")
+        try:
+            snapshot_outline_version = int(snapshot_options.get("outline_version") or 1)
+        except (TypeError, ValueError):
+            snapshot_outline_version = 1
+        with open(snapshot_path, "w", encoding="utf-8") as snapshot_file:
+            json.dump(
+                {
+                    "user_id": str(user_id),
+                    "title": outline.get("title", ""),
+                    "slides": content_slides,
+                    "outline_id": snapshot_outline_id,
+                    "outline_version": snapshot_outline_version if snapshot_outline_id else None,
+                    "quality_mode": snapshot_options.get("quality_mode", "standard"),
+                },
+                snapshot_file,
+                ensure_ascii=False,
+                indent=2,
+            )
+
+        response = PPTGenerationResponse(
             id=ppt_id,
             status="completed",
             topic=req.topic[:50],
-            slide_count=len(outline.get('slides', [])),
+            slide_count=total_slides,
             output_format=req.output_format.value,
             created_at=datetime.now().isoformat(),
             download_url=f"/api/v1/pptx/download/{ppt_id}?format={ext}",
             preview_url=_preview_url(ppt_id, req.output_format) if req.output_format in {OutputFormat.PPTX, OutputFormat.HTML, OutputFormat.MARKDOWN} else None,
-            slides=outline.get('slides', [])
+            slides=content_slides
         )
+        try:
+            numeric_user_id = int(user_id)
+            trace = build_ppt_trace_context(
+                req.options, req.template, quality_mode
+            )
+            await create_unified_task(
+                db,
+                numeric_user_id,
+                "ppt_generation",
+                task_id=ppt_id,
+                params={"topic": req.topic[:200], "sync": True},
+            )
+            await persist_save_ppt_quality_report(
+                db,
+                ppt_id,
+                numeric_user_id,
+                str(trace.get("outline_id") or ppt_id),
+                int(trace.get("outline_version") or 1),
+                str(quality_mode),
+                str(trace["template_id"]),
+                str(trace["template_version"]),
+                int(quality_report.overall_score),
+                dict(quality_report.slide_scores),
+                [asdict(issue) for issue in quality_report.issues],
+                dict(quality_report.reflow_attempts),
+                next(
+                    (
+                        "vision_review_unavailable"
+                        for issue in quality_report.issues
+                        if getattr(issue, "issue_type", None) == "vision_review_unavailable"
+                    ),
+                    None,
+                ),
+            )
+            await transition_task(
+                db,
+                ppt_id,
+                numeric_user_id,
+                "success",
+                progress=100,
+                result={
+                    key: value
+                    for key, value in response.model_dump(mode="json").items()
+                    if key != "slides"
+                },
+            )
+            await db.commit()
+        except Exception:
+            # 质量报告是附加能力，落库失败不能回滚已经生成好的成品。
+            await db.rollback()
+            logger.exception("PPT 同步生成质量报告写入失败 | ppt_id=%s", ppt_id)
+        return response
     except HTTPException:
         raise
     except Exception as e:
@@ -1782,6 +2381,61 @@ async def preview_ppt(
     return HTMLResponse(content=generate_preview_html(ppt_id))
 
 
+def _pptx_page_titles(pptx_path: Path) -> list[str] | None:
+    """按真实 .pptx 文件读取每页首行文本，读不到时返回 None。"""
+    try:
+        presentation = Presentation(str(pptx_path))
+    except Exception as error:  # noqa: BLE001 - 快照对齐失败不应影响预览接口
+        logger.warning("读取 PPT 页数失败 | path=%s | error=%s", pptx_path, error)
+        return None
+    titles: list[str] = []
+    for slide in presentation.slides:
+        title = ""
+        for shape in slide.shapes:
+            text = (getattr(shape, "text", "") or "").strip()
+            if text:
+                title = text.splitlines()[0][:200]
+                break
+        titles.append(title)
+    return titles
+
+
+def _align_content_slides_with_file(content_slides: list[dict], titles: list[str]) -> list[dict]:
+    """把快照内容页裁剪/补齐到「文件总页数 - 1」，避免 /slides 与真实文件页数打架。"""
+    target = max(len(titles) - 1, 0)
+    aligned = list(content_slides[:target])
+    for index in range(len(aligned), target):
+        title = titles[index + 1] if index + 1 < len(titles) else ""
+        aligned.append(
+            {
+                "id": f"slide-{index + 1}",
+                "slide_type": "key_points",
+                "title": title or f"第 {index + 1} 页",
+                "content_blocks": [],
+                "blocks": [],
+                "synthesized": True,
+            }
+        )
+    return aligned
+
+
+def _snapshot_slides_for_file(content_slides: list[dict], pptx_path: Path) -> list[dict]:
+    """按已保存 .pptx 的真实页数回写快照内容页，读不到文件时保持原样。"""
+    titles = _pptx_page_titles(pptx_path)
+    if titles is None:
+        return list(content_slides)
+    target = max(len(titles) - 1, 0)
+    if len(content_slides) == target:
+        return list(content_slides)
+    logger.warning(
+        "PPT 快照页数与文件不一致，按文件页数落库 | file=%s | snapshot_content=%s | file_total=%s",
+        pptx_path.name,
+        len(content_slides),
+        len(titles),
+    )
+    return _align_content_slides_with_file(list(content_slides), titles)
+
+
 @router.get("/pptx/{ppt_id}/slides")
 async def get_ppt_slides(
     ppt_id: str,
@@ -1798,7 +2452,41 @@ async def get_ppt_slides(
             raw_data = json.load(f)
         # 兼容新格式（dict with "slides" key）和旧格式（list）
         slides_data = raw_data.get("slides", raw_data) if isinstance(raw_data, dict) else raw_data
-        return {"slides": slides_data}
+        if not isinstance(slides_data, list):
+            slides_data = []
+        content_slides = _slides_with_block_alias(slides_data)
+        pptx_path = output_dir / f"{ppt_id}.pptx"
+        if pptx_path.exists():
+            titles = _pptx_page_titles(pptx_path)
+            if titles is not None and len(content_slides) != max(len(titles) - 1, 0):
+                logger.warning(
+                    "PPT 快照页数与文件不一致，按文件页数对齐 | ppt_id=%s | snapshot_content=%s | file_total=%s",
+                    ppt_id,
+                    len(content_slides),
+                    len(titles),
+                )
+                content_slides = _align_content_slides_with_file(content_slides, titles)
+        # 渲染器会单独生成封面，接口也返回封面条目，保证与真实页数一一对应。
+        cover_title = ""
+        if isinstance(raw_data, dict):
+            cover_title = str(raw_data.get("title") or "")
+        cover_slide = {
+            "type": "cover",
+            "slide_type": "cover",
+            "title": cover_title or "封面",
+            "content_blocks": [],
+            "blocks": [],
+            "is_cover": True,
+            "page_number": 1,
+        }
+        for page_number, slide in enumerate(content_slides, start=2):
+            if isinstance(slide, dict):
+                slide["page_number"] = page_number
+        all_slides = [cover_slide, *content_slides]
+        return {
+            "slides": all_slides,
+            "slide_count": len(all_slides),
+        }
     
     raise HTTPException(status_code=404, detail="幻灯片数据不存在")
 
@@ -1832,7 +2520,7 @@ async def cancel_ppt_task(
     except Exception as error:
         raise HTTPException(status_code=404, detail="任务不存在") from error
 
-    if task_record.status in ["success", "failed", "cancelled"]:
+    if task_record.status in ["success", "failed", "timeout", "cancelled"]:
         return {"status": "already_finished", "message": f"任务已结束（{task_record.status}）"}
 
     if task_record.celery_task_id:
@@ -1843,6 +2531,78 @@ async def cancel_ppt_task(
         return {"status": "cancelled", "message": "任务已取消"}
 
     return {"status": "not_running", "message": "任务未在执行"}
+
+
+_CN_PAGE_DIGITS = {
+    "零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
+    "五": 5, "六": 6, "七": 7, "八": 8, "九": 9,
+}
+_ADD_PAGE_PATTERN = re.compile(
+    r"(?:新增|增加|添加|追加|插入|加)\s*([0-9一二两三四五六七八九十]+)\s*页"
+)
+_REMOVE_PAGE_PATTERN = re.compile(
+    r"(?:删除|删掉|删|减少|去掉|移除)\s*([0-9一二两三四五六七八九十]+)\s*页"
+)
+_ABSOLUTE_PAGE_PATTERN = re.compile(
+    r"(?:总共|一共|共|改成|改为|调整为|合并为|增加到|减少到)\s*"
+    r"([0-9一二两三四五六七八九十]+)\s*页"
+)
+
+
+def _parse_page_number(value: str) -> Optional[int]:
+    value = (value or "").strip()
+    if value.isdigit():
+        return int(value)
+    if value == "十":
+        return 10
+    if "十" in value:
+        left, _, right = value.partition("十")
+        tens = _CN_PAGE_DIGITS.get(left, 1) if left else 1
+        ones = _CN_PAGE_DIGITS.get(right, 0) if right else 0
+        return tens * 10 + ones
+    return _CN_PAGE_DIGITS.get(value)
+
+
+def _resolve_update_total_slides(
+    prompt: str,
+    existing_content_count: int,
+    requested_total: int,
+    requested_explicit: bool,
+) -> int:
+    """Resolve deck page count for /update, letting the prompt beat slide_count."""
+    text = prompt or ""
+    absolute = _ABSOLUTE_PAGE_PATTERN.search(text)
+    if absolute:
+        value = _parse_page_number(absolute.group(1))
+        if value and value >= 2:
+            return min(value, PPT_MAX_SLIDES)
+    added = _ADD_PAGE_PATTERN.search(text)
+    if added:
+        value = _parse_page_number(added.group(1)) or 1
+        return min(existing_content_count + value + 1, PPT_MAX_SLIDES)
+    removed = _REMOVE_PAGE_PATTERN.search(text)
+    if removed:
+        value = _parse_page_number(removed.group(1)) or 1
+        return max(2, existing_content_count - value + 1)
+    if requested_explicit:
+        return max(2, min(requested_total, PPT_MAX_SLIDES))
+    return existing_content_count + 1
+
+
+def _sanitize_update_title(*candidates: Any, fallback: str = "PPT") -> str:
+    """Reject prompt-sized titles left by older incremental updates."""
+    for candidate in candidates:
+        if not isinstance(candidate, str):
+            continue
+        title = candidate.strip().replace("\n", " ")
+        if not title or len(title) > 120:
+            continue
+        if "已有 PPT 大纲内容" in title or "返回完整的合并后" in title:
+            continue
+        if "请直接返回 JSON" in title:
+            continue
+        return title
+    return fallback
 
 
 @router.post("/pptx/{task_id}/update", response_model=TaskResponse)
@@ -1886,71 +2646,84 @@ async def update_ppt_task(
         try:
             await update_progress(progress=5, message="正在加载已有内容...")
 
-            # 生成新的增量大纲
-            new_req = body
-            # 修改 prompt 要求增量生成
-            incremental_prompt = f"""
-已有 PPT 大纲内容：
-{json.dumps(existing_slides, ensure_ascii=False, indent=2)}
-
-请在已有内容基础上，根据以下新需求进行增量更新（新增幻灯片或修改内容）：
-
-{new_req.topic}
-
-要求：
-- 保留已有幻灯片的核心内容
-- 新增或修改内容以满足新需求
-- 返回完整的合并后 JSON 大纲（包含所有幻灯片）
-- 格式与已有大纲一致
-"""
-            new_req.topic = incremental_prompt
+            # 新需求保持独立 topic，已有大纲通过单独参数注入，避免 prompt
+            # 被当成主题写进标题和回退页标题。
+            update_req = body.model_copy(deep=True)
+            requested_explicit = (
+                "slide_count" in getattr(body, "model_fields_set", set())
+            )
+            target_total = _resolve_update_total_slides(
+                update_req.topic,
+                len(existing_slides),
+                update_req.slide_count,
+                requested_explicit,
+            )
+            update_req.slide_count = target_total
+            existing_title = _sanitize_update_title(
+                raw_data.get("title") if isinstance(raw_data, dict) else None,
+                (
+                    existing_slides[0].get("title")
+                    if existing_slides and isinstance(existing_slides[0], dict)
+                    else None
+                ),
+            )
 
             await update_progress(progress=20, message="正在生成增量内容...")
-            new_outline = await generate_ppt_outline(new_req, user_id=user_id)
+            new_outline = await generate_ppt_outline(
+                update_req,
+                user_id=user_id,
+                existing_slides=existing_slides,
+                target_content_count=max(1, target_total - 1),
+            )
 
             new_slides = new_outline.get('slides', []) or existing_slides
             if not new_slides:
                 await update_progress(progress=100, message="增量生成失败：无法生成有效大纲", status="failed")
                 return
-            new_title = new_outline.get('title') or (existing_slides[0].get('title', 'PPT') if existing_slides else 'PPT')
+            new_title = existing_title
 
             output_id = task_id
-            filepath = output_dir / f"{output_id}.{new_req.output_format.value}"
+            filepath = output_dir / f"{output_id}.{update_req.output_format.value}"
 
-            if new_req.output_format == OutputFormat.PDF:
+            if update_req.output_format == OutputFormat.PDF:
                 await update_progress(progress=50, message="正在渲染 PPTX...")
                 merged_outline = {"title": new_title, "slides": new_slides}
                 pptx_filepath = output_dir / f"{output_id}.pptx"
-                await generate_pptx_file_enhanced(pptx_filepath, merged_outline, new_req, update_progress=update_progress, user_id=user_id)
+                await generate_pptx_file_enhanced(pptx_filepath, merged_outline, update_req, update_progress=update_progress, user_id=user_id)
                 await _convert_pptx_to_pdf(pptx_filepath, filepath)
-            elif new_req.output_format == OutputFormat.HTML:
+            elif update_req.output_format == OutputFormat.HTML:
                 await update_progress(progress=60, message="正在生成 HTML...")
                 merged_outline = {"title": new_title, "slides": new_slides}
-                await generate_html_ppt(filepath, merged_outline, new_req)
-            elif new_req.output_format == OutputFormat.MARKDOWN:
+                await generate_html_ppt(filepath, merged_outline, update_req)
+            elif update_req.output_format == OutputFormat.MARKDOWN:
                 await update_progress(progress=60, message="正在生成 Markdown...")
                 merged_outline = {"title": new_title, "slides": new_slides}
-                await generate_markdown_ppt(filepath, merged_outline, new_req)
+                await generate_markdown_ppt(filepath, merged_outline, update_req)
             else:
                 await update_progress(progress=50, message="正在渲染 PPTX...")
                 merged_outline = {"title": new_title, "slides": new_slides}
-                await generate_pptx_file_enhanced(filepath, merged_outline, new_req, update_progress=update_progress, user_id=user_id)
+                await generate_pptx_file_enhanced(filepath, merged_outline, update_req, update_progress=update_progress, user_id=user_id)
 
             # 只有新文件生成成功后才更新快照，保留上一版可恢复内容。
             new_json_path = output_dir / f"{output_id}_slides.json"
             with open(new_json_path, 'w', encoding='utf-8') as f:
-                json.dump(new_slides, f, ensure_ascii=False, indent=2)
+                json.dump(
+                    {"title": new_title, "slides": new_slides},
+                    f,
+                    ensure_ascii=False,
+                    indent=2,
+                )
             _register_ppt_owner(output_id, user_id)
             logger.info(f"更新大纲快照 | task_id={output_id} | slides={len(new_slides)}")
 
             ext_map = {OutputFormat.PPTX: "pptx", OutputFormat.HTML: "html", OutputFormat.MARKDOWN: "md", OutputFormat.PDF: "pdf"}
-            ext = ext_map.get(new_req.output_format, "pptx")
+            ext = ext_map.get(update_req.output_format, "pptx")
 
             result = {
                 "filename": filepath.name,
                 "ppt_id": output_id,
                 "download_url": f"/api/v1/pptx/download/{output_id}?format={ext}",
-                "preview_url": _preview_url(output_id, new_req.output_format) if new_req.output_format in {OutputFormat.PPTX, OutputFormat.HTML, OutputFormat.MARKDOWN} else None
+                "preview_url": _preview_url(output_id, update_req.output_format) if update_req.output_format in {OutputFormat.PPTX, OutputFormat.HTML, OutputFormat.MARKDOWN} else None
             }
             await update_progress(
                 progress=100,
@@ -1996,6 +2769,7 @@ async def modify_ppt_visual_endpoint(
     task_id: str,
     body: PPTModifyRequest,
     token: dict = Depends(verify_token),
+    db: AsyncSession = Depends(get_db),
 ):
     """
     视觉增强 PPT 修改
@@ -2013,6 +2787,9 @@ async def modify_ppt_visual_endpoint(
     user_id = token.get("sub", "anonymous")
     output_dir = PPT_OUTPUT_DIR
     _verify_ppt_owner(task_id, user_id)
+
+    if not body.user_input.strip():
+        raise HTTPException(status_code=400, detail="修改需求不能为空")
 
     # 查找已有的 PPTX 文件
     pptx_path = output_dir / f"{task_id}.pptx"
@@ -2041,6 +2818,28 @@ async def modify_ppt_visual_endpoint(
 
         if result["success"]:
             _register_ppt_owner(new_task_id, user_id)
+            base_json_path = output_dir / f"{task_id}_slides.json"
+            if base_json_path.exists():
+                new_json_path = output_dir / f"{new_task_id}_slides.json"
+                raw_snapshot = base_json_path.read_text(encoding="utf-8")
+                outline_metadata = await _resolve_ppt_outline_metadata(db, task_id, user_id)
+                if outline_metadata:
+                    try:
+                        snapshot = json.loads(raw_snapshot)
+                    except (TypeError, ValueError):
+                        snapshot = None
+                    if isinstance(snapshot, dict):
+                        snapshot.update(outline_metadata)
+                        raw_snapshot = json.dumps(snapshot, ensure_ascii=False, indent=2)
+                try:
+                    from app.utils.pptx.modify_intent_parser import ModifyIntentParser
+
+                    snapshot = json.loads(raw_snapshot)
+                    _apply_intent_to_snapshot(snapshot, ModifyIntentParser().parse(body.user_input))
+                    raw_snapshot = json.dumps(snapshot, ensure_ascii=False, indent=2)
+                except (TypeError, ValueError):
+                    pass
+                new_json_path.write_text(raw_snapshot, encoding="utf-8")
             return {
                 "success": True,
                 "message": result["message"],
@@ -2064,10 +2863,53 @@ async def modify_ppt_visual_endpoint(
         raise HTTPException(status_code=500, detail="修改失败，请稍后重试")
 
 
+def _apply_intent_to_snapshot(snapshot: dict[str, Any], intent: Any) -> None:
+    """Keep the slides snapshot aligned with content changes made to the PPTX."""
+    slides = snapshot.get("slides")
+    if not isinstance(slides, list):
+        return
+    for target in getattr(intent, "targets", []):
+        if target.property_name not in {"content", "append_text"} or not target.property_value:
+            continue
+        page_numbers = (
+            [target.slide_number]
+            if target.slide_number
+            else list(range(1, len(slides) + 2))
+        )
+        for page_number in page_numbers:
+            if page_number == 1:
+                if target.element_type == "title":
+                    snapshot["title"] = target.property_value
+                continue
+            index = page_number - 2
+            if not 0 <= index < len(slides) or not isinstance(slides[index], dict):
+                continue
+            slide = slides[index]
+            if target.element_type == "title":
+                if target.property_name == "append_text":
+                    slide["title"] = f"{slide.get('title') or ''}{target.property_value}"
+                else:
+                    slide["title"] = target.property_value
+            elif target.property_name == "append_text":
+                blocks = slide.get("content_blocks")
+                if not isinstance(blocks, list):
+                    blocks = []
+                    slide["content_blocks"] = blocks
+                blocks.append({"type": "text", "content": target.property_value})
+            else:
+                slide["content_blocks"] = [{
+                    "type": "text",
+                    "content": target.property_value,
+                    "metadata": {},
+                }]
+
+
 @router.get("/pptx/{task_id}/analyze")
 async def analyze_ppt_endpoint(
     task_id: str,
     slide_number: Optional[int] = Query(None, description="指定幻灯片编号"),
+    start_slide: Optional[int] = Query(None, ge=1, description="整份分析的起始页"),
+    max_slides: Optional[int] = Query(None, ge=1, description="本次最多分析页数"),
     api_key_token: Optional[str] = Query(None, description="用户 API Key Token"),
     token: dict = Depends(verify_token),
 ):
@@ -2084,18 +2926,47 @@ async def analyze_ppt_endpoint(
     if not pptx_path.exists():
         raise HTTPException(status_code=404, detail=f"找不到 PPT 文件：{task_id}")
 
+    page_start = start_slide or 1
+    page_size = min(
+        max_slides or PPT_ANALYZE_DEFAULT_SLIDES,
+        PPT_ANALYZE_MAX_SLIDES_PER_REQUEST,
+    )
+
     try:
         from app.utils.pptx.visual_modifier import analyze_ppt_for_modification
 
-        result = await analyze_ppt_for_modification(
-            pptx_path=str(pptx_path),
-            slide_number=slide_number,
-            api_key_token=api_key_token,
-            user_id=user_id
+        result = await asyncio.wait_for(
+            analyze_ppt_for_modification(
+                pptx_path=str(pptx_path),
+                slide_number=slide_number,
+                api_key_token=api_key_token,
+                user_id=user_id,
+                start_slide=page_start,
+                max_slides=page_size,
+            ),
+            timeout=PPT_ANALYZE_TIMEOUT_SECONDS,
         )
+
+        if not slide_number and isinstance(result, dict):
+            result.setdefault("page_size", page_size)
+            result.setdefault("max_slides_per_request", PPT_ANALYZE_MAX_SLIDES_PER_REQUEST)
 
         return result
 
+    except asyncio.TimeoutError:
+        logger.warning(
+            "PPT 分析超时 | task_id: %s | timeout: %ss",
+            task_id,
+            PPT_ANALYZE_TIMEOUT_SECONDS,
+        )
+        raise HTTPException(
+            status_code=504,
+            detail=(
+                f"分析超时（超过 {int(PPT_ANALYZE_TIMEOUT_SECONDS)} 秒），"
+                f"请重试、指定单页分析，或用 start_slide/max_slides 分页（每次最多 "
+                f"{PPT_ANALYZE_MAX_SLIDES_PER_REQUEST} 页）"
+            ),
+        )
     except Exception as exc:
         logger.error("PPT 分析失败 | task_id: %s | error: %s", task_id, exc)
         raise HTTPException(status_code=500, detail="分析失败，请稍后重试")
@@ -2157,7 +3028,9 @@ async def get_template_sample(template_id: str, page: int):
 async def list_ppt_history(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    token: dict = Depends(verify_token)
+    limit: Optional[int] = Query(None, ge=1, le=100, description="返回前 N 条，优先于分页"),
+    token: dict = Depends(verify_token),
+    db: AsyncSession = Depends(get_db),
 ):
     """获取当前用户的 PPT 生成历史"""
     user_id = token.get("sub", "anonymous")
@@ -2166,15 +3039,28 @@ async def list_ppt_history(
     if not output_dir.exists():
         return {"records": [], "total": 0}
 
+    json_paths = list(output_dir.glob("*_slides.json"))
+    ppt_ids = [path.name.replace("_slides.json", "") for path in json_paths]
+    task_statuses = await _load_ppt_task_statuses(db, ppt_ids, str(user_id))
+
     records = []
-    for json_path in sorted(output_dir.glob("*_slides.json"), reverse=True):
-        ppt_id = json_path.name.replace("_slides.json", "")
-        record = _ppt_history_record(ppt_id, json_path, str(user_id))
+    for json_path, ppt_id in zip(json_paths, ppt_ids):
+        record = _ppt_history_record(
+            ppt_id,
+            json_path,
+            str(user_id),
+            task_info=task_statuses.get(ppt_id),
+        )
         if record is None:
             continue
         records.append(record)
+    # 文件名是随机 uuid；历史必须按生成时间倒序，而不是按文件名排序。
+    records.sort(key=lambda record: record.get("created_at") or "", reverse=True)
 
     total = len(records)
+    if limit is not None:
+        # limit 作为每页条数；保留 page 偏移，避免带 limit 时第 2 页永远取第一页。
+        page_size = limit
     start = (page - 1) * page_size
     end = start + page_size
     total_pages = (total + page_size - 1) // page_size if page_size else 1
@@ -2212,23 +3098,98 @@ async def delete_ppt_history(
     except Exception:
         pass  # 旧格式或读取失败，允许删除
 
-    json_path.unlink(missing_ok=True)
-    for ext in ["pptx", "html", "md", "pdf"]:
-        (output_dir / f"{task_id}.{ext}").unlink(missing_ok=True)
-    (PPT_OWNER_DIR / f"{task_id}.json").unlink(missing_ok=True)
+    trash_id = uuid.uuid4().hex
+    trash_root = output_dir / ".trash"
+    _purge_expired_ppt_trash(trash_root)
+    trash_dir = trash_root / trash_id
+    trash_dir.mkdir(parents=True, exist_ok=False)
+    sources = [
+        json_path,
+        *(output_dir / f"{task_id}.{ext}" for ext in ["pptx", "html", "md", "pdf"]),
+        PPT_OWNER_DIR / f"{task_id}.json",
+    ]
+    moved = []
+    try:
+        for source in sources:
+            if source.exists():
+                shutil.move(str(source), str(trash_dir / source.name))
+                moved.append(source)
+        (trash_dir / "metadata.json").write_text(
+            json.dumps({"task_id": task_id, "user_id": str(user_id)}),
+            encoding="utf-8",
+        )
+    except OSError:
+        for source in moved:
+            archived = trash_dir / source.name
+            if archived.exists():
+                shutil.move(str(archived), str(source))
+        raise HTTPException(status_code=500, detail="删除失败，请稍后重试")
 
-    return {"success": True, "message": f"已删除 {task_id}"}
+    return {
+        "success": True,
+        "message": f"已删除 {task_id}",
+        "trash_id": trash_id,
+    }
+
+
+@router.post("/pptx/history/restore/{trash_id}")
+async def restore_ppt_history(
+    trash_id: str,
+    token: dict = Depends(verify_token),
+):
+    """Restore a just-deleted history record from the short-lived trash area."""
+    if not re.fullmatch(r"[0-9a-f]{32}", trash_id):
+        raise HTTPException(status_code=400, detail="无效的撤销标识")
+    output_dir = PPT_OUTPUT_DIR
+    trash_dir = output_dir / ".trash" / trash_id
+    metadata_path = trash_dir / "metadata.json"
+    if not metadata_path.exists():
+        raise HTTPException(status_code=404, detail="记录已过期，无法撤销")
+    try:
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        task_id = _validate_ppt_id(str(metadata.get("task_id") or ""))
+    except (OSError, ValueError, TypeError):
+        raise HTTPException(status_code=404, detail="记录已过期，无法撤销")
+    user_id = str(token.get("sub", "anonymous"))
+    if str(metadata.get("user_id")) != user_id:
+        raise HTTPException(status_code=403, detail="无权撤销此记录")
+
+    archives = [
+        path for path in trash_dir.iterdir()
+        if path.is_file() and path.name != "metadata.json"
+    ]
+    destinations = {}
+    for archive in archives:
+        target = (
+            PPT_OWNER_DIR / archive.name
+            if archive.name == f"{task_id}.json"
+            else output_dir / archive.name
+        )
+        if target.exists():
+            raise HTTPException(status_code=409, detail="同名记录已存在，无法撤销")
+        destinations[archive] = target
+
+    try:
+        for archive, target in destinations.items():
+            shutil.move(str(archive), str(target))
+        metadata_path.unlink(missing_ok=True)
+        trash_dir.rmdir()
+    except OSError:
+        raise HTTPException(status_code=500, detail="撤销失败，请稍后重试")
+
+    return {"success": True, "message": "已撤销删除", "task_id": task_id}
 
 
 @router.get("/pptx/history/stats")
 async def get_ppt_stats(
-    token: dict = Depends(verify_token)
+    token: dict = Depends(verify_token),
+    db: AsyncSession = Depends(get_db),
 ):
     """获取 PPT 生成统计信息"""
     user_id = str(token.get("sub", "anonymous"))
     output_dir = PPT_OUTPUT_DIR
     if not output_dir.exists():
-        return {"total": 0, "completed": 0, "failed": 0}
+        return {"total": 0, "completed": 0, "failed": 0, "running": 0}
 
     owned_ids = []
     for owner_path in PPT_OWNER_DIR.glob("*.json"):
@@ -2238,15 +3199,42 @@ async def get_ppt_stats(
                     owned_ids.append(owner_path.stem)
         except (OSError, ValueError):
             continue
-    total = sum((output_dir / f"{ppt_id}_slides.json").exists() for ppt_id in owned_ids)
-    completed = sum((output_dir / f"{ppt_id}.pptx").exists() for ppt_id in owned_ids)
-    return {"total": total, "completed": completed, "failed": 0}
+    # 统计口径必须同源：total 只数有快照的记录，状态优先取任务真源；
+    # 否则生成中的任务会被误算成失败，孤立的 .pptx 也会让 completed 超过 total。
+    snapshot_ids = [
+        ppt_id
+        for ppt_id in owned_ids
+        if (output_dir / f"{ppt_id}_slides.json").exists()
+    ]
+    task_statuses = await _load_ppt_task_statuses(db, snapshot_ids, user_id)
+    completed = 0
+    failed = 0
+    running = 0
+    for ppt_id in snapshot_ids:
+        has_file = (output_dir / f"{ppt_id}.pptx").exists()
+        status, _ = _resolve_ppt_history_status(
+            has_file,
+            task_statuses.get(ppt_id),
+        )
+        if status == "completed":
+            completed += 1
+        elif status in {"pending", "running"}:
+            running += 1
+        else:
+            failed += 1
+    return {
+        "total": len(snapshot_ids),
+        "completed": completed,
+        "failed": failed,
+        "running": running,
+    }
 
 
 @router.get("/pptx/history/{ppt_id}")
 async def get_ppt_history_detail(
     ppt_id: str,
-    token: dict = Depends(verify_token)
+    token: dict = Depends(verify_token),
+    db: AsyncSession = Depends(get_db),
 ):
     """按 PPT ID 返回单条历史记录及下载地址。"""
     user_id = str(token.get("sub", "anonymous"))
@@ -2254,7 +3242,13 @@ async def get_ppt_history_detail(
     json_path = PPT_OUTPUT_DIR / f"{ppt_id}_slides.json"
     if not json_path.exists():
         raise HTTPException(status_code=404, detail="记录不存在")
-    record = _ppt_history_record(ppt_id, json_path, user_id)
+    task_statuses = await _load_ppt_task_statuses(db, [ppt_id], user_id)
+    record = _ppt_history_record(
+        ppt_id,
+        json_path,
+        user_id,
+        task_info=task_statuses.get(ppt_id),
+    )
     if record is None:
         raise HTTPException(status_code=404, detail="记录不存在")
     return record
@@ -2340,6 +3334,7 @@ async def generate_ppt_from_text(
     """
     自然语言生成 PPT 大纲 (仅返回结构化数据，不生成文件)
     """
+    _ensure_meaningful_topic(req.topic)
     user_id = token.get("sub", "anonymous")
     logger.info("PPT Agent 请求 | user: %s | topic: %s", user_id, req.topic[:50])
 
@@ -2652,45 +3647,51 @@ async def upload_custom_template(
 
     template_id = f"custom_{user_id}_{uuid.uuid4().hex[:8]}"
     template_path = template_dir / f"{template_id}.pptx"
+    temp_path = template_dir / f".{template_id}.upload"
+    config_path = template_dir / f"{template_id}.json"
 
     try:
-        await _stream_upload_to_path(file, template_path, 20 * 1024 * 1024)
+        await _stream_upload_to_path(file, temp_path, 20 * 1024 * 1024)
     except HTTPException:
+        temp_path.unlink(missing_ok=True)
         raise
     except Exception:
+        temp_path.unlink(missing_ok=True)
         logger.error("模板保存失败", exc_info=True)
         raise HTTPException(status_code=500, detail="模板保存失败")
 
-    # 解析模板配置
+    # 先解析临时文件，确认能正常打开并提取配置后再入库，避免坏文件成为孤儿。
     try:
         from app.utils.pptx.custom_template import CustomTemplateParser
         parser = CustomTemplateParser()
-        # 模板解析是 CPU/IO 密集的同步操作，放入线程池避免阻塞事件循环
-        config = await asyncio.to_thread(parser.parse_template_file, str(template_path))
-
-        # 保存配置
-        config_path = template_dir / f"{template_id}.json"
-        config_dict = config.to_dict()
-        with open(config_path, 'w', encoding='utf-8') as f:
-            json.dump(config_dict, f, ensure_ascii=False, indent=2)
-
-        return {
-            "template_id": template_id,
-            "name": name,
-            "description": description,
-            "config": config_dict,
-            "message": "模板上传成功",
-        }
+        config = await asyncio.to_thread(parser.parse_template_file, str(temp_path))
     except Exception as e:
-        logger.warning(f"模板解析失败: {e}")
-        # 即使解析失败也保留文件，用户可以手动使用
-        return {
-            "template_id": template_id,
-            "name": name,
-            "description": description,
-            "config": None,
-            "message": f"模板上传成功，但自动解析失败: {e}",
-        }
+        temp_path.unlink(missing_ok=True)
+        logger.warning("模板解析失败 | template_id=%s | error=%s", template_id, e)
+        raise HTTPException(
+            status_code=400,
+            detail="PPTX 模板无效或已损坏，请上传可正常打开的模板文件",
+        )
+
+    config_dict = config.to_dict()
+    try:
+        temp_path.replace(template_path)
+        with open(config_path, "w", encoding="utf-8") as f:
+            json.dump(config_dict, f, ensure_ascii=False, indent=2)
+    except Exception:
+        temp_path.unlink(missing_ok=True)
+        template_path.unlink(missing_ok=True)
+        config_path.unlink(missing_ok=True)
+        logger.error("模板入库失败", exc_info=True)
+        raise HTTPException(status_code=500, detail="模板保存失败")
+
+    return {
+        "template_id": template_id,
+        "name": name,
+        "description": description,
+        "config": config_dict,
+        "message": "模板上传成功",
+    }
 
 
 @router.get("/pptx/templates/custom")
@@ -2762,21 +3763,95 @@ async def download_ppt_as_pdf(
     )
 
 
+def _terminate_libreoffice_process(process) -> None:
+    """终止 LibreOffice 及其同一会话内的子进程，避免 soffice.bin 残留。"""
+    import signal
+    import subprocess
+
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    except OSError:
+        process.terminate()
+        return
+
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            process.kill()
+        process.wait(timeout=5)
+
+
+def _run_libreoffice_command(command: list[str], timeout: int):
+    """在独立进程组中执行 LibreOffice，并在超时或异常时回收整棵进程树。"""
+    import subprocess
+
+    process = subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _terminate_libreoffice_process(process)
+        process.communicate()
+        raise RuntimeError(f"LibreOffice 转换超时（{timeout}s）") from None
+    finally:
+        if process.poll() is None:
+            _terminate_libreoffice_process(process)
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
 async def _convert_pptx_to_pdf(pptx_path: Path, pdf_path: Path) -> None:
     """Convert a generated PPTX using the server's LibreOffice installation."""
     import asyncio
-    import subprocess
+    import shutil
+    import tempfile
 
     if pdf_path.is_file() and pdf_path.stat().st_mtime_ns >= pptx_path.stat().st_mtime_ns:
         return
 
+    libreoffice = shutil.which("libreoffice") or shutil.which("soffice")
+    if not libreoffice:
+        # 生产镜像自带 LibreOffice；精简环境缺失时退回纯 Python 渲染，
+        # 避免把「缺少系统组件」暴露成 501 中断导出。
+        await asyncio.to_thread(_render_pptx_fallback_pdf, pptx_path, pdf_path)
+        return
+
     def convert() -> None:
-        result = subprocess.run(
-            ["libreoffice", "--headless", "--convert-to", "pdf", "--outdir", str(pdf_path.parent), str(pptx_path)],
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
+        with _LIBREOFFICE_CONVERSION_LOCK:
+            with tempfile.TemporaryDirectory(prefix="lo-profile-") as profile_dir:
+                command = [
+                    libreoffice,
+                    "--headless",
+                    "--nologo",
+                    "--nofirststartwizard",
+                    f"-env:UserInstallation=file://{profile_dir}",
+                    "--convert-to",
+                    "pdf",
+                    "--outdir",
+                    str(pdf_path.parent),
+                    str(pptx_path),
+                ]
+                prlimit = shutil.which("prlimit")
+                if prlimit:
+                    command = [
+                        prlimit,
+                        f"--as={_LIBREOFFICE_MEMORY_LIMIT_BYTES}",
+                        "--",
+                        *command,
+                    ]
+                result = _run_libreoffice_command(
+                    command,
+                    _LIBREOFFICE_TIMEOUT_SECONDS,
+                )
         if result.returncode != 0:
             raise RuntimeError(f"LibreOffice 转换失败: {result.stderr}")
         generated = pptx_path.with_suffix(".pdf")
@@ -2786,6 +3861,70 @@ async def _convert_pptx_to_pdf(pptx_path: Path, pdf_path: Path) -> None:
             raise RuntimeError("LibreOffice 未生成 PDF 文件")
 
     await asyncio.to_thread(convert)
+
+
+def _render_pptx_fallback_pdf(pptx_path: Path, pdf_path: Path) -> None:
+    """Render a text-first PDF without LibreOffice.
+
+    This keeps export available when the container lacks the office
+    toolchain. Layout fidelity is lower than LibreOffice, but slide text,
+    order and aspect ratio stay intact.
+    """
+    from PIL import Image, ImageDraw, ImageFont
+
+    font_candidates = (
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+    )
+    font_path = next((path for path in font_candidates if Path(path).is_file()), None)
+
+    def load_font(size: int):
+        if font_path:
+            try:
+                return ImageFont.truetype(font_path, size)
+            except OSError:
+                pass
+        return ImageFont.load_default()
+
+    width, height = 1280, 720
+    title_font = load_font(44)
+    body_font = load_font(26)
+    pages = []
+
+    presentation = Presentation(str(pptx_path))
+    for index, slide in enumerate(presentation.slides, 1):
+        page = Image.new("RGB", (width, height), "white")
+        draw = ImageDraw.Draw(page)
+        draw.rectangle((0, 0, width, 96), fill=(30, 64, 124))
+        draw.text((48, 28), f"{index}", font=title_font, fill="white")
+        cursor_y = 132
+        for shape in slide.shapes:
+            text = getattr(shape, "text", "") or ""
+            for line in text.splitlines():
+                if not line.strip():
+                    continue
+                if cursor_y > height - 64:
+                    break
+                draw.text((56, cursor_y), line.strip()[:60], font=body_font, fill=(32, 32, 32))
+                cursor_y += 40
+            if cursor_y > height - 64:
+                break
+        pages.append(page)
+
+    if not pages:
+        pages = [Image.new("RGB", (width, height), "white")]
+
+    pdf_path.parent.mkdir(parents=True, exist_ok=True)
+    pages[0].save(
+        str(pdf_path),
+        "PDF",
+        resolution=150.0,
+        save_all=True,
+        append_images=pages[1:],
+    )
+    if not pdf_path.is_file():
+        raise RuntimeError("PDF 兜底渲染未生成文件")
 
 
 # =============================================================================

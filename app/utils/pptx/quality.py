@@ -1,7 +1,10 @@
 """Deterministic PPT layout quality checks and bounded reflow actions."""
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
+
+from app.utils.pptx.semantic_planner import CAPACITY_BY_TYPE
 
 
 @dataclass(frozen=True)
@@ -26,6 +29,91 @@ class QualityReport:
         if not self.slide_scores:
             return 100.0
         return round(sum(self.slide_scores.values()) / len(self.slide_scores), 2)
+
+
+_PLACEHOLDER = re.compile(
+    r"^(?:已完成任务列表和当前状态|说明需要的资源类型和数量|待补充|待完善|"
+    r"示例内容|此处填写|请填写|TODO)(?:[。；;，,：:].*)?$",
+    re.IGNORECASE,
+)
+
+_BOILERPLATE_PATTERNS = (
+    re.compile(r"^(?:总结|概述).{0,60}(?:核心结论|关键结论).{0,60}(?:行动|下一步|计划)"),
+    re.compile(r"^把一次完整任务从\s*\d+\s*个步骤"),
+    re.compile(r"^(?:推荐|建议).{0,12}关键场景闭环"),
+    re.compile(r"^以结果验证换取"),
+    re.compile(r"^(?:用户)?完成率.{0,50}达标后扩大投入"),
+    re.compile(r"^以.{0,60}评估路径[。.]?$"),
+    re.compile(r"要把.{0,40}转成可验收结果"),
+)
+_ENUM_MARKER = re.compile(r"(?:[一二三四五六七八九十]+、|[①-⑩]|(?:^|\s)\d+[.、]\s)")
+_SEVERITY_PENALTY = {"high": 15.0, "medium": 8.0, "low": 4.0}
+
+
+def is_placeholder_content(text: str) -> bool:
+    """True when text is an unfilled template sentence rather than final copy."""
+    return bool(_PLACEHOLDER.match(str(text or "").strip()))
+
+
+def is_boilerplate_content(text: str) -> bool:
+    """True when copy is a reusable template sentence instead of page-specific detail."""
+    normalized = str(text or "").strip()
+    return bool(normalized) and any(pattern.search(normalized) for pattern in _BOILERPLATE_PATTERNS)
+
+
+def _fold(text: str) -> str:
+    return "".join(char for char in str(text or "") if char.isalnum())
+
+
+def _content_texts(slide: dict[str, Any]) -> list[str]:
+    blocks = slide.get("content_blocks") or slide.get("blocks") or []
+    texts: list[str] = []
+    for block in blocks:
+        value = block.get("content") if isinstance(block, dict) else block
+        value = str(value or "").strip()
+        if value:
+            texts.append(value)
+    content = slide.get("content")
+    if isinstance(content, list):
+        texts.extend(str(item).strip() for item in content if str(item or "").strip())
+    elif isinstance(content, str) and content.strip():
+        texts.append(content.strip())
+    return list(dict.fromkeys(texts))
+
+
+def _content_issues(slide: dict[str, Any], slide_id: str, capacity: dict[str, Any]) -> list[QualityIssue]:
+    """Check semantic slide copy, which carries no rendered geometry."""
+    if not any(key in slide for key in ("title", "key_message", "content_blocks", "content")):
+        return []
+    if _normalized_slide_type(slide) in {"cover", "closing", "section"}:
+        return []
+    issues: list[QualityIssue] = []
+    title = str(slide.get("title") or "").strip()
+    key_message = str(slide.get("key_message") or "").strip()
+    texts = _content_texts(slide)
+    max_title = capacity.get("max_title_chars")
+    if not title:
+        issues.append(QualityIssue("missing_title", slide_id, "high", "页面缺少标题"))
+    elif max_title and len(title) > max_title:
+        issues.append(QualityIssue("title_too_long", slide_id, "medium", "标题超出页面容量预算"))
+    if not texts:
+        issues.append(QualityIssue("empty_body", slide_id, "high", "页面没有可展示的正文内容"))
+        return issues
+    if sum(len(text) for text in texts) < 24:
+        issues.append(QualityIssue("thin_content", slide_id, "medium", "正文信息量过低，难以支撑页面结论"))
+    if any(is_placeholder_content(text) for text in texts):
+        issues.append(QualityIssue("placeholder_content", slide_id, "high", "正文包含未替换的占位内容"))
+    if any(is_boilerplate_content(text) for text in [key_message, *texts]):
+        issues.append(QualityIssue("generic_boilerplate", slide_id, "high", "正文包含通用模板语句，需要替换为本页具体内容"))
+    repeated_prefixes = [text[:12] for text in texts if len(text) >= 12]
+    if len(repeated_prefixes) >= 3 and len(set(repeated_prefixes)) == 1:
+        issues.append(QualityIssue("repeated_block_prefix", slide_id, "medium", "多条正文重复相同开头，缺少独立信息点"))
+    if any(len(text) >= 80 and len(_ENUM_MARKER.findall(text)) >= 2 for text in texts):
+        issues.append(QualityIssue("content_not_atomic", slide_id, "medium", "单条正文包含多个章节，建议拆分为可读要点"))
+    folded_claim = _fold(key_message)
+    if folded_claim and any(folded_claim in _fold(text) for text in texts):
+        issues.append(QualityIssue("conclusion_repeats_body", slide_id, "medium", "核心结论与正文重复，缺少提炼"))
+    return issues
 
 
 def _rgb(value: str) -> tuple[float, float, float]:
@@ -55,8 +143,10 @@ def check_slide(slide: dict[str, Any], previous_layout: str | None = None, repea
     width, height = slide.get("width", 13.333), slide.get("height", 7.5)
     margin = slide.get("safe_margin", 0.5)
     elements = slide.get("elements", [])
-    capacity = slide.get("capacity", {})
-    issues: list[QualityIssue] = []
+    capacity = slide.get("capacity") or CAPACITY_BY_TYPE.get(
+        _normalized_slide_type(slide), {}
+    )
+    issues: list[QualityIssue] = _content_issues(slide, slide_id, capacity)
     content_count = slide.get("content_block_count", len(slide.get("content_blocks", [])))
     max_items = capacity.get("max_items")
     if max_items is not None and content_count > max_items:
@@ -95,6 +185,13 @@ def check_slide(slide: dict[str, Any], previous_layout: str | None = None, repea
     if previous_layout and slide.get("layout") == previous_layout and repeated_layouts > 2:
         issues.append(QualityIssue("layout_repetition", slide_id, "medium", "相同布局连续出现超过两页", fix_action="switch_layout"))
     return issues
+
+
+def _normalized_slide_type(slide: dict[str, Any]) -> str:
+    value = str(slide.get("slide_type") or slide.get("type") or "key_points").strip().lower()
+    aliases = {"title": "cover", "content": "key_points", "chart": "data", "data_chart": "data", "end": "closing"}
+    value = aliases.get(value, value)
+    return value if value in CAPACITY_BY_TYPE else "key_points"
 
 
 class AutoReflowEngine:
@@ -159,6 +256,7 @@ def check_deck(slides: list[dict[str, Any]]) -> QualityReport:
         repeated_layouts = repeated_layouts + 1 if layout == previous_layout else 1
         issues = check_slide(slide, previous_layout, repeated_layouts)
         report.issues.extend(issues)
-        report.slide_scores[str(slide.get("id", slide.get("slide_id", "unknown")))] = max(0, 100 - len(issues) * 10)
+        penalty = sum(_SEVERITY_PENALTY.get(issue.severity, 10.0) for issue in issues)
+        report.slide_scores[str(slide.get("id", slide.get("slide_id", "unknown")))] = max(0, 100 - penalty)
         previous_layout = layout
     return report

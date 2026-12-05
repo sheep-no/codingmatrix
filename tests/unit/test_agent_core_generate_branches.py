@@ -1007,3 +1007,14 @@ async def test_execute_tools_non_string_file_path_error_message(tmp_path):
     ]
     results = await agent._execute_tools(calls, None, output_dir=str(tmp_path))
     assert "参数验证失败" in results[0].content
+
+
+def test_completion_message_strips_leaked_tool_payloads():
+    leaked = (
+        '已完成后端接口。\n\n'
+        '{"name": "create_project_file", "arguments": '
+        '{"file_path": "app/main.py", "content": "print(1)"}}'
+    )
+    assert agent_core._completion_message(leaked) == "已完成后端接口。"
+    assert agent_core._completion_message('{"tool_calls": []}') == ""
+    assert agent_core._strip_tool_call_payloads("所有文件已创建") == "所有文件已创建"

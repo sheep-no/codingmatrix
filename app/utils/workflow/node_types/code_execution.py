@@ -4,11 +4,14 @@ Code Execution Node - 代码执行节点
 在当前主机执行 Python/JS 代码
 """
 
+import ast
 import asyncio
+import json
 import logging
 import os
 import signal
 import tempfile
+import textwrap
 from typing import Any, Dict, List
 
 from app.schema.workflow import TaskType
@@ -18,6 +21,31 @@ logger = logging.getLogger(__name__)
 
 # 单个进程流（stdout/stderr）保留的最大字节数，超出部分丢弃但继续读完
 _MAX_OUTPUT_BYTES = 1_000_000
+
+# 预置常用模块与符号：代码只用不 import 时自动补 import，避免 NameError。
+_PRELUDE_MODULES = (
+    "json",
+    "os",
+    "sys",
+    "re",
+    "math",
+    "datetime",
+    "pathlib",
+    "collections",
+    "itertools",
+    "statistics",
+    "csv",
+    "time",
+    "random",
+)
+_PRELUDE_SYMBOL_IMPORTS = {
+    "Path": "from pathlib import Path",
+    "defaultdict": "from collections import defaultdict",
+    "Counter": "from collections import Counter",
+    "deque": "from collections import deque",
+    "timedelta": "from datetime import timedelta",
+    "timezone": "from datetime import timezone",
+}
 
 
 class CodeExecutionNode(TaskNodeBase):
@@ -45,6 +73,7 @@ class CodeExecutionNode(TaskNodeBase):
         return {
             "language": "python",
             "timeout": 60,
+            "output_variable": "",
         }
 
     def validate_params(self) -> List[str]:
@@ -80,17 +109,29 @@ class CodeExecutionNode(TaskNodeBase):
         Returns:
             NodeResult: 执行结果
         """
-        code = self.params["code"]
+        raw_code = self.params["code"]
         language = self.params.get("language", "python")
         timeout = self.params.get("timeout", 60)
+        output_variable = str(self.params.get("output_variable") or "").strip()
 
         try:
             logger.info(f"[{self.node_id}] 开始执行代码 | language={language}")
 
             if language == "python":
+                code, syntax_error = self._prepare_python_code(raw_code)
+                if syntax_error:
+                    return NodeResult.error_result(
+                        error=syntax_error,
+                        metadata={
+                            "node_type": self.task_type.value,
+                            "language": language,
+                            "syntax_error": True,
+                        },
+                    )
+                code = self._normalize_code(code)
                 result = await self._execute_python(code, timeout)
             elif language in ("javascript", "js"):
-                result = await self._execute_javascript(code, timeout)
+                result = await self._execute_javascript(raw_code, timeout)
             else:
                 return NodeResult.error_result(
                     error=f"Unsupported language: {language}",
@@ -114,19 +155,25 @@ class CodeExecutionNode(TaskNodeBase):
                     }
                 )
 
-            return NodeResult.success_result(
-                data={
-                    "stdout": result["stdout"],
-                    "stderr": result["stderr"],
-                    "exit_code": result["exit_code"],
-                    "language": language,
-                },
-                metadata={
-                    "node_type": self.task_type.value,
-                    "language": language,
-                    "exit_code": result["exit_code"],
-                }
-            )
+            data = {
+                "stdout": result["stdout"],
+                "stderr": result["stderr"],
+                "exit_code": result["exit_code"],
+                "language": language,
+            }
+            metadata = {
+                "node_type": self.task_type.value,
+                "language": language,
+                "exit_code": result["exit_code"],
+            }
+            if output_variable:
+                value = self._parse_stdout_value(result["stdout"])
+                data["result"] = value
+                data["output_variable"] = output_variable
+                metadata["output_variable"] = output_variable
+                metadata["output_variable_value"] = value
+
+            return NodeResult.success_result(data=data, metadata=metadata)
 
         except asyncio.TimeoutError:
             error_msg = f"Code execution timeout after {timeout} seconds"
@@ -157,6 +204,81 @@ class CodeExecutionNode(TaskNodeBase):
             return await self._run_command(['python3', temp_file], timeout)
         finally:
             os.unlink(temp_file)
+
+    @classmethod
+    def _prepare_python_code(cls, code: str) -> tuple[str, str | None]:
+        """语法检查并按需补 import，返回 (可执行代码, 错误信息)。"""
+        try:
+            tree = ast.parse(code)
+        except SyntaxError as e:
+            line = e.lineno or 0
+            column = e.offset or 0
+            return code, f"Python 语法错误（第 {line} 行第 {column} 列）：{e.msg}"
+
+        used = {
+            node.id
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+        }
+        imports = [
+            f"import {module}"
+            for module in _PRELUDE_MODULES
+            if module in used
+        ]
+        imports.extend(
+            statement
+            for symbol, statement in _PRELUDE_SYMBOL_IMPORTS.items()
+            if symbol in used
+        )
+        if not imports:
+            return code, None
+
+        lines = code.splitlines(keepends=True)
+        insert_at = 0
+        for index, line in enumerate(lines):
+            stripped = line.strip()
+            if stripped.startswith("from __future__ import"):
+                insert_at = index + 1
+            elif stripped and not stripped.startswith("#"):
+                break
+        prefix = "".join(lines[:insert_at])
+        suffix = "".join(lines[insert_at:])
+        if prefix and not prefix.endswith("\n"):
+            prefix += "\n"
+        return prefix + "\n".join(imports) + "\n" + suffix, None
+
+    @staticmethod
+    def _normalize_code(code: str) -> str:
+        """允许模型把脚本写成函数体：顶层 return 自动包进 main 并输出结果。"""
+        try:
+            tree = ast.parse(code)
+        except SyntaxError:
+            return code
+        if not any(isinstance(node, ast.Return) for node in tree.body):
+            return code
+
+        body = textwrap.indent(code, "    ")
+        return (
+            "import json as __workflow_json\n"
+            "def __workflow_main__():\n"
+            f"{body}\n"
+            "    return None\n"
+            "__workflow_result__ = __workflow_main__()\n"
+            "if __workflow_result__ is not None:\n"
+            "    print(__workflow_json.dumps("
+            "__workflow_result__, ensure_ascii=False, default=str))\n"
+        )
+
+    @staticmethod
+    def _parse_stdout_value(stdout: str) -> Any:
+        """把脚本 stdout 的 JSON 结果还原为结构化值，普通文本原样返回。"""
+        text = (stdout or "").strip()
+        if not text:
+            return None
+        try:
+            return json.loads(text)
+        except (TypeError, ValueError):
+            return stdout.rstrip("\n")
 
     async def _execute_javascript(self, code: str, timeout: int) -> Dict[str, Any]:
         """执行 JavaScript 代码"""

@@ -19,6 +19,14 @@ _REASONING_MARKERS = (
     "assistant_text 示例",
     "现在，emotion",
 )
+_INTERNAL_SCHEMA_RE = re.compile(
+    r'(?i)(?:"(?:assistant_text|emotion|intensity|confidence|intent|memory_candidates|schema_version)"\s*:'
+    r'|\b(?:intensity|confidence)\s*:\s*-?\d'
+    r'|\bintent\s*:\s*\{)'
+)
+
+# 模型偶尔会把系统提示里的结构示例当成回复原样输出，这些占位串必须拦截。
+_PLACEHOLDER_TEXT = "给用户的回复"
 
 
 def _response_content(response: Mapping[str, Any]) -> str:
@@ -53,11 +61,41 @@ def _parse_json_content(content: str) -> Optional[dict[str, Any]]:
     return parsed if isinstance(parsed, dict) else None
 
 
+def _fallback_apology(character_name: str) -> str:
+    return f"{character_name}刚才走神了，再说一遍好吗？"
+
+
+def _looks_like_internal_schema(text: str) -> bool:
+    """识别泄漏到用户可见字段中的内部 JSON schema 片段。"""
+    return bool(_INTERNAL_SCHEMA_RE.search(text or ""))
+
+
+def _text_candidate(value: Any) -> Optional[str]:
+    if isinstance(value, str) and value.strip():
+        return value
+    if isinstance(value, Mapping):
+        for key in ("text", "content", "message", "value", "reply"):
+            nested = value.get(key)
+            if isinstance(nested, str) and nested.strip():
+                return nested
+    return None
+
+
 def _safe_fallback_text(content: str, character_name: str) -> str:
     cleaned = _THINK_BLOCK_RE.sub("", content).strip()
-    if cleaned and not any(marker in cleaned for marker in _REASONING_MARKERS):
+    if (
+        cleaned
+        and not any(marker in cleaned for marker in _REASONING_MARKERS)
+        and _PLACEHOLDER_TEXT not in cleaned
+        and not _looks_like_internal_schema(cleaned)
+    ):
         return cleaned
-    return f"{character_name}暂时没能整理好回复，请稍后再试一次。"
+    return _fallback_apology(character_name)
+
+
+def is_fallback_reply(text: str, character_name: str = "虚拟姬") -> bool:
+    """判断文本是否为「生成失败」的统一兜底回复，供调用方决定是否重试。"""
+    return (text or "").strip() == _fallback_apology(character_name)
 
 
 def parse_companion_turn(
@@ -77,19 +115,39 @@ def parse_companion_turn(
     tokens = usage.get("total_tokens") or 0
 
     if payload is None:
+        fallback_text = _safe_fallback_text(content, character_name)
+        fallback_used = is_fallback_reply(fallback_text, character_name)
+        degraded = ["structured_output", "emotion", "intent"]
+        if fallback_used:
+            degraded.append("fallback_reply")
         return CompanionTurn(
-            assistant_text=_safe_fallback_text(content, character_name),
-            degraded_capabilities=["structured_output", "emotion", "intent"],
-            model_context= {
+            assistant_text=fallback_text,
+            degraded_capabilities=degraded,
+            model_context={
                 "current_model": model,
                 "calls": 1,
-                "fallback_used": False,
+                "fallback_used": fallback_used,
             },
         )
 
-    assistant_text = payload.get("assistant_text") or payload.get("message")
-    if not isinstance(assistant_text, str) or not assistant_text.strip():
-        logger.warning("GirlAI 结构化响应缺少 assistant_text，使用安全降级回复")
+    assistant_text = _text_candidate(payload.get("assistant_text"))
+    if not assistant_text:
+        for key in ("message", "reply", "text", "content"):
+            assistant_text = _text_candidate(payload.get(key))
+            if assistant_text:
+                break
+    invalid_assistant_text = (
+        not isinstance(assistant_text, str)
+        or not assistant_text.strip()
+        or _PLACEHOLDER_TEXT in assistant_text
+        or _looks_like_internal_schema(assistant_text)
+    )
+    if invalid_assistant_text:
+        logger.warning(
+            "GirlAI 结构化响应缺少有效 assistant_text，使用安全降级回复 | keys=%s | assistant_text_type=%s",
+            sorted(payload.keys()),
+            type(payload.get("assistant_text")).__name__,
+        )
         assistant_text = _safe_fallback_text("", character_name)
         payload["degraded_capabilities"] = list(
             dict.fromkeys([*(payload.get("degraded_capabilities") or []), "assistant_text"])
@@ -99,6 +157,12 @@ def parse_companion_turn(
     model_context.setdefault("current_model", model)
     model_context.setdefault("calls", 1)
     model_context.setdefault("fallback_used", False)
+    fallback_used = is_fallback_reply(assistant_text, character_name)
+    model_context["fallback_used"] = bool(model_context.get("fallback_used")) or fallback_used
+    if fallback_used:
+        payload["degraded_capabilities"] = list(
+            dict.fromkeys([*(payload.get("degraded_capabilities") or []), "fallback_reply"])
+        )
     payload["assistant_text"] = assistant_text.strip()
     payload["emotion"] = normalize_emotion(payload.get("emotion"))
     payload["intent"] = normalize_intent(payload.get("intent"))
@@ -112,10 +176,17 @@ def parse_companion_turn(
         turn = CompanionTurn.parse_obj(payload)
     except Exception as error:
         logger.warning("GirlAI 结构化响应校验失败，使用降级回合: %s", error)
+        failure_text = _safe_fallback_text(assistant_text, character_name)
+        failure_fallback = is_fallback_reply(failure_text, character_name)
+        failure_context = dict(model_context)
+        failure_context["fallback_used"] = bool(failure_context.get("fallback_used")) or failure_fallback
+        failure_degraded = ["structured_output"]
+        if failure_fallback:
+            failure_degraded.append("fallback_reply")
         turn = CompanionTurn(
-            assistant_text=_safe_fallback_text(assistant_text, character_name),
-            degraded_capabilities=["structured_output"],
-            model_context=model_context,
+            assistant_text=failure_text,
+            degraded_capabilities=failure_degraded,
+            model_context=failure_context,
         )
 
     if tokens:
@@ -123,4 +194,4 @@ def parse_companion_turn(
     return turn
 
 
-__all__ = ["parse_companion_turn"]
+__all__ = ["is_fallback_reply", "parse_companion_turn"]

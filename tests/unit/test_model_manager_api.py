@@ -10,7 +10,7 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch, MagicMock, AsyncMock
 
 from app.main import app
 from app.utils.aicloud.model_registry import MODEL_REGISTRY, get_default_model
@@ -114,12 +114,16 @@ class TestModelManagerAPI:
                 break
         
         if other_model_id:
-            response = client.post(
-                "/api/v2/models/default",
-                json={"model_id": other_model_id}
-            )
+            with patch(
+                "app.api.v2.model_admin._persist_default_model",
+                AsyncMock(return_value=True),
+            ):
+                response = client.post(
+                    "/api/v2/models/default",
+                    json={"model_id": other_model_id}
+                )
             assert response.status_code == 200
-            
+
             data = response.json()
             assert data["success"] is True
             assert data["new_default"] == other_model_id
@@ -167,6 +171,65 @@ class TestModelManagerAPI:
         data = response.json()
         assert "capabilities" in data
         assert len(data["capabilities"]) > 0
+
+
+class TestV1AgentConfigWrite:
+    """v1 PUT /models/agent-config 作为 v2 写入口别名的契约。"""
+
+    @pytest.fixture
+    def manager(self):
+        manager = MagicMock()
+        manager.get_model.return_value = MagicMock()
+        manager.update_agent_role.return_value = True
+        with patch(
+            "app.services.model_config_manager.get_model_config_manager",
+            return_value=manager,
+        ), patch(
+            "app.agent.dynamic_model_router.load_agent_model_config",
+            return_value={"roles": {"architect": "qwen3-8b"}},
+        ):
+            yield manager
+
+    def test_superadmin_updates_role(self, client, mock_superadmin_auth, manager):
+        response = client.put(
+            "/api/v1/models/agent-config",
+            json={"role": "architect", "model_id": "qwen3-8b"},
+        )
+
+        assert response.status_code == 200
+        manager.update_agent_role.assert_called_once_with("architect", "qwen3-8b")
+        data = response.json()
+        assert data["success"] is True
+        assert data["config"]["roles"]["architect"] == "qwen3-8b"
+
+    def test_normal_user_forbidden(self, client, mock_normal_user_auth, manager):
+        response = client.put(
+            "/api/v1/models/agent-config",
+            json={"role": "architect", "model_id": "qwen3-8b"},
+        )
+
+        assert response.status_code == 403
+        manager.update_agent_role.assert_not_called()
+
+    def test_invalid_role_rejected(self, client, mock_superadmin_auth, manager):
+        response = client.put(
+            "/api/v1/models/agent-config",
+            json={"role": "unknown", "model_id": "qwen3-8b"},
+        )
+
+        assert response.status_code == 400
+        manager.update_agent_role.assert_not_called()
+
+    def test_unknown_model_rejected(self, client, mock_superadmin_auth, manager):
+        manager.get_model.return_value = None
+
+        response = client.put(
+            "/api/v1/models/agent-config",
+            json={"role": "architect", "model_id": "ghost"},
+        )
+
+        assert response.status_code == 404
+        manager.update_agent_role.assert_not_called()
 
 
 if __name__ == "__main__":

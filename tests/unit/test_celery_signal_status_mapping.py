@@ -180,4 +180,4 @@ def test_shared_map_covers_vocabulary_and_is_single_source():
     assert TaskStatus.RETRYING.value in declared
     assert task_queue._CELERY_STATE_TO_STATUS is CELERY_STATE_TO_TASK_STATUS
     assert unified_state_service.TERMINAL_TASK_STATUSES is TERMINAL_TASK_STATUSES
-    assert TERMINAL_TASK_STATUSES == {"success", "failed", "cancelled"}
+    assert TERMINAL_TASK_STATUSES == {"success", "failed", "timeout", "cancelled"}

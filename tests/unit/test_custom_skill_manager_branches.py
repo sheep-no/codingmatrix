@@ -155,6 +155,11 @@ def test_load_metadata_with_existing_content(manager, tmp_path) -> None:
         ("a" * 65, False),
         ("bad name", False),
         ("", False),
+        ("巡检测试技能3", True),
+        ("技能-1", True),
+        ("巡检 技能", False),
+        ("/etc/passwd", False),
+        ("..", False),
     ],
 )
 def test_validate_name(manager, name, valid) -> None:
@@ -260,6 +265,26 @@ def test_upload_success_without_owner(manager) -> None:
     assert info["author"] == "alice"
 
 
+def test_upload_rejects_xss_in_content(manager) -> None:
+    success, message, info = manager.upload_skill(
+        "demo", "tool", "<details open ontoggle=alert(1)>"
+    )
+
+    assert success is False
+    assert "不安全的 HTML" in message
+    assert info is None
+
+
+def test_upload_rejects_xss_in_description(manager) -> None:
+    success, message, info = manager.upload_skill(
+        "demo", "tool", "body", description="<body onpageshow=alert(1)>"
+    )
+
+    assert success is False
+    assert "不安全的 HTML" in message
+    assert info is None
+
+
 # ---------------------------------------------------------------------------
 # update_skill
 # ---------------------------------------------------------------------------
@@ -301,6 +326,18 @@ def test_update_skill_keeps_description_when_none(manager) -> None:
     _, _, info = manager.update_skill("demo", "new")
 
     assert info["description"] == "old"
+
+
+def test_update_rejects_xss_in_content(manager) -> None:
+    manager.upload_skill("demo", "tool", "body")
+
+    success, message, info = manager.update_skill(
+        "demo", "<svg/onload=alert(1)>", description=None
+    )
+
+    assert success is False
+    assert "不安全的 HTML" in message
+    assert info is None
 
 
 def test_update_owned_skill(manager) -> None:

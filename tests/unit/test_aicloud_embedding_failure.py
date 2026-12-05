@@ -98,7 +98,7 @@ def _patch_upload_pipeline(monkeypatch, tmp_path, embed_result):
         return None
 
     async def _embed(chunks, model=None):
-        return embed_result
+        return embed_result, None
 
     monkeypatch.setattr(knowledge_api, "check_aicloud_permission", _permission)
     monkeypatch.setattr(knowledge_api, "KNOWLEDGE_STORAGE_PATH", str(tmp_path))
@@ -108,7 +108,7 @@ def _patch_upload_pipeline(monkeypatch, tmp_path, embed_result):
         "chunk_text",
         lambda text, **kwargs: [_chunk("块一"), _chunk("块二", 1)],
     )
-    monkeypatch.setattr(knowledge_api, "embed_chunks", _embed)
+    monkeypatch.setattr(knowledge_api, "embed_chunks_with_error", _embed)
 
 
 @pytest.mark.asyncio
@@ -276,3 +276,40 @@ async def test_delete_document_does_not_touch_file_outside_storage(test_db, monk
 
     assert outside.exists()
     assert await test_db.get(AicloudKnowledgeDoc, "doc-escape") is None
+
+
+@pytest.mark.asyncio
+async def test_upload_surfaces_disabled_embedding_model(
+    test_db, monkeypatch, tmp_path
+):
+    """嵌入模型被禁用时返回可操作提示，而不是笼统的「稍后重试」。"""
+    from fastapi import HTTPException as _HTTPException
+
+    _patch_upload_pipeline(monkeypatch, tmp_path, embed_result=[])
+
+    async def _embed_disabled(chunks, model=None):
+        return [], _HTTPException(
+            status_code=503,
+            detail="文本向量化模型 BAAI/bge-m3 已被禁用：请到「设置 → 统一模型配置」启用该模型后重试",
+        )
+
+    monkeypatch.setattr(
+        knowledge_api, "embed_chunks_with_error", _embed_disabled
+    )
+
+    with pytest.raises(HTTPException) as error:
+        await _call_upload(test_db, "disabled-model.txt")
+
+    assert error.value.status_code == 503
+    assert "已被禁用" in error.value.detail
+    assert "统一模型配置" in error.value.detail
+
+    doc = (
+        await test_db.execute(
+            select(AicloudKnowledgeDoc).where(
+                AicloudKnowledgeDoc.filename == "disabled-model.txt"
+            )
+        )
+    ).scalars().one()
+    assert doc.status == "failed"
+    assert "已被禁用" in doc.error_message

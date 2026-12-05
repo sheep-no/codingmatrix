@@ -112,3 +112,17 @@ async def test_429_handler_falls_back_to_default_retry_after():
     response = await http_exception_handler(request, exc)
 
     assert response.headers["Retry-After"] == str(DEFAULT_RETRY_AFTER_SECONDS)
+
+
+@pytest.mark.asyncio
+async def test_413_handler_uses_payload_too_large_code():
+    request = MagicMock()
+    request.url.path = "/api/v1/upload/init"
+    exc = HTTPException(status_code=413, detail="文件大小超过限制 (最大 100MB)")
+
+    response = await http_exception_handler(request, exc)
+    payload = json.loads(response.body)
+
+    assert payload["code"] == "PAYLOAD_TOO_LARGE"
+    assert payload["message"] == "文件大小超过限制 (最大 100MB)"
+    assert payload["details"]["path"] == "/api/v1/upload/init"

@@ -11,7 +11,13 @@ from pathlib import Path
 from typing import Any, List
 
 from app.agent.models import DEFAULT_REASONING_MODEL
-from app.schema.workflow import TaskGraph, TaskNode, TaskType
+from app.schema.workflow import (
+    FileOperation,
+    TaskGraph,
+    TaskNode,
+    TaskType,
+    normalize_file_operation,
+)
 from app.utils import call_llm
 
 logger = logging.getLogger(__name__)
@@ -65,11 +71,15 @@ def _load_system_prompt() -> str:
 1. web_search - 执行网络搜索
    params: query, count, lang, with_summary
 2. code_execution - 执行代码
-   params: code, language, timeout
+   params: code, language, timeout, output_variable
+   - code 必须是可直接运行的完整脚本，禁止使用顶层 return；需要输出结果时用 print，建议 print(json.dumps(result, ensure_ascii=False))
+   - 下游节点需要读取结果时，填写 output_variable；结果取脚本 stdout 的 JSON
+   - 简单任务优先用一个代码节点完成，避免拆成多个节点后依赖未声明的变量
 3. chart_generation - 生成图表
    params: chart_type, title, data, x_label, y_label
 4. file_processing - 处理文件
-   params: operation, path, content
+   params: operation, path, content, source, destination
+   operation 仅允许：read, write, copy, move, delete, create_dir, list_dir
 5. llm_call - 调用大语言模型处理文本
    params: prompt, model, system_prompt, temperature, max_tokens, input_variable, output_variable
 6. conditional - 条件分支判断
@@ -163,7 +173,20 @@ class TaskDecomposer:
         Returns:
             完整提示词
         """
-        return f"{self.system_prompt}\n\n{self.USER_PROMPT_TEMPLATE.format(request=request)}"
+        operations = ", ".join(operation.value for operation in FileOperation)
+        runtime_guide = (
+            "运行时参数约束（必须遵守）：\n"
+            f"- file_processing.operation 仅允许：{operations}。"
+            "创建或覆盖文件用 write，创建目录用 create_dir，列出目录用 list_dir；"
+            "不要使用 create/mkdir/ls 等别名。\n"
+            "- code_execution 在独立 Python 进程运行，json/os/sys/re/math/datetime/"
+            "pathlib/collections/itertools/statistics/csv/time/random 已预置，"
+            "可直接 import 或使用。\n"
+        )
+        return (
+            f"{self.system_prompt}\n\n{runtime_guide}\n"
+            f"{self.USER_PROMPT_TEMPLATE.format(request=request)}"
+        )
 
     def _parse_response(self, response: Any, original_request: str) -> TaskGraph:
         """
@@ -227,10 +250,18 @@ class TaskDecomposer:
                 logger.warning(f"未知节点类型: {node_type_str}，跳过")
                 continue
 
+            params = node_data.get("params", {}) or {}
+            if node_type == TaskType.FILE_PROCESSING and isinstance(params, dict):
+                params = dict(params)
+                if "operation" in params:
+                    params["operation"] = normalize_file_operation(
+                        params["operation"]
+                    )
+
             node = TaskNode(
                 id=node_data.get("id", f"node_{len(nodes) + 1}"),
                 type=node_type,
-                params=node_data.get("params", {}),
+                params=params,
                 depends_on=node_data.get("depends_on", []),
                 retry=node_data.get("retry"),
                 on_failure=_normalize_on_failure(
@@ -238,6 +269,8 @@ class TaskDecomposer:
                 ),
             )
             nodes.append(node)
+
+        self._infer_code_output_variables(nodes)
 
         node_ids = [node.id for node in nodes]
         duplicates = sorted({nid for nid in node_ids if node_ids.count(nid) > 1})
@@ -258,6 +291,26 @@ class TaskDecomposer:
             workflow_id=workflow_id,
             nodes=nodes,
         )
+
+    @staticmethod
+    def _infer_code_output_variables(nodes: List[TaskNode]) -> None:
+        """代码节点未声明输出变量时，从唯一的下游输入变量反推。"""
+        for node in nodes:
+            if node.type != TaskType.CODE_EXECUTION:
+                continue
+            params = node.params or {}
+            if params.get("output_variable"):
+                continue
+            consumer_variables = {
+                child.params.get("input_variable")
+                for child in nodes
+                if node.id in child.depends_on
+                and isinstance(child.params.get("input_variable"), str)
+                and child.params.get("input_variable")
+            }
+            if len(consumer_variables) == 1:
+                params["output_variable"] = consumer_variables.pop()
+                node.params = params
 
     def validate_result(self, task_graph: TaskGraph) -> List[str]:
         """

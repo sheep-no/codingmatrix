@@ -107,6 +107,9 @@ class WebSearchNode(TaskNodeBase):
 
             formatted_results = []
             for i, r in enumerate(results, 1):
+                # 降级占位结果没有真实链接，不能当作搜索证据传给下游模型。
+                if not (r.url or "").strip():
+                    continue
                 formatted_results.append({
                     "index": i,
                     "title": r.title,
@@ -115,11 +118,28 @@ class WebSearchNode(TaskNodeBase):
                     "source": r.source,
                 })
 
+            for i, item in enumerate(formatted_results, 1):
+                item["index"] = i
+
             result_data = {
                 "query": query,
                 "count": len(formatted_results),
                 "results": formatted_results,
             }
+
+            metadata = {
+                "node_type": self.task_type.value,
+                "query": query,
+                "result_count": len(formatted_results),
+                "has_details": False,
+            }
+
+            if not formatted_results:
+                # 搜索源全部不可用时，明确标记为降级，避免下游把空结果当成结论。
+                result_data["degraded"] = True
+                result_data["message"] = "搜索服务暂时不可用，未获取到实时结果。"
+                metadata["degraded"] = True
+                return NodeResult.success_result(data=result_data, metadata=metadata)
 
             if formatted_results:
                 result_data["top_result"] = formatted_results[0]
@@ -131,15 +151,8 @@ class WebSearchNode(TaskNodeBase):
 
             logger.info(f"[{self.node_id}] 搜索完成: {len(formatted_results)} 条结果")
 
-            return NodeResult.success_result(
-                data=result_data,
-                metadata={
-                    "node_type": self.task_type.value,
-                    "query": query,
-                    "result_count": len(formatted_results),
-                    "has_details": "details" in result_data,
-                }
-            )
+            metadata["has_details"] = "details" in result_data
+            return NodeResult.success_result(data=result_data, metadata=metadata)
 
         except Exception as e:
             error_msg = f"Search failed: {str(e)}"

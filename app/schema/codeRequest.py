@@ -1,7 +1,7 @@
 import re
 from typing import Any, List, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.agent.models import DEFAULT_REASONING_MODEL
 from app.utils.aicloud.model_registry import MODEL_REGISTRY
@@ -12,10 +12,18 @@ ALLOWED_MODELS_LIST = [model.model_key for model in MODEL_REGISTRY.values()]
 
 class FileAttachment(BaseModel):
     """文件附件"""
-    server_path: str = Field(..., description="服务器端文件路径")
+    file_id: Optional[int] = Field(None, description="已上传文件的 ID（优先使用，由后端解析真实路径）")
+    server_path: Optional[str] = Field(None, description="服务器端文件路径（兼容旧调用）")
     name: Optional[str] = Field(None, description="文件名")
     type: Optional[str] = Field(None, description="MIME 类型")
     category: Optional[str] = Field("document", description="文件类别")
+
+    @model_validator(mode="after")
+    def _require_identifier(self):
+        # 至少提供 file_id 或 server_path 之一，避免空附件被静默忽略
+        if not self.file_id and not self.server_path:
+            raise ValueError("file_id 与 server_path 至少提供一个")
+        return self
 
 
 class CodeRequest(BaseModel):
@@ -34,7 +42,7 @@ class CodeRequest(BaseModel):
     enable_search: Optional[bool] = Field(None, description="旧版联网开关，映射为 on/off")
     search_count: Optional[int] = Field(5, ge=1, le=20, description="搜索结果数量")
 
-    # 文件附件（前端上传后传入 server_path 列表）
+    # 文件附件（前端上传后传 file_id，服务端解析路径并校验归属）
     files: Optional[List[FileAttachment]] = Field(None, description="文件附件列表")
 
     # 图片理解配置（UI 截图转代码等，兼容旧字段）
@@ -56,7 +64,9 @@ class FullstackRequest(BaseModel):
 class GenerateRequest(BaseModel):
     """项目生成请求（支持 Docker 配置）"""
     requirement: str = Field(..., description="项目需求描述（自然语言）")
-    session_id: str = Field(..., description="会话 ID（用于文件锁隔离）")
+    session_id: Optional[str] = Field(
+        None, description="会话 ID（用于文件锁隔离；省略时由服务端生成）"
+    )
     conversation_id: Optional[int] = Field(None, description="对话上下文 ID（可选，用于携带历史）")
     api_key_token: Optional[str] = Field(
         None, description="用户 API Key Token（用于从 Redis 获取用户自定义 Key）"
@@ -64,12 +74,20 @@ class GenerateRequest(BaseModel):
     provider_id: Optional[str] = Field(
         None, description="动态供应商 ID（直接指定动态供应商调用）"
     )
+    timeout_seconds: int = Field(
+        default=300,
+        ge=30,
+        le=1800,
+        description="同步生成的整体超时时间（秒）",
+    )
 
     @field_validator("session_id")
     @classmethod
-    def _validate_session_id(cls, value: str) -> str:
+    def _validate_session_id(cls, value: Optional[str]) -> Optional[str]:
         # session_id 会用于命名项目目录，并在删除会话时拼进文件路径；
         # 必须拒绝路径分隔符与 .. 等遍历字符。
+        if not value:
+            return None
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value or ""):
             raise ValueError("session_id 只能包含字母、数字、下划线和连字符，长度 1-128")
         return value
@@ -106,6 +124,7 @@ class GenerateRequest(BaseModel):
 class GenerateResponse(BaseModel):
     """项目生成响应"""
     success: bool
+    session_id: Optional[str] = None
     output_dir: str
     total_files_created: int
     steps: list

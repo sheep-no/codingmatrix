@@ -2,17 +2,19 @@ import asyncio
 import json
 import logging
 import os
+import re
 import shutil
 import time
 from collections import deque
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy import delete as sql_delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -230,6 +232,8 @@ def _generation_result_error(result: dict[str, Any]) -> str | None:
     """Return an actionable error when an orchestrator result is unsuccessful."""
     if result.get("success") is True:
         return None
+    if result.get("validation_pending"):
+        return "项目生成完成，静态校验通过；运行时测试未执行"
     if result.get("error_message"):
         return str(result["error_message"])
     errors = result.get("errors") or []
@@ -249,6 +253,7 @@ from app.agent.conversation_store import get_conversation_store
 from app.api.v1.AiProjectCode import (
     create_agent_session,
     log_tool_execution,
+    record_agent_token_usage,
     update_model_stats,
 )
 from app.core.paths import PROJECTS_BASE_DIR
@@ -459,6 +464,7 @@ async def _supersede_running_generation(
     except Exception:
         logger.warning("取代旧任务时 SessionManager 清理失败 | session=%s", session_id)
     session.status = "cancelled"
+    session.lifecycle_status = "archived"
     session.error_message = reason
     await db.commit()
     await _cleanup_session_queues(session_id)
@@ -959,6 +965,7 @@ async def modify_project(
                     files_generated = gen_result.get("total_files_created", 0)
                     files_total = gen_result.get("total_files", 0)
                     await sm.complete_session(session_id, files_generated=files_generated, files_total=files_total)
+                    await record_agent_token_usage(db, int(user_id), session_id, gen_result)
                     await queue.put(f"data: {json.dumps({'type': 'done', 'data': gen_result}, ensure_ascii=False)}\n\n")
 
                     # 保存助手回复到历史（先写数据库，再写 Redis）
@@ -1167,6 +1174,8 @@ async def orchestrate_project(
             **result.get("generation_metrics", {}),
             **close_generation_metrics(),
         }
+        if session_id:
+            await record_agent_token_usage(db, int(user_id), str(session_id), result)
         # Verification clients must inspect the same directory used by the agent.
         result["output_dir"] = str(
             await asyncio.to_thread(Path(orchestrator.output_dir).resolve)
@@ -1496,6 +1505,7 @@ async def orchestrate_project_stream(
             session_row = result.scalar_one_or_none()
             if session_row and session_row.status == "running":
                 session_row.status = "cancelled"
+                session_row.lifecycle_status = "archived"
                 session_row.error_message = "用户取消"
                 await db.commit()
         except Exception:
@@ -1691,16 +1701,50 @@ async def orchestrate_project_stream(
                         return
                     result_error = _generation_result_error(result)
                     if result_error:
-                        logger.error("[SSE] 生成结果失败 | session=%s error=%s", session_id, result_error)
-                        await sm.complete_session(session_id, errors=[result_error])
+                        # 文件已生成但静态/跨文件校验未通过：仍下发 done，
+                        # 让前端保留文件列表并按 success=false 展示验证失败，
+                        # 避免把产物丢掉或误显示成「项目生成完成」。
+                        if not (
+                            (result.get("validation_failed") or result.get("validation_pending"))
+                            and result.get("files")
+                        ):
+                            logger.error("[SSE] 生成结果失败 | session=%s error=%s", session_id, result_error)
+                            await sm.complete_session(session_id, errors=[result_error])
+                            channel.publish(
+                                f"data: {json.dumps({'type': 'error', 'data': {'error': result_error}}, ensure_ascii=False)}\n\n"
+                            )
+                            return
+                        logger.warning(
+                            "[SSE] 生成完成但验证未通过 | session=%s error=%s",
+                            session_id,
+                            result_error,
+                        )
+                        result = {
+                            **result,
+                            "success": False,
+                            "error_message": result_error,
+                        }
+                        # 静态校验通过、仅运行时测试未执行时，文件已经产出；
+                        # 会话应进入 completed，和 done 事件里的「已完成但待本地验证」
+                        # 保持一致，避免 status=failed 而 error_message 像成功文案。
+                        runtime_pending = bool(result.get("validation_pending"))
+                        await sm.complete_session(
+                            session_id,
+                            errors=None if runtime_pending else [result_error],
+                            files_generated=result.get("total_files_created", 0),
+                            files_total=result.get("total_files", 0),
+                        )
+                        await record_agent_token_usage(db, int(user_id), session_id, result)
+                        result = {**result, "project_path": output_dir, "session_id": session_id}
                         channel.publish(
-                            f"data: {json.dumps({'type': 'error', 'data': {'error': result_error}}, ensure_ascii=False)}\n\n"
+                            f"data: {json.dumps({'type': 'done', 'data': result}, ensure_ascii=False)}\n\n"
                         )
                         return
                     files_generated = result.get("total_files_created", 0)
                     files_total = result.get("total_files", 0)
                     logger.info(f"[SSE] 生成完成 | session={session_id} files={files_generated}/{files_total}")
                     await sm.complete_session(session_id, files_generated=files_generated, files_total=files_total)
+                    await record_agent_token_usage(db, int(user_id), session_id, result)
                     result = {**result, "project_path": output_dir, "session_id": session_id}
                     channel.publish(f"data: {json.dumps({'type': 'done', 'data': result}, ensure_ascii=False)}\n\n")
                 except asyncio.CancelledError:
@@ -1891,6 +1935,7 @@ async def stop_project(
     
     # 5. 更新 DB 状态
     session.status = "cancelled"
+    session.lifecycle_status = "archived"
     session.error_message = "用户停止" if files_deleted else "用户停止（文件清理失败）"
     await db.commit()
     
@@ -1940,12 +1985,20 @@ async def complete_project(
     if session.status != "running":
         raise HTTPException(status_code=400, detail=f"项目不在运行中，当前状态: {session.status}")
     
+    # 清理前先记录产物数量，避免用户点「完成」后统计被清成 0。
+    from app.agent.session_manager import _count_project_files
+    observed_files = _count_project_files(session.output_dir)
+
     # 清理文件
     if session.output_dir:
         cleanup_session_files(session.output_dir)
     
     # 更新状态
     session.status = "completed"
+    session.lifecycle_status = "terminal"
+    if observed_files > (session.files_generated or 0):
+        session.files_generated = observed_files
+    session.files_total = max(session.files_total or 0, session.files_generated or 0)
     session.completed_at = datetime.now(timezone.utc)
     await db.commit()
     
@@ -2012,6 +2065,64 @@ def _resolve_scored_session_id(raw_key: str, sessions: list) -> str:
         if session.session_id in key:
             return session.session_id
     return key
+
+
+def _lexical_relevance(query: str, text: str) -> float:
+    """本地词面相关性，用于打破 LLM 返回的大量相同分数。"""
+    query_text = (query or "").strip().lower()
+    candidate = (text or "").strip().lower()
+    if not query_text or not candidate:
+        return 0.0
+
+    def terms(value: str) -> set[str]:
+        words = set(re.findall(r"[a-z0-9_]{2,}", value))
+        cjk = "".join(re.findall(r"[\u4e00-\u9fff]", value))
+        words.update(cjk[index:index + 2] for index in range(max(len(cjk) - 1, 0)))
+        return words
+
+    query_terms = terms(query_text)
+    candidate_terms = terms(candidate)
+    overlap = (
+        len(query_terms & candidate_terms) / len(query_terms)
+        if query_terms else 0.0
+    )
+    sequence = SequenceMatcher(None, query_text, candidate).ratio()
+    containment = 1.0 if query_text in candidate else 0.0
+    return min(1.0, 0.55 * overlap + 0.30 * sequence + 0.15 * containment)
+
+
+def _diversify_relevance_scores(query: str, sessions: list, scores: dict[str, float]) -> dict[str, float]:
+    """当 LLM 评分几乎完全并列时，用本地词面相关性重新拉开差距。"""
+    scored = [session for session in sessions if scores.get(session.session_id, 0.0) > 0]
+    if len(scored) < 3:
+        return scores
+    values = [scores[session.session_id] for session in scored]
+    unique_count = len({round(value, 4) for value in values})
+    if max(values) - min(values) > 0.15 or unique_count > max(2, len(values) // 3):
+        return scores
+
+    local = {
+        session.session_id: _lexical_relevance(query, session.requirement or "")
+        for session in scored
+    }
+    if max(local.values()) - min(local.values()) < 0.01:
+        return scores
+    return {
+        session_id: (
+            round(0.65 * scores[session_id] + 0.35 * local[session_id], 4)
+            if session_id in local
+            else scores[session_id]
+        )
+        for session_id in scores
+    }
+
+
+def _lexical_score_map(query: str, sessions: list) -> dict[str, float]:
+    """LLM 不可用或未给出任何分数时，用本地词面匹配保证结果仍有排序依据。"""
+    return {
+        session.session_id: round(_lexical_relevance(query, session.requirement or ""), 4)
+        for session in sessions
+    }
 
 
 @router.post("/search_sessions", response_model=SearchSessionsResponse)
@@ -2142,17 +2253,24 @@ async def search_sessions(
                             pass
         except Exception as e:
             logger.warning(f"LLM 评分失败: {e}")
-        
+
+        if not scores:
+            scores = _lexical_score_map(request.query, sessions)
+
+        scores = _diversify_relevance_scores(request.query, sessions, scores)
+
         # 构建结果
         matches = []
         for s in sessions:
+            files_generated = s.files_generated or 0
+            files_total = max(s.files_total or 0, files_generated)
             matches.append(SessionMatch(
                 session_id=s.session_id,
                 requirement_preview=s.requirement[:100] + "..." if len(s.requirement) > 100 else s.requirement,
                 status=s.status,
                 created_at=s.created_at.isoformat() if s.created_at else "",
-                files_generated=s.files_generated,
-                files_total=s.files_total,
+                files_generated=files_generated,
+                files_total=files_total,
                 relevance_score=scores.get(s.session_id, 0.0)
             ))
         
@@ -2188,23 +2306,52 @@ async def list_user_sessions(
     return {"sessions": [_session_payload(session) for session in result.scalars().all()]}
 
 
+def _iso_utc(value: datetime | None) -> str | None:
+    """Serialize a DB datetime as UTC with an explicit offset.
+
+    ProjectSession stores naive UTC datetimes; returning them without ``Z``
+    makes browsers in UTC+8 parse them as local time and display "8 hours ago".
+    """
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _effective_session_status(session: ProjectSession) -> str:
+    """Treat legacy "static passed, runtime pending" rows as completed."""
+    if (
+        session.status == "failed"
+        and (session.files_generated or 0) > 0
+        and "静态校验通过" in (session.error_message or "")
+    ):
+        return "completed"
+    return session.status
+
+
 def _session_payload(session: ProjectSession) -> dict:
+    status = _effective_session_status(session)
+    # 归一后的已完成会话不应再携带“运行时待验证”等失败文案，否则前端
+    # 会同时展示已完成和失败信息，造成状态矛盾。
+    error_message = None if status == "completed" and session.status == "failed" else session.error_message
     return {
         "session_id": session.session_id,
         "requirement": session.requirement,
-        "status": session.status,
+        "status": status,
         "lifecycle_status": session.lifecycle_status,
         "retention_class": session.retention_class,
         "pinned": session.pinned,
-        "archived_at": session.archived_at.isoformat() if session.archived_at else None,
-        "purge_after": session.purge_after.isoformat() if session.purge_after else None,
+        "archived_at": _iso_utc(session.archived_at),
+        "purge_after": _iso_utc(session.purge_after),
         "output_dir": session.output_dir,
         "files_generated": session.files_generated,
         "files_total": session.files_total,
-        "error_message": session.error_message,
-        "created_at": session.created_at.isoformat() if session.created_at else None,
-        "updated_at": session.last_activity_at.isoformat() if session.last_activity_at else None,
-        "reconnectable": session.status == "running" and session.session_id in _active_tasks
+        "error_message": error_message,
+        "created_at": _iso_utc(session.created_at),
+        "updated_at": _iso_utc(session.last_activity_at),
+        "completed_at": _iso_utc(getattr(session, "completed_at", None)),
+        "reconnectable": status == "running" and session.session_id in _active_tasks
         and not _active_tasks[session.session_id]["gen_task"].done()
         and not _active_tasks[session.session_id].get("connected", True),
         "recovery_note": "仅重连当前进程的存活任务；已消费事件、决策重放和进程重启续跑暂不支持",
@@ -2343,6 +2490,15 @@ async def update_concurrent_limits(
     from app.utils.dynamic_concurrent import ConcurrentLimitManager
     from app.utils.system_config import system_config_manager
 
+    normalized_role = str(role or "").strip().lower()
+    if normalized_role not in ConcurrentLimitManager.SUPPORTED_ROLES:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "无效的用户角色，可选值："
+                + "、".join(sorted(ConcurrentLimitManager.SUPPORTED_ROLES))
+            ),
+        )
     if new_limit < 1:
         raise HTTPException(status_code=400, detail="限制值必须为正整数")
     if new_limit > ConcurrentLimitManager.MAX_LIMIT:
@@ -2353,9 +2509,19 @@ async def update_concurrent_limits(
 
     username = token.get("sub", "admin")
     record = await system_config_manager.update_concurrent_limit(
-        role, new_limit, username, "API 调用"
+        normalized_role, new_limit, username, "API 调用"
     )
-    return {"role": role, "old_limit": record.old_limit, "new_limit": record.new_limit, "changed_by": record.changed_by, "timestamp": record.timestamp.isoformat()}
+    return {"role": normalized_role, "old_limit": record.old_limit, "new_limit": record.new_limit, "changed_by": record.changed_by, "timestamp": record.timestamp.isoformat()}
+
+
+@router.get("/concurrent-limits")
+async def get_concurrent_limits(
+    token: dict = Depends(verify_token),
+):
+    """Read-only alias for clients that probe the limits endpoint directly."""
+    from app.utils.system_config import system_config_manager
+    recommendations = await system_config_manager.concurrent_mgr.get_recommended_limits()
+    return {"recommendations": recommendations}
 
 
 @router.get("/concurrent-limits/recommended")
@@ -2445,21 +2611,39 @@ async def evaluate_project(
 @router.post("/session/{session_id}/action")
 async def session_action_endpoint(
     session_id: str,
-    action: str,
+    action: str | None = Query(default=None),
     token: dict = Depends(verify_token),
     db: AsyncSession = Depends(get_db),
+    payload: dict[str, Any] | None = Body(default=None),
 ):
-    """会话操作（取消、恢复、审批）"""
+    """会话操作（取消、恢复、审批）。
+
+    动作优先从请求体 ``{"action": "cancel"}`` 读取，兼容旧版 query 参数。
+    空请求不再隐含 cancel，避免将来新增 pause/resume 时误取消会话。
+    """
     user_id = token.get("sub", "anonymous")
     if not user_id or user_id == "anonymous" or not user_id.isdigit():
         raise HTTPException(status_code=403, detail="无效的用户身份，请重新登录")
+
+    body_action = payload.get("action") if isinstance(payload, dict) else None
+    if body_action and action and body_action != action:
+        raise HTTPException(
+            status_code=400,
+            detail=f"action 冲突：请求体为 {body_action}，查询参数为 {action}",
+        )
+    resolved_action = body_action or action
+    allowed_actions = {"cancel", "resume", "approve", "reject"}
+    if not isinstance(resolved_action, str) or not resolved_action:
+        raise HTTPException(status_code=400, detail="缺少 action，请显式传 {\"action\":\"cancel\"}")
+    if resolved_action not in allowed_actions:
+        raise HTTPException(status_code=400, detail=f"未知操作: {resolved_action}")
 
     # 防护：验证会话所有权
     await _verify_session_ownership_or_queue(session_id, user_id, db)
 
     sm = await get_session_manager()
 
-    if action == "cancel":
+    if resolved_action == "cancel":
         # 设置 cancel_event 通知正在运行的生成任务停止
         _signal_session_cancel(session_id)
         
@@ -2485,6 +2669,7 @@ async def session_action_endpoint(
         # 更新 DB
         if session:
             session.status = "cancelled"
+            session.lifecycle_status = "archived"
             session.error_message = "用户取消" if files_deleted else "用户取消（文件清理失败）"
             await db.commit()
         
@@ -2495,18 +2680,17 @@ async def session_action_endpoint(
             ConcurrentLimitManager(), user_role, session_id
         )
         return {"status": "cancelled", "session_id": session_id, "files_deleted": files_deleted}
-    elif action == "resume":
+    elif resolved_action == "resume":
         await sm.resume_from_pause(session_id, approved=True)
         return {"status": "resumed", "session_id": session_id}
-    elif action in ("approve", "reject"):
-        approved = action == "approve"
+    elif resolved_action in ("approve", "reject"):
+        approved = resolved_action == "approve"
         q = _approval_queues.get(session_id)
         if q:
             await q.put({"approved": approved})
         await sm.resume_from_pause(session_id, approved=approved)
-        return {"status": action, "session_id": session_id}
-    else:
-        raise HTTPException(status_code=400, detail=f"未知操作: {action}")
+        return {"status": resolved_action, "session_id": session_id}
+    raise HTTPException(status_code=400, detail=f"未知操作: {resolved_action}")
 
 
 @router.post("/session/{session_id}/decision")
@@ -2631,6 +2815,84 @@ async def delete_session_endpoint(
     return {"success": True, "message": "会话已删除"}
 
 
+async def _aggregate_usage(
+    db: AsyncSession,
+    model_cls,
+    user_id: int,
+    today_start,
+    month_start,
+    messages_per_row: int = 1,
+    count_condition=None,
+    count_messages: bool = True,
+) -> dict[str, Any]:
+    """聚合单张历史表的 token 用量；History 与 ChatHistory 共用同一套字段。"""
+    totals = await db.execute(
+        select(
+            func.sum(model_cls.token_usage).label("total_tokens"),
+            func.sum(model_cls.prompt_tokens).label("prompt_tokens"),
+            func.sum(model_cls.completion_tokens).label("completion_tokens"),
+        ).where(model_cls.user_id == user_id)
+    )
+    total_row = totals.first()
+    message_count = 0
+    if count_messages:
+        count_query = select(func.count(model_cls.id)).where(
+            model_cls.user_id == user_id
+        )
+        if count_condition is not None:
+            count_query = count_query.where(count_condition)
+        message_count = (await db.execute(count_query)).scalar() or 0
+
+    today = await db.execute(
+        select(func.sum(model_cls.token_usage).label("today_tokens")).where(
+            model_cls.user_id == user_id, model_cls.created_at >= today_start
+        )
+    )
+    month = await db.execute(
+        select(func.sum(model_cls.token_usage).label("month_tokens")).where(
+            model_cls.user_id == user_id, model_cls.created_at >= month_start
+        )
+    )
+    by_model = await db.execute(
+        select(
+            model_cls.model,
+            func.sum(model_cls.token_usage).label("model_tokens"),
+        )
+        .where(model_cls.user_id == user_id, model_cls.model.isnot(None))
+        .group_by(model_cls.model)
+    )
+
+    total_tokens = (total_row.total_tokens or 0) if total_row else 0
+    prompt_tokens = (total_row.prompt_tokens or 0) if total_row else 0
+    completion_tokens = (total_row.completion_tokens or 0) if total_row else 0
+    # 历史数据里有只写 token_usage、未写 prompt/completion 的记录。
+    # 让「总额 = 输入 + 输出」始终成立，避免前端看到三项相加对不上的口径。
+    recorded_tokens = prompt_tokens + completion_tokens
+    if total_tokens <= 0:
+        total_tokens = recorded_tokens
+    elif recorded_tokens <= 0:
+        # 无法还原输入/输出比例时，把整笔用量记到输出侧，总额保持不变。
+        completion_tokens = total_tokens
+    elif recorded_tokens < total_tokens:
+        completion_tokens += total_tokens - recorded_tokens
+    elif recorded_tokens > total_tokens:
+        total_tokens = recorded_tokens
+
+    return {
+        "total_tokens": total_tokens,
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_messages": message_count * messages_per_row,
+        "today_tokens": today.scalar() or 0,
+        "this_month_tokens": month.scalar() or 0,
+        "by_model": {
+            row.model: row.model_tokens or 0
+            for row in by_model.all()
+            if row.model
+        },
+    }
+
+
 @router.get("/token-usage", response_model=TokenUsageStatsResponse)
 async def get_token_usage_stats(
     token: dict = Depends(verify_token),
@@ -2640,85 +2902,80 @@ async def get_token_usage_stats(
     user_id = token.get("sub", "anonymous")
     if not user_id or user_id == "anonymous" or not user_id.isdigit():
         raise HTTPException(status_code=403, detail="无效的用户身份")
-    
+
     user_id_int = int(user_id)
-    
+
     try:
         from datetime import datetime
 
-        from sqlalchemy import func, select
-
+        from app.models.agent_memory import AgentTokenUsage
         from app.models.chat_history import ChatHistory
-        
-        # 总 token 使用量
-        total_result = await db.execute(
-            select(
-                func.sum(ChatHistory.token_usage).label("total_tokens"),
-                func.sum(ChatHistory.prompt_tokens).label("total_prompt_tokens"),
-                func.sum(ChatHistory.completion_tokens).label("total_completion_tokens"),
-                func.count(ChatHistory.id).label("total_messages")
-            ).where(ChatHistory.user_id == user_id_int)
-        )
-        total_row = total_result.first()
-        total_tokens = total_row.total_tokens or 0
-        total_prompt_tokens = total_row.total_prompt_tokens or 0
-        total_completion_tokens = total_row.total_completion_tokens or 0
-        total_messages = total_row.total_messages or 0
-        
-        # 今日 token 使用量
+        from app.models.history import History
+
         today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
-        today_result = await db.execute(
-            select(
-                func.sum(ChatHistory.token_usage).label("today_tokens"),
-                func.sum(ChatHistory.prompt_tokens).label("today_prompt_tokens"),
-                func.sum(ChatHistory.completion_tokens).label("today_completion_tokens")
-            ).where(
-                ChatHistory.user_id == user_id_int,
-                ChatHistory.created_at >= today_start
-            )
-        )
-        today_row = today_result.first()
-        today_tokens = today_row.today_tokens or 0
-        
-        # 本月 token 使用量
         month_start = today_start.replace(day=1)
-        month_result = await db.execute(
-            select(
-                func.sum(ChatHistory.token_usage).label("month_tokens"),
-                func.sum(ChatHistory.prompt_tokens).label("month_prompt_tokens"),
-                func.sum(ChatHistory.completion_tokens).label("month_completion_tokens")
-            ).where(
-                ChatHistory.user_id == user_id_int,
-                ChatHistory.created_at >= month_start
-            )
+
+        # 通用问答写 History，虚拟姬写 ChatHistory；两张表都要计入。
+        chat_usage = await _aggregate_usage(
+            db, ChatHistory, user_id_int, today_start, month_start
         )
-        month_row = month_result.first()
-        this_month_tokens = month_row.month_tokens or 0
-        
-        # 按模型统计
-        model_result = await db.execute(
-            select(
-                ChatHistory.model,
-                func.sum(ChatHistory.token_usage).label("model_tokens"),
-                func.sum(ChatHistory.prompt_tokens).label("model_prompt_tokens"),
-                func.sum(ChatHistory.completion_tokens).label("model_completion_tokens")
-            ).where(
-                ChatHistory.user_id == user_id_int,
-                ChatHistory.model.isnot(None)
-            ).group_by(ChatHistory.model)
+        # History 一行是一轮问答（prompt + response），按两条消息计；
+        # 只有回答过模型的记录才有 model，图片缓存等非问答行不计入消息数。
+        history_usage = await _aggregate_usage(
+            db,
+            History,
+            user_id_int,
+            today_start,
+            month_start,
+            messages_per_row=2,
+            count_condition=History.model.isnot(None),
         )
-        by_model = {row.model: row.model_tokens or 0 for row in model_result.all()}
-        
+        # Agent 生成任务的 token 消耗单独记录；一次任务可能产出多个文件，
+        # 不属于对话消息，因此不参与 total_messages。
+        agent_usage = await _aggregate_usage(
+            db,
+            AgentTokenUsage,
+            user_id_int,
+            today_start,
+            month_start,
+            messages_per_row=0,
+            count_messages=False,
+        )
+        by_model: dict[str, int] = {}
+        for usage in (chat_usage, history_usage, agent_usage):
+            for model_name, tokens in usage["by_model"].items():
+                by_model[model_name] = by_model.get(model_name, 0) + tokens
+
         return TokenUsageStatsResponse(
-            total_tokens=total_tokens,
-            prompt_tokens=total_prompt_tokens,
-            completion_tokens=total_completion_tokens,
-            total_messages=total_messages,
-            today_tokens=today_tokens,
-            this_month_tokens=this_month_tokens,
+            total_tokens=(
+                chat_usage["total_tokens"]
+                + history_usage["total_tokens"]
+                + agent_usage["total_tokens"]
+            ),
+            prompt_tokens=(
+                chat_usage["prompt_tokens"]
+                + history_usage["prompt_tokens"]
+                + agent_usage["prompt_tokens"]
+            ),
+            completion_tokens=(
+                chat_usage["completion_tokens"]
+                + history_usage["completion_tokens"]
+                + agent_usage["completion_tokens"]
+            ),
+            total_messages=chat_usage["total_messages"] + history_usage["total_messages"],
+            today_tokens=(
+                chat_usage["today_tokens"]
+                + history_usage["today_tokens"]
+                + agent_usage["today_tokens"]
+            ),
+            this_month_tokens=(
+                chat_usage["this_month_tokens"]
+                + history_usage["this_month_tokens"]
+                + agent_usage["this_month_tokens"]
+            ),
             by_model=by_model
         )
-        
+
     except Exception as e:
         logger.error(f"获取 token 使用统计失败: {e}")
         return TokenUsageStatsResponse()

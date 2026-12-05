@@ -44,7 +44,7 @@ async def test_data_uri_oversized_returns_400(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_valid_data_uri_reaches_analyzer(monkeypatch):
-    async def fake_analyze(path, prompt=None, model=None):
+    async def fake_analyze(path, prompt=None, model=None, api_key_token=None):
         return {"description": "d", "objects": [], "text": "", "model_used": "m"}
 
     monkeypatch.setattr(vision_api, "analyze_image", fake_analyze)

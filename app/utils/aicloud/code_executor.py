@@ -12,6 +12,7 @@ import asyncio
 import logging
 import os
 import re
+import signal
 import tempfile
 import time
 import uuid
@@ -136,6 +137,27 @@ class CodeExecutor:
         return {"HOME": sandbox_home, "WORK_DIR": workspace}
 
     @staticmethod
+    def _normalize_error(stderr: str, returncode: int, timeout: int) -> str:
+        """RLIMIT_CPU 会在 wait_for 超时前用信号杀死进程，此时 stderr 为空。"""
+        if not stderr.strip() and returncode in (-signal.SIGKILL, -signal.SIGXCPU):
+            return f"执行超时（超过 {timeout} 秒）"
+        return stderr
+
+    def _sanitize_error(self, text: str, replacements: Optional[Dict[str, str]] = None) -> str:
+        """隐藏服务器沙箱绝对路径，保留可读的 traceback 行号。"""
+        if not text:
+            return text
+        paths = {self.workspace_path: "<sandbox>"}
+        paths.update(replacements or {})
+        cleaned = text
+        for raw, label in sorted(paths.items(), key=lambda item: len(item[0]), reverse=True):
+            if raw:
+                cleaned = cleaned.replace(raw, label)
+        cleaned = re.sub(r"/sandbox/\d+(?:/workspace)?", "<sandbox>", cleaned)
+        cleaned = re.sub(r"exec_[0-9a-f]{8}(\.(?:py|js|go))?", r"main\1", cleaned)
+        return cleaned
+
+    @staticmethod
     def _child_limits(cpu_seconds: int, limit_address_space: bool = False):
         """
         生成 preexec_fn，在子进程 exec 前设置资源上限。
@@ -255,10 +277,12 @@ class CodeExecutor:
                 proc.kill()
                 await proc.communicate()
                 out = ""
-                err = f"执行超时 ({timeout}s)"
+                err = f"执行超时（超过 {timeout} 秒）"
                 success = False
 
             exec_time = time.time() - start_time
+            err = self._normalize_error(err, proc.returncode, timeout)
+            err = self._sanitize_error(err, {file_path: "<sandbox>/main.py"})
             return CodeExecutionResult(
                 success=success,
                 output=self._truncate_output(out),
@@ -336,10 +360,12 @@ class CodeExecutor:
                 proc.kill()
                 await proc.communicate()
                 out = ""
-                err = f"执行超时 ({timeout}s)"
+                err = f"执行超时（超过 {timeout} 秒）"
                 success = False
 
             exec_time = time.time() - start_time
+            err = self._normalize_error(err, proc.returncode, timeout)
+            err = self._sanitize_error(err, {file_path: "<sandbox>/main.js"})
             return CodeExecutionResult(
                 success=success,
                 output=self._truncate_output(out),
@@ -388,13 +414,31 @@ class CodeExecutor:
                 cwd=self.workspace_path,
                 preexec_fn=self._child_limits(timeout),
             )
-            _, compile_err = await asyncio.wait_for(
-                compile_proc.communicate(), timeout=timeout
-            )
+            try:
+                _, compile_err = await asyncio.wait_for(
+                    compile_proc.communicate(), timeout=timeout
+                )
+            except asyncio.TimeoutError:
+                compile_proc.kill()
+                await compile_proc.communicate()
+                return CodeExecutionResult(
+                    success=False,
+                    output="",
+                    error=f"执行超时（超过 {timeout} 秒）",
+                    exit_code=-1,
+                    execution_time=time.time() - start_time,
+                    language="go"
+                )
             if compile_proc.returncode != 0:
                 return CodeExecutionResult(
                     success=False, output="",
-                    error=compile_err.decode("utf-8", errors="replace"),
+                    error=self._sanitize_error(
+                        compile_err.decode("utf-8", errors="replace"),
+                        {
+                            file_path: "<sandbox>/main.go",
+                            bin_path: "<sandbox>/main",
+                        },
+                    ),
                     exit_code=compile_proc.returncode,
                     execution_time=time.time() - start_time,
                     language="go"
@@ -424,10 +468,12 @@ class CodeExecutor:
                 run_proc.kill()
                 await run_proc.communicate()
                 out = ""
-                err = f"执行超时 ({timeout}s)"
+                err = f"执行超时（超过 {timeout} 秒）"
                 success = False
 
             exec_time = time.time() - start_time
+            err = self._normalize_error(err, run_proc.returncode, timeout)
+            err = self._sanitize_error(err, {file_path: "<sandbox>/main.go"})
             return CodeExecutionResult(
                 success=success,
                 output=self._truncate_output(out),

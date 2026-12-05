@@ -43,6 +43,44 @@ async def test_health_check_reports_deployed_commit(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("available_mib", "expected"),
+    [(80, "warning"), (20, "critical"), (500, "ok")],
+)
+async def test_health_check_reports_memory_watermark(
+    monkeypatch, available_mib, expected
+):
+    total = 1000 * 1024 * 1024
+    available = available_mib * 1024 * 1024
+    monkeypatch.setattr(health_api, "_check_db_quick", AsyncMock(return_value=True))
+    monkeypatch.setattr(health_api, "_check_redis_quick", AsyncMock(return_value=True))
+    monkeypatch.setattr(
+        health_api,
+        "_read_meminfo",
+        lambda: {"total": total, "available": available},
+    )
+
+    payload = await health_api.health_check()
+
+    assert payload["memory"]["status"] == expected
+    assert payload["memory"]["percent"] == round((total - available) / total * 100, 1)
+    assert bool(payload["warnings"]) is (expected != "ok")
+    assert payload["status"] == ("degraded" if expected != "ok" else "healthy")
+
+
+@pytest.mark.asyncio
+async def test_health_check_omits_memory_when_meminfo_unavailable(monkeypatch):
+    monkeypatch.setattr(health_api, "_check_db_quick", AsyncMock(return_value=True))
+    monkeypatch.setattr(health_api, "_check_redis_quick", AsyncMock(return_value=True))
+    monkeypatch.setattr(health_api, "_read_meminfo", lambda: {})
+
+    payload = await health_api.health_check()
+
+    assert "memory" not in payload
+    assert payload["warnings"] == []
+
+
+@pytest.mark.asyncio
 async def test_readiness_check_marks_not_ready_when_database_down(monkeypatch):
     monkeypatch.setattr(health_api, "_check_db_quick", AsyncMock(return_value=False))
     monkeypatch.setattr(health_api, "_check_redis_quick", AsyncMock(return_value=True))

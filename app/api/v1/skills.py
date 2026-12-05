@@ -27,7 +27,7 @@ router = APIRouter(prefix="/skills", tags=["Skills"])
 
 class SkillUploadRequest(BaseModel):
     """Skill 上传请求"""
-    name: str = Field(..., description="Skill 名称（只允许字母、数字、下划线、连字符）")
+    name: str = Field(..., description="Skill 名称（字母或汉字开头，可含字母、数字、汉字、下划线、连字符）")
     category: str = Field(..., description=f"分类，支持: {', '.join(VALID_CATEGORIES)}")
     content: str = Field(..., description="Skill 内容（Markdown 格式）")
     description: str = Field("", description="Skill 描述")
@@ -65,7 +65,7 @@ async def upload_skill(request: SkillUploadRequest, token: dict = Depends(verify
     """
     上传自定义 Skill
     
-    - **name**: Skill 名称，只允许字母、数字、下划线、连字符，以字母开头
+    - **name**: Skill 名称，字母或汉字开头，可含字母、数字、汉字、下划线、连字符
     - **category**: 分类，支持 orchestrator/reviewer/validation/workflow/api/tool/other
     - **content**: Skill 内容，Markdown 格式
     - **description**: 描述信息
@@ -102,6 +102,22 @@ async def list_skills(
     manager = get_skill_manager()
     skills = manager.list_skills(category=category, author=author, owner_user_id=str(token.get("sub", "")))
     return skills
+
+
+@router.get("/workspace", summary="列出项目内置 Skills")
+async def list_workspace_skills(token: dict = Depends(verify_token)):
+    """Expose built-in workspace skills so the Agent sidebar does not show 0."""
+    from app.services.skill_registry import get_registry
+
+    skills = get_registry().list_skills(author="workspace")
+    return [
+        {
+            "name": skill.name.removeprefix("workspace:"),
+            "description": skill.description,
+            "source": "workspace",
+        }
+        for skill in skills
+    ]
 
 
 @router.get("/categories", summary="获取支持的分类列表")

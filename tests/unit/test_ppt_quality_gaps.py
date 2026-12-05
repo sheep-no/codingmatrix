@@ -1,6 +1,5 @@
 """pptx quality 校验分支与 AutoReflowEngine 动作补测。"""
 
-import pytest
 
 from app.utils.pptx.quality import (
     AutoReflowEngine,
@@ -10,6 +9,8 @@ from app.utils.pptx.quality import (
     check_deck,
     check_slide,
     contrast_ratio,
+    is_boilerplate_content,
+    is_placeholder_content,
 )
 
 
@@ -17,6 +18,122 @@ def test_overall_score_empty_and_average():
     assert QualityReport().overall_score == 100.0
     report = QualityReport(slide_scores={"a": 90.0, "b": 80.0})
     assert report.overall_score == 85.0
+
+
+def test_semantic_slides_without_geometry_get_content_scores():
+    report = check_deck([
+        {
+            "id": "slide-2",
+            "slide_type": "key_points",
+            "title": "本周进展",
+            "key_message": "交付按计划推进",
+            "elements": [],
+            "content_blocks": [
+                {"content": "已完成任务列表和当前状态。"},
+                {"content": "说明需要的资源类型和数量。"},
+            ],
+        },
+    ])
+
+    # 没有几何信息的语义页曾一律满分；现在按正文占位内容扣分。
+    assert report.slide_scores["slide-2"] < 100
+    assert any(issue.issue_type == "placeholder_content" for issue in report.issues)
+    assert report.overall_score < 100
+
+
+def test_placeholder_detector_matches_template_copy_only():
+    assert is_placeholder_content("待补充") is True
+    assert is_placeholder_content("TODO：补充数据") is True
+    assert is_placeholder_content("已完成任务列表和当前状态。") is True
+    assert is_placeholder_content("本周已完成核心接口联调。") is False
+
+
+def test_semantic_slide_with_clear_copy_keeps_full_score():
+    report = check_deck([{
+        "id": "slide-1",
+        "slide_type": "key_points",
+        "title": "本周进展",
+        "key_message": "交付按计划推进",
+        "elements": [],
+        "content_blocks": [
+            {"content": "完成核心接口联调并恢复回归测试。"},
+            {"content": "关键指标恢复到目标区间。"},
+        ],
+    }])
+
+    assert report.slide_scores["slide-1"] == 100
+    assert report.issues == []
+
+
+def test_template_boilerplate_is_flagged_with_severity_weighted_score():
+    report = check_deck([{
+        "id": "slide-2",
+        "slide_type": "key_points",
+        "title": "执行路线图",
+        "key_message": "分阶段推进城市站点建设",
+        "elements": [],
+        "content_blocks": [
+            {"content": "第一阶段完成 100 个核心城市站点建设。"},
+            {"content": "把一次完整任务从 6 个步骤压缩为 3 个可追踪节点。"},
+        ],
+    }])
+
+    assert is_boilerplate_content("把一次完整任务从 6 个步骤压缩为 3 个可追踪节点。") is True
+    assert is_boilerplate_content("第一阶段完成 100 个核心城市站点建设。") is False
+    assert any(issue.issue_type == "generic_boilerplate" for issue in report.issues)
+    assert report.slide_scores["slide-2"] == 85
+
+
+def test_multi_section_single_block_is_flagged_as_non_atomic():
+    report = check_deck([{
+        "id": "slide-1",
+        "slide_type": "key_points",
+        "title": "市场背景洞察",
+        "key_message": "充电网络存在确定性窗口期",
+        "elements": [],
+        "content_blocks": [{
+            "content": "一、市场背景：2026年新能源车保有量突破5000万辆，充电桩缺口约300万。"
+                       "二、布局策略：城市快充站、社区慢充、高速服务区三点覆盖。"
+                       "三、投资回报：单站回本周期约18个月。",
+        }],
+    }])
+
+    assert any(issue.issue_type == "content_not_atomic" for issue in report.issues)
+    assert report.slide_scores["slide-1"] < 100
+
+
+def test_repetitive_template_blocks_are_flagged():
+    report = check_deck([{
+        "id": "slide-1",
+        "slide_type": "key_points",
+        "title": "机会地图",
+        "key_message": "充电网络存在确定性窗口期",
+        "elements": [],
+        "content_blocks": [
+            {"content": "机会地图：充电网络布局要把市场增长转成可验收结果。"},
+            {"content": "机会地图：充电网络布局要把用户行为转成可验收结果。"},
+            {"content": "机会地图：充电网络布局要把覆盖率转成可验收结果。"},
+        ],
+    }])
+
+    kinds = {issue.issue_type for issue in report.issues}
+    assert {"generic_boilerplate", "repeated_block_prefix"} <= kinds
+    assert report.slide_scores["slide-1"] < 100
+
+
+def test_semantic_slide_flags_missing_title_and_repeated_conclusion():
+    report = check_deck([{
+        "id": "slide-1",
+        "slide_type": "key_points",
+        "title": "",
+        "key_message": "本周交付按计划推进",
+        "elements": [],
+        "content_blocks": [{"content": "本周交付按计划推进"}],
+    }])
+
+    kinds = {issue.issue_type for issue in report.issues}
+    assert {"missing_title", "conclusion_repeats_body"} <= kinds
+    assert report.slide_scores["slide-1"] < 100
 
 
 def test_rgb_invalid_and_short_values():

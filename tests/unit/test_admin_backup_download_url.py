@@ -142,3 +142,20 @@ def test_create_backup_route_is_post_only():
 
     assert "POST" in methods
     assert "GET" not in methods
+
+
+@pytest.mark.asyncio
+async def test_list_backups_created_uses_filename_timestamp(tmp_path, monkeypatch):
+    """created 应取文件名里的创建时间，镜像还原刷新 mtime 也不应影响展示。"""
+    monkeypatch.chdir(tmp_path)
+    backup_dir = tmp_path / "data" / "backups"
+    _write_backups(backup_dir, ["20260622_233253"])
+    fake_mtime = time.mktime(time.strptime("2026-11-09 05:08:48", "%Y-%m-%d %H:%M:%S"))
+    os.utime(
+        backup_dir / "config_backup_20260622_233253.json",
+        (fake_mtime, fake_mtime),
+    )
+
+    result = await guardian_router.list_backups(token={"sub": "1"})
+
+    assert result["backups"][0]["created"].startswith("2026-06-22T23:32:53")

@@ -207,6 +207,80 @@ class TestGetEmbeddingCachePaths:
         assert raised.value.status_code == 502
 
 
+class TestEmbeddingApiKeyResolution:
+    def test_prefers_global_key(self, monkeypatch):
+        monkeypatch.setattr(aicu.settings, "SILICONFLOW_API_KEY", "sk-global")
+
+        assert aicu._resolve_embedding_api_key() == "sk-global"
+
+    def test_falls_back_to_current_user_siliconflow_key(self, monkeypatch):
+        from types import SimpleNamespace
+
+        monkeypatch.setattr(aicu.settings, "SILICONFLOW_API_KEY", "")
+        monkeypatch.setattr(
+            "app.utils.logging.get_user_id", lambda: "7", raising=False
+        )
+
+        class _Manager:
+            def list_keys(self, user_id):
+                return [
+                    SimpleNamespace(provider="openai", token="t1", enabled=True, status="verified"),
+                    SimpleNamespace(provider="siliconflow", token="t2", enabled=True, status="verified"),
+                ]
+
+            def get_key(self, user_id, token):
+                return "sk-user" if token == "t2" else "sk-other"
+
+        monkeypatch.setattr(
+            "app.services.apikey_manager.get_apikey_manager",
+            lambda: _Manager(),
+            raising=False,
+        )
+
+        assert aicu._resolve_embedding_api_key() == "sk-user"
+
+    def test_returns_none_without_global_key_or_user_context(self, monkeypatch):
+        monkeypatch.setattr(aicu.settings, "SILICONFLOW_API_KEY", "")
+        monkeypatch.setattr(
+            "app.utils.logging.get_user_id", lambda: None, raising=False
+        )
+
+        assert aicu._resolve_embedding_api_key() is None
+
+    async def test_request_uses_fallback_user_key(self, cache_dir, monkeypatch):
+        """全局 Key 为空时，实际请求头应带当前用户的 SiliconFlow Key。"""
+        from types import SimpleNamespace
+
+        captured = {}
+        client = _FakeClient()
+
+        async def capture_post(url, headers=None, json=None, timeout=None):
+            captured["auth"] = headers.get("Authorization")
+            return _FakeResponse({"data": [{"embedding": [0.1, 0.2]}]})
+
+        client.post = capture_post
+        monkeypatch.setattr(aicu.settings, "SILICONFLOW_API_KEY", "")
+        monkeypatch.setattr(aicu, "_load_embedding_from_disk", lambda cache_key: None)
+        monkeypatch.setattr(aicu, "get_http_client", _async_return(client))
+        monkeypatch.setattr("app.utils.logging.get_user_id", lambda: "7", raising=False)
+
+        class _Manager:
+            def list_keys(self, user_id):
+                return [SimpleNamespace(provider="siliconflow", token="t", enabled=True, status="verified")]
+
+            def get_key(self, user_id, token):
+                return "sk-user"
+
+        monkeypatch.setattr(
+            "app.services.apikey_manager.get_apikey_manager",
+            lambda: _Manager(),
+            raising=False,
+        )
+
+        assert await aicu.get_embedding("hello") == [0.1, 0.2]
+        assert captured["auth"] == "Bearer sk-user"
+
+
 def _async_return(value):
     async def wrapper():
         return value

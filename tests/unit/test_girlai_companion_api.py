@@ -116,6 +116,104 @@ async def test_companion_turn_returns_structured_response_and_persists_both_hist
 
 
 @pytest.mark.asyncio
+async def test_companion_turn_retries_once_when_reply_falls_back(monkeypatch):
+    db = AsyncMock()
+    preference_result = MagicMock()
+    preference_result.scalars.return_value.all.return_value = []
+    db.execute.return_value = preference_result
+    history = AsyncMock()
+    history.get_lightweight_context.return_value = ([], None)
+    history.save_conversation_turn.return_value = (
+        SimpleNamespace(id=1),
+        SimpleNamespace(id=2),
+    )
+    monkeypatch.setattr(girl_module, "ChatHistoryService", MagicMock(return_value=history))
+    monkeypatch.setattr(
+        girl_module,
+        "_get_character",
+        AsyncMock(return_value={
+            "id": "gentle",
+            "name": "温柔姐姐",
+            "description": "陪伴",
+            "personality": "温柔",
+            "speaking_style": "简洁",
+            "model": "test-model",
+            "temperature": 0.8,
+            "max_tokens": 100,
+        }),
+    )
+    monkeypatch.setattr(
+        girl_module,
+        "ensure_session",
+        AsyncMock(return_value=SimpleNamespace(id="girlai-session")),
+    )
+    monkeypatch.setattr(
+        girl_module,
+        "reserve_companion_turn_state",
+        AsyncMock(
+            return_value=(
+                SimpleNamespace(
+                    event_type="companion.turn.processing",
+                    reservation_token="reservation-retry",
+                ),
+                True,
+            )
+        ),
+    )
+    monkeypatch.setattr(girl_module, "append_conversation_turn", AsyncMock())
+    monkeypatch.setattr(
+        girl_module,
+        "append_companion_turn_state",
+        AsyncMock(return_value=SimpleNamespace(sequence=4)),
+    )
+    monkeypatch.setattr(
+        girl_module,
+        "classify_companion_input",
+        AsyncMock(
+            return_value=ClassificationResult(
+                emotion=EmotionState(label="focused", intensity=0.6, confidence=0.9),
+                intent=IntentState(label="chat", confidence=0.9),
+                model="classifier-model",
+                calls=1,
+            )
+        ),
+    )
+
+    # 首次返回思考过程（解析为兜底回复），第二次返回合法 JSON。
+    llm = AsyncMock(
+        side_effect=[
+            {
+                "choices": [{"message": {"content": "分析用户输入：我需要先想一下。"}}],
+                "usage": {"total_tokens": 4},
+            },
+            {
+                "choices": [{"message": {"content": '{"assistant_text":"我在听，慢慢说。","intent":{"label":"chat","confidence":0.9}}'}}],
+                "usage": {"total_tokens": 8},
+            },
+        ]
+    )
+    monkeypatch.setattr(girl_module, "call_llm", llm)
+
+    async def retry(callback, max_retries=3):
+        return await callback()
+
+    monkeypatch.setattr(girl_module, "call_with_retry", retry)
+
+    response = await girl_module.generate_companion_turn(
+        CompanionTurnRequest(prompt="我有点累", turn_id="turn-retry"),
+        token={"sub": "7"},
+        db=db,
+    )
+
+    assert llm.await_count == 2
+    assert response.assistant_text == "我在听，慢慢说。"
+    assert response.model_context.calls == 3
+    assert response.model_context.fallback_used is False
+    assert "fallback_reply" not in response.degraded_capabilities
+    history.save_conversation_turn.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_companion_turn_rejects_missing_token():
     with pytest.raises(HTTPException) as error:
         await girl_module.generate_companion_turn(

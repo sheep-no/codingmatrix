@@ -30,7 +30,87 @@ def test_validate_params_accepts_js_language():
 
 def test_optional_params_defaults():
     params = _node(code="x").get_optional_params()
-    assert params == {"language": "python", "timeout": 60}
+    assert params == {"language": "python", "timeout": 60, "output_variable": ""}
+
+
+def test_prepare_python_code_injects_missing_module_import():
+    prepared, error = CodeExecutionNode._prepare_python_code(
+        'print(json.dumps({"ok": True}))'
+    )
+
+    assert error is None
+    assert prepared.splitlines()[0] == "import json"
+    assert 'print(json.dumps' in prepared
+
+
+def test_prepare_python_code_injects_missing_symbol_import():
+    prepared, error = CodeExecutionNode._prepare_python_code(
+        'print(Path("a").name)'
+    )
+
+    assert error is None
+    assert "from pathlib import Path" in prepared
+
+
+def test_prepare_python_code_keeps_future_import_first():
+    code = "from __future__ import annotations\n\nprint(json.dumps({}))"
+    prepared, error = CodeExecutionNode._prepare_python_code(code)
+
+    assert error is None
+    assert prepared.startswith("from __future__ import annotations")
+    assert "\nimport json\n" in prepared
+
+
+def test_prepare_python_code_reports_syntax_error():
+    prepared, error = CodeExecutionNode._prepare_python_code("def broken(:")
+
+    assert prepared == "def broken(:"
+    assert error is not None
+    assert "Python 语法错误" in error
+
+
+async def test_execute_injects_json_import_before_running(monkeypatch):
+    node = _node(code='print(json.dumps({"ok": True}))')
+    captured = {}
+
+    async def fake_execute(code, timeout):
+        captured["code"] = code
+        return {"stdout": '{"ok": true}', "stderr": "", "exit_code": 0}
+
+    monkeypatch.setattr(node, "_execute_python", fake_execute)
+
+    result = await node.execute({})
+
+    assert result.success is True
+    assert captured["code"].startswith("import json\n")
+
+
+async def test_execute_reports_syntax_error_without_spawning(monkeypatch):
+    node = _node(code="def broken(:")
+    execute = AsyncMock()
+    monkeypatch.setattr(node, "_execute_python", execute)
+
+    result = await node.execute({})
+
+    assert result.success is False
+    assert "Python 语法错误" in result.error
+    execute.assert_not_awaited()
+
+
+async def test_execute_javascript_does_not_inject_python_imports(monkeypatch):
+    node = _node(code="console.log(json.dumps({}))", language="js")
+    captured = {}
+
+    async def fake_execute(code, timeout):
+        captured["code"] = code
+        return {"stdout": "", "stderr": "", "exit_code": 0}
+
+    monkeypatch.setattr(node, "_execute_javascript", fake_execute)
+
+    result = await node.execute({})
+
+    assert result.success is True
+    assert captured["code"] == "console.log(json.dumps({}))"
 
 
 async def test_execute_rejects_unsupported_language():

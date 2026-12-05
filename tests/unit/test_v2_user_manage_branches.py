@@ -153,6 +153,24 @@ async def test_create_user_requires_admin():
 
 
 @pytest.mark.asyncio
+async def test_create_user_rejects_duplicate_username():
+    body = UserCreateRequest(
+        username="admin_test", email="new@example.com",
+        password="Secret123!", permission_level="normal",
+    )
+    db = _DB([_Result(scalar=None), _Result(scalar=_user())])
+
+    with pytest.raises(HTTPException) as exc:
+        await user_manage.create_user(
+            body=body, db=db, token={"sub": "1", "permission_level": "admin"}
+        )
+
+    assert exc.value.status_code == 400
+    assert "用户名已存在" in exc.value.detail
+    assert db.added == []
+
+
+@pytest.mark.asyncio
 async def test_create_user_persists_user_and_permission():
     body = UserCreateRequest(
         username="newbie", email="new@example.com",
@@ -210,6 +228,21 @@ async def test_update_user_rejects_duplicate_email():
             token={"sub": "1", "permission_level": "superadmin"},
         )
     assert exc.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_update_user_rejects_duplicate_username():
+    user = _user()
+    db = _DB([_Result(scalar=user), _Result(scalar=_user(8))])
+    body = UserUpdateRequest(username="taken")
+
+    with pytest.raises(HTTPException) as exc:
+        await user_manage.update_user(
+            user_id=7, body=body, db=db,
+            token={"sub": "1", "permission_level": "superadmin"},
+        )
+    assert exc.value.status_code == 400
+    assert "用户名已存在" in exc.value.detail
 
 
 @pytest.mark.asyncio
@@ -346,7 +379,8 @@ async def test_reset_password_success_swallows_prefix_error():
             token={"sub": "1", "permission_level": "admin"},
         )
 
-    assert "密码已重置" in payload["detail"]
+    assert payload["success"] is True
+    assert "密码已重置" in payload["message"]
     assert db.commits == 1
     warning.assert_called_once()
 

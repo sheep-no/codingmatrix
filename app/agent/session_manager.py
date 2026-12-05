@@ -34,6 +34,55 @@ SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
 # 最大活跃会话数
 MAX_ACTIVE_SESSIONS = 500
 
+# 统计生成产物时跳过依赖、构建和缓存目录，避免把 node_modules 当成生成文件。
+_PROJECT_CACHE_DIRS = {
+    ".git",
+    ".hg",
+    ".svn",
+    ".next",
+    ".nuxt",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".venv",
+    "__pycache__",
+    "build",
+    "coverage",
+    "dist",
+    "node_modules",
+    "target",
+    "vendor",
+    "venv",
+}
+
+
+def _count_project_files(output_dir: str | Path | None) -> int:
+    """统计项目目录中的实际产物文件数，忽略依赖、构建和隐藏目录。"""
+    if not output_dir:
+        return 0
+    root = Path(output_dir)
+    try:
+        if not root.is_dir():
+            return 0
+    except OSError:
+        return 0
+
+    count = 0
+    for current, dirnames, filenames in os.walk(root):
+        dirnames[:] = [
+            name for name in dirnames
+            if name not in _PROJECT_CACHE_DIRS and not name.startswith(".")
+        ]
+        for name in filenames:
+            if name.startswith("."):
+                continue
+            try:
+                if os.path.isfile(os.path.join(current, name)):
+                    count += 1
+            except OSError:
+                continue
+    return count
+
 
 class SessionStatus(str, Enum):
     """会话状态"""
@@ -146,6 +195,13 @@ class SessionManager:
                 )
                 session = result.scalar_one_or_none()
                 if session:
+                    if status == "completed" and files_generated <= 0:
+                        files_generated = await asyncio.to_thread(
+                            _count_project_files,
+                            getattr(session, "output_dir", None),
+                        )
+                    if status == "completed":
+                        files_total = max(files_total, files_generated)
                     session.status = status
                     session.last_activity_at = datetime.now(timezone.utc)
                     if files_generated > 0:
@@ -156,6 +212,7 @@ class SessionManager:
                         session.error_message = error_message
                     if status in ("completed", "failed", "cancelled"):
                         session.completed_at = datetime.now(timezone.utc)
+                        session.lifecycle_status = "terminal"
                         try:
                             user_id = int(getattr(session, "user_id", 0))
                         except (TypeError, ValueError):
@@ -326,6 +383,16 @@ class SessionManager:
         """完成会话（写透到 DB）"""
         state = await self._get_state(session_id)
         if not state:
+            # 进程重启或内存状态丢失时，仍要把 DB 会话从 running 收敛到终态。
+            status = SessionStatus.FAILED.value if errors else SessionStatus.COMPLETED.value
+            error_message = "\n".join(str(item) for item in (errors or [])[-3:])[:2000] or None
+            await self._sync_to_db(
+                session_id,
+                status,
+                files_generated=files_generated,
+                files_total=files_total,
+                error_message=error_message,
+            )
             return
 
         status = SessionStatus.FAILED.value if errors else SessionStatus.COMPLETED.value
@@ -338,6 +405,8 @@ class SessionManager:
             state.files_generated = files_generated
         if files_total > 0:
             state.files_total = files_total
+        # 规划总数缺失时至少不能小于已生成数，避免列表出现 3/0 这种自相矛盾进度。
+        state.files_total = max(state.files_total, state.files_generated)
         await self._save_session(state)
         error_message = None
         if status == SessionStatus.FAILED.value and state.errors:

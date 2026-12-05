@@ -7,11 +7,13 @@ File Processing Node - 文件处理节点
 import logging
 from typing import Any, Dict, List
 
-from app.schema.workflow import TaskType
+from app.schema.workflow import FileOperation, TaskType, normalize_file_operation
 from app.utils.file_operator import FileOperator, PathSecurityError
 from app.utils.workflow.node_types.base import NodeResult, TaskNodeBase
 
 logger = logging.getLogger(__name__)
+
+_ALLOWED_OPERATIONS = tuple(operation.value for operation in FileOperation)
 
 
 class FileProcessingNode(TaskNodeBase):
@@ -33,7 +35,12 @@ class FileProcessingNode(TaskNodeBase):
     task_type = TaskType.FILE_PROCESSING
 
     def __init__(self, node_id: str, params: Dict[str, Any]):
-        super().__init__(node_id, params)
+        normalized_params = dict(params or {})
+        if "operation" in normalized_params:
+            normalized_params["operation"] = normalize_file_operation(
+                normalized_params["operation"]
+            )
+        super().__init__(node_id, normalized_params)
         self._operator = FileOperator()
 
     def get_required_params(self) -> List[str]:
@@ -59,9 +66,11 @@ class FileProcessingNode(TaskNodeBase):
             errors.append("Missing required parameter: operation")
             return errors
 
-        allowed_operations = {"read", "write", "copy", "move", "delete", "create_dir", "list_dir"}
-        if operation not in allowed_operations:
-            errors.append(f"Invalid operation: {operation}. Allowed: {', '.join(allowed_operations)}")
+        if operation not in _ALLOWED_OPERATIONS:
+            errors.append(
+                f"Invalid operation: {operation}. "
+                f"Allowed: {', '.join(_ALLOWED_OPERATIONS)}"
+            )
             return errors
 
         try:

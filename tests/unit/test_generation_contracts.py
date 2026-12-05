@@ -122,6 +122,21 @@ def test_profile_components_preserve_strict_file_scope() -> None:
     assert tuple(item.path for item in plan.files) == ("main.py",)
 
 
+def test_profile_components_skipped_when_capability_policy_not_ready() -> None:
+    # 未识别项目画像时 domain 回退成 cli 且不 ready，此时注入 app/command.py
+    # 会给单文件脚本需求凭空加一个重复入口。
+    context = {
+        "capability_policy": {
+            "ready": False,
+            "component_file_plan": [{"path": "app/command.py", "component": "command"}],
+        }
+    }
+
+    plan = add_profile_components([{"path": "hello.py"}], context, language="python")
+
+    assert [item.path for item in plan.files] == ["hello.py"]
+
+
 def test_incremental_component_change_can_carry_projected_dependencies() -> None:
     context = {"capability_policy": {"component_file_plan": [
         {"path": "game/rules.py", "component": "rules"},

@@ -144,7 +144,9 @@ async def test_vision_call_accepts_fake_llm_caller(tmp_path):
     )
     assert result == "可验证"
     assert fake.await_count == 1
-    assert fake.call_args.kwargs["messages"][0]["content"][0]["type"] == "image_url"
+    messages = fake.call_args.kwargs["messages"]
+    user_message = next(m for m in messages if isinstance(m["content"], list))
+    assert user_message["content"][0]["type"] == "image_url"
 
 
 @pytest.mark.asyncio

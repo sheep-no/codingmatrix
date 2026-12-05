@@ -69,6 +69,18 @@ class TestModify:
         assert result.message.startswith("无法识别修改意图")
 
     @pytest.mark.asyncio
+    async def test_out_of_range_page_reports_real_total(self, pptx_path, monkeypatch):
+        modifier = PPTVisualModifier(pptx_path)
+        intent = _intent(ModifyTarget(slide_number=9, property_name="font"))
+        monkeypatch.setattr(modifier.intent_parser, "parse", lambda text: intent)
+
+        result = await modifier.modify("改第九页字体", "out.pptx")
+
+        assert result.success is False
+        assert result.message == "第 9 页不存在（共 1 页）"
+        assert result.intent is intent
+
+    @pytest.mark.asyncio
     async def test_successful_modify_with_analysis(self, pptx_path, tmp_path, monkeypatch):
         modifier = PPTVisualModifier(pptx_path)
         intent = _intent()
@@ -449,8 +461,10 @@ class TestModuleFunctions:
             def __init__(self, path, token=None, user=None):
                 captured["args"] = (path, token, user)
 
-            async def analyze(self, slide_number):
+            async def analyze(self, slide_number, start_slide=1, max_slides=None):
                 captured["slide"] = slide_number
+                captured["start_slide"] = start_slide
+                captured["max_slides"] = max_slides
                 return {"total_slides": 1}
 
         monkeypatch.setattr(vm, "PPTVisualModifier", FakeModifier)
@@ -460,3 +474,5 @@ class TestModuleFunctions:
         assert result == {"total_slides": 1}
         assert captured["args"] == (pptx_path, "t", "u")
         assert captured["slide"] == 2
+        assert captured["start_slide"] == 1
+        assert captured["max_slides"] is None

@@ -193,6 +193,8 @@ class TestConcurrentDelegation:
             "role": "free",
             "limit": 3,
         }
+        tiers = manager._config["system_config"]["user_concurrent_limits"]
+        assert tiers["default_tiers"]["free"] == 3
         assert manager.get_concurrent_limit("free") == 11
         assert manager.get_limit_change_history(20) == [{"limit": 20}]
         assert stub.calls == [
@@ -202,6 +204,28 @@ class TestConcurrentDelegation:
             ("get_limit", "free"),
             ("get_change_history", 20),
         ]
+
+    def test_applies_persisted_role_limits_and_skips_invalid(self, manager):
+        manager._config = {
+            "system_config": {
+                "user_concurrent_limits": {
+                    "default_tiers": {
+                        "superadmin": 7,
+                        "free": 4,
+                        "unknown": 9,
+                        "basic": True,
+                    }
+                }
+            }
+        }
+        manager.concurrent_mgr._limits = {"free": 1, "basic": 2, "superadmin": 1}
+
+        manager._apply_configured_role_limits()
+
+        assert manager.concurrent_mgr.get_limit("free") == 4
+        assert manager.concurrent_mgr.get_limit("superadmin") == 7
+        assert manager.concurrent_mgr.get_limit("basic") == 2
+        assert manager.concurrent_mgr.get_limit("unknown") == 1
 
 
 class TestUserOverride:
@@ -250,6 +274,25 @@ class TestConfigValues:
         manager.set_config_value("a.b.c", 5)
 
         assert manager._config == {"a": {"b": {"c": 5}}}
+
+    def test_set_role_limit_validates_and_hot_applies(self, manager):
+        manager._config = {}
+        manager.concurrent_mgr._limits = {"free": 1}
+
+        manager.set_config_value(
+            "system_config.user_concurrent_limits.default_tiers.free", 4
+        )
+
+        assert manager.concurrent_mgr.get_limit("free") == 4
+
+        with pytest.raises(ValueError, match="未知的用户角色"):
+            manager.set_config_value(
+                "system_config.user_concurrent_limits.default_tiers.hacker", 4
+            )
+        with pytest.raises(ValueError, match="1-100"):
+            manager.set_config_value(
+                "system_config.user_concurrent_limits.default_tiers.free", 0
+            )
 
 
 class TestActiveSessions:

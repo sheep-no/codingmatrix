@@ -6,7 +6,6 @@ from app.agent.ppt_agent import PresentationOutline, SlideOutline
 from app.models.base import Base
 from app.models.file import File
 from app.models.ppt_state import PPTOutline
-from app.models.task import Task
 from app.schema.ppt_outline import (
     ContentBlock,
     OutlineCreateRequest,
@@ -221,6 +220,50 @@ def test_sanitize_editable_slides_empty_instruction_prefix_falls_back():
 
     assert result[0]["key_message"]
     assert result[0]["content_blocks"][0]["content"]
+
+
+def test_sanitize_editable_slides_replaces_placeholder_copy():
+    slides = [
+        {
+            "id": "s1",
+            "position": 0,
+            "slide_type": "key_points",
+            "title": "本周进展",
+            "key_message": "待完善",
+            "content_blocks": [
+                {"type": "text", "content": "已完成任务列表和当前状态。", "metadata": {}},
+                {"type": "text", "content": "说明需要的资源类型和数量。", "metadata": {}},
+            ],
+        }
+    ]
+
+    result = svc._sanitize_editable_slides(slides, "主题")
+    texts = [block["content"] for block in result[0]["content_blocks"]]
+
+    assert result[0]["key_message"] != "待完善"
+    assert all(svc.is_placeholder_content(text) is False for text in texts)
+
+
+def test_editable_agent_slides_keep_unique_ids_and_positions():
+    outline = PresentationOutline(
+        title="主题",
+        slides=[
+            SlideOutline(
+                type="content",
+                title=f"页面{index}",
+                key_message=f"第{index}页的结论足够具体",
+                content_blocks=[
+                    {"type": "text", "content": f"第{index}页的正文内容足够长用于支撑判断", "metadata": {}}
+                ],
+            )
+            for index in range(3)
+        ],
+    )
+
+    slides = svc._editable_agent_slides(outline, 3)
+
+    assert len({slide["id"] for slide in slides}) == len(slides)
+    assert [slide["position"] for slide in slides] == list(range(len(slides)))
 
 
 def test_stage_event_shape():
@@ -647,3 +690,138 @@ async def test_stream_outline_swallows_search_error(db, monkeypatch):
     ]
 
     assert events[-1]["type"] == "done"
+
+
+# --------------------------- instruction resolution ---------------------------
+
+def test_detects_instruction_text_but_not_prose():
+    from app.services.ppt_slide_instruction import looks_like_instruction
+
+    assert looks_like_instruction("把本页标题改成「本周产出与关键指标」")
+    assert looks_like_instruction("请将核心结论改为：增长来自复购")
+    assert not looks_like_instruction("把高风险项并标注紧急程度转成可验收结果")
+
+
+def test_rejects_instruction_saved_as_slide_copy():
+    from app.services.ppt_slide_instruction import ensure_final_content
+
+    slide = OutlineSlide(
+        id="slide-1", position=0, title="风险识别",
+        key_message="把本页标题改成「本周产出与关键指标」",
+        content_blocks=[ContentBlock(content="正文")],
+    )
+    with pytest.raises(ValueError, match="修改要求请写在"):
+        ensure_final_content(slide)
+
+
+@pytest.mark.asyncio
+async def test_revise_slide_rejects_instruction_payload(db):
+    draft = await svc.create_ppt_outline(db, "1", OutlineCreateRequest(topic="主题", num_slides=2))
+    await svc.approve_ppt_outline(db, "1", draft.id)
+    slide = OutlineSlide(
+        id=draft.slides[0].id, position=0, title="风险识别",
+        key_message="把本页标题改成「本周产出与关键指标」",
+        content_blocks=[ContentBlock(content="正文")],
+    )
+    with pytest.raises(ValueError, match="修改要求请写在"):
+        await svc.revise_ppt_slide(db, "1", draft.id, 1, slide.id, slide)
+    assert (await svc.get_ppt_outline(db, "1", draft.id)).version == 1
+
+
+@pytest.mark.asyncio
+async def test_revise_slide_fills_empty_fields_from_approved_snapshot(db):
+    draft = await svc.create_ppt_outline(db, "1", OutlineCreateRequest(topic="主题", num_slides=2))
+    approved = await svc.approve_ppt_outline(db, "1", draft.id)
+    base = approved.slides[0]
+    slide = OutlineSlide(
+        id=base.id,
+        position=base.position,
+        title="新标题",
+        key_message="",
+        content_blocks=[],
+        asset_intent=base.asset_intent,
+    )
+
+    revised = await svc.revise_ppt_slide(
+        db, "1", draft.id, approved.version, base.id, slide, fill_from_base=True
+    )
+
+    assert revised.slides[0].title == "新标题"
+    assert revised.slides[0].key_message == base.key_message
+    assert [block.content for block in revised.slides[0].content_blocks] == [
+        block.content for block in base.content_blocks
+    ]
+
+
+@pytest.mark.asyncio
+async def test_resolve_title_instruction_lands_on_title():
+    from app.services.ppt_slide_instruction import resolve_slide_instruction
+
+    slide = OutlineSlide(
+        id="slide-3", position=2, title="风险识别与应对策略",
+        key_message="本周重点成果显著", content_blocks=[ContentBlock(content="正文")],
+    )
+    resolved = await resolve_slide_instruction(slide, "把本页标题改成「本周产出与关键指标」")
+    assert resolved.title == "本周产出与关键指标"
+    assert resolved.key_message == "本周重点成果显著"
+
+
+@pytest.mark.asyncio
+async def test_resolve_llm_instruction_merges_only_changed_fields(monkeypatch):
+    from app.services import ppt_slide_instruction as instruction
+
+    async def fake_call_llm(**kwargs):
+        return {"choices": [{"message": {"content": '{"key_message": "复购率提升 12%"}'}}]}
+
+    monkeypatch.setattr(instruction, "call_llm", fake_call_llm)
+    slide = OutlineSlide(
+        id="slide-1", position=0, title="增长复盘",
+        key_message="旧结论",
+        content_blocks=[ContentBlock(type="data", content="旧正文", metadata={"k": "v"})],
+    )
+    resolved = await instruction.resolve_slide_instruction(slide, "重写核心结论，突出复购")
+    assert resolved.title == "增长复盘"
+    assert resolved.key_message == "复购率提升 12%"
+    assert resolved.content_blocks[0].metadata == {"k": "v"}
+
+
+@pytest.mark.asyncio
+async def test_revise_slide_disambiguates_duplicate_ids_by_position(db):
+    topic = OutlineCreateRequest(topic="主题", num_slides=4)
+    draft = await svc.create_ppt_outline(db, "1", topic)
+    await svc.approve_ppt_outline(db, "1", draft.id)
+    row = await db.scalar(select(PPTOutline).where(PPTOutline.outline_id == draft.id))
+    pages = row.slides_json
+    pages[2]["id"] = pages[1]["id"]
+    row.slides_json = pages
+    await db.commit()
+
+    target = pages[2]
+    slide = OutlineSlide(
+        id=target["id"], position=target["position"],
+        title="第三页标题", key_message="第三页结论",
+        content_blocks=[ContentBlock(content="第三页正文")],
+    )
+    revised = await svc.revise_ppt_slide(db, "1", draft.id, draft.version, target["id"], slide)
+    assert revised.slides[2].title == "第三页标题"
+    assert revised.slides[1].title != "第三页标题"
+    ids = [page.id for page in revised.slides]
+    assert len(ids) == len(set(ids))
+
+
+def test_resolve_compound_instruction_without_llm():
+    import asyncio
+
+    from app.services.ppt_slide_instruction import resolve_slide_instruction
+
+    slide = OutlineSlide(
+        id="slide-3", position=1, title="风险识别与应对策略",
+        key_message="已识别两项潜在风险",
+        content_blocks=[ContentBlock(content="原文")],
+    )
+    resolved = asyncio.run(resolve_slide_instruction(
+        slide, "把本页标题改成「本周产出与关键指标」，并补一条数据：完成需求 12 个"
+    ))
+    assert resolved.title == "本周产出与关键指标"
+    assert resolved.key_message == "已识别两项潜在风险"
+    assert resolved.content_blocks[-1].content == "完成需求 12 个"

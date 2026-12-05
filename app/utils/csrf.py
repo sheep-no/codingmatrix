@@ -101,22 +101,11 @@ async def get_csrf_token() -> str:
 # FastAPI Depends 验证器
 # =============================================================================
 
-async def csrf_protect(
-    request: Request,
-    x_csrf_token: str = Header(None, alias="X-CSRF-Token")
-) -> str:
-    """
-    CSRF 保护验证器
-
-    使用方式：
-    @router.post("/endpoint")
-    async def endpoint(csrf: str = Depends(csrf_protect)):
-        # csrf 验证通过
-        pass
-
-    异常：
-        HTTPException(403): CSRF Token 无效或缺失
-    """
+async def validate_csrf_request(request: Request, x_csrf_token: str | None = None) -> str:
+    """校验请求头与 Cookie 中的 CSRF Token，供依赖和需自定义顺序的接口复用。"""
+    if x_csrf_token is None:
+        headers = getattr(request, "headers", None)
+        x_csrf_token = headers.get("X-CSRF-Token") if headers is not None else None
     cookie_token = request.cookies.get("csrf_token")
 
     if not x_csrf_token:
@@ -145,3 +134,22 @@ async def csrf_protect(
         )
 
     return x_csrf_token
+
+
+async def csrf_protect(
+    request: Request,
+    x_csrf_token: str = Header(None, alias="X-CSRF-Token"),
+) -> str:
+    """
+    CSRF 保护验证器
+
+    使用方式：
+    @router.post("/endpoint")
+    async def endpoint(csrf: str = Depends(csrf_protect)):
+        # csrf 验证通过
+        pass
+
+    异常：
+        HTTPException(403): CSRF Token 无效或缺失
+    """
+    return await validate_csrf_request(request, x_csrf_token)

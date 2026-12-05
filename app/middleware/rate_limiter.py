@@ -142,6 +142,58 @@ class RateLimiter:
 
             return (False, "", 0, 0)
 
+    def get_usage(
+        self,
+        ip: str,
+        user_id: Optional[str],
+        endpoint: str,
+    ) -> List[Tuple[str, int, int, int]]:
+        """返回各层级当前用量，供成功响应写限流头。
+
+        Returns:
+            [(层级, 当前计数, 限制数, 窗口秒数), ...]
+        """
+        if not self._config.enabled:
+            return []
+
+        current_time = time.time()
+        global_limit, global_window = self._config.global_limit
+        ip_limit, ip_window = self._config.ip_limit
+        user_limit, user_window = self._config.user_limit
+        endpoint_limit, endpoint_window = self._config.get_endpoint_rule(endpoint)
+        endpoint_bucket = _endpoint_bucket(endpoint)
+
+        global_key = f"global:{int(current_time / global_window)}"
+        ip_key = f"ip:{ip}:{int(current_time / ip_window)}"
+        user_key = f"user:{user_id}:{int(current_time / user_window)}" if user_id else None
+        endpoint_key = f"ep:{endpoint_bucket}:{int(current_time / endpoint_window)}"
+
+        with self._lock:
+            self._cleanup_old_records(global_key, current_time - global_window)
+            self._cleanup_old_records(ip_key, current_time - ip_window)
+            if user_key:
+                self._cleanup_old_records(user_key, current_time - user_window)
+            self._cleanup_old_records(endpoint_key, current_time - endpoint_window)
+
+            usages = [
+                (RateLimitTier.GLOBAL, len(self._history[global_key]), global_limit, global_window),
+                (RateLimitTier.IP, len(self._history[ip_key]), ip_limit, ip_window),
+            ]
+            if user_key:
+                usages.append((
+                    RateLimitTier.USER,
+                    len(self._history[user_key]),
+                    user_limit,
+                    user_window,
+                ))
+            usages.append((
+                RateLimitTier.ENDPOINT,
+                len(self._history[endpoint_key]),
+                endpoint_limit,
+                endpoint_window,
+            ))
+        return usages
+
     def get_stats(self) -> Dict:
         """获取限流统计信息"""
         with self._lock:
@@ -216,12 +268,16 @@ class RateLimitMiddleware:
                 RateLimitTier.ENDPOINT: "端点",
             }
             payload = {
-                "error": "请求过于频繁",
-                "detail": f"{tier_names.get(tier, tier)}限制：{limit}次/{window}秒",
-                # 与响应头 retry-after 保持一致：窗口内已超限，客户端应等待
-                # 一个完整窗口再重试，避免按更短的 body 值重试仍撞墙。
-                "retry_after": window,
-                "tier": tier,
+                "code": "RATE_LIMITED",
+                "message": f"{tier_names.get(tier, tier)}限制：{limit}次/{window}秒",
+                "details": {
+                    # 与响应头 retry-after 保持一致：窗口内已超限，客户端应等待
+                    # 一个完整窗口再重试，避免按更短的 body 值重试仍撞墙。
+                    "retry_after": window,
+                    "tier": tier,
+                    "limit": limit,
+                    "window": window,
+                },
             }
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             await send({
@@ -243,18 +299,27 @@ class RateLimitMiddleware:
             })
             return
 
-        # 包装 send 注入剩余配额响应头
-        endpoint_limit, endpoint_window = rate_limit_config.get_endpoint_rule(endpoint)
-        endpoint_key = f"ep:{_endpoint_bucket(endpoint)}:{int(time.time() / endpoint_window)}"
-        with rate_limiter._lock:
-            count = len(rate_limiter._history.get(endpoint_key, []))
-        remaining = max(0, endpoint_limit - count)
+        # 包装 send 注入剩余配额响应头。取各层级里剩余比例最小的一档，
+        # 避免端点 60 覆盖用户 50，导致头信息与实际限流阈值不一致。
+        usages = rate_limiter.get_usage(ip, user_id, endpoint)
+        if usages:
+            effective_tier, eff_limit, eff_remaining = min(
+                (
+                    (tier, limit, max(0, limit - count))
+                    for tier, count, limit, window in usages
+                ),
+                key=lambda item: (item[2] / item[1]) if item[1] else 1.0,
+            )
+        else:
+            effective_tier, eff_limit, eff_remaining = "", 0, 0
 
         async def send_wrapper(message):
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers", []))
-                headers.append((b"x-ratelimit-limit", str(endpoint_limit).encode()))
-                headers.append((b"x-ratelimit-remaining", str(remaining).encode()))
+                if eff_limit:
+                    headers.append((b"x-ratelimit-limit", str(eff_limit).encode()))
+                    headers.append((b"x-ratelimit-remaining", str(eff_remaining).encode()))
+                    headers.append((b"x-ratelimit-tier", effective_tier.encode()))
                 message["headers"] = headers
             await send(message)
 

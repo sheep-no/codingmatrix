@@ -78,6 +78,8 @@ async def update_system_config(
             "path": update.path,
             "value": update.value
         }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.error(f"更新系统配置失败 | path={update.path} | error={e}", exc_info=True)
         raise HTTPException(status_code=500, detail="更新系统配置失败")

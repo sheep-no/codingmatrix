@@ -96,7 +96,10 @@ def _validate_project_target(project_path: str, user_id: str) -> Path:
             or project_dir.name.rsplit("_", 1)[-1] == user_id
         ):
             logger.warning(f"跨用户访问拒绝 | 请求用户: {user_id} | 项目目录: {project_dir.name}")
-            raise HTTPException(status_code=403, detail="无权访问其他用户的项目")
+            raise HTTPException(
+                status_code=403,
+                detail="无权访问其他用户的项目；路径需为 用户ID/项目名，且只能访问自己的项目",
+            )
 
     return project_dir
 
@@ -109,7 +112,10 @@ def _validate_project_path(project_path: str, user_id: str) -> Path:
         raise HTTPException(status_code=404, detail="项目不存在")
     if not project_dir.is_dir():
         logger.warning(f"不是文件夹 | 路径: {project_dir}")
-        raise HTTPException(status_code=400, detail="不是有效的项目文件夹")
+        raise HTTPException(
+            status_code=400,
+            detail="不是有效的项目文件夹（需指向项目目录，而不是单个文件）",
+        )
     return project_dir
 
 
@@ -260,11 +266,23 @@ def _collect_files_sync(project_dir: Path) -> list[dict]:
                         f.read(1024)
                 except (UnicodeDecodeError, PermissionError, IOError):
                     continue
+                # 文件列表也要带行数：历史会话恢复时前端只拿到元信息，
+                # 缺少行数会让文件卡片显示「0 行」。按块统计，避免大文件全量读入。
+                line_count = 0
+                try:
+                    with open(file_path, 'rb') as raw:
+                        newlines = 0
+                        for chunk in iter(lambda: raw.read(65536), b""):
+                            newlines += chunk.count(b"\n")
+                    line_count = newlines + 1 if stat.st_size > 0 else 0
+                except OSError as exc:
+                    logger.debug(f"统计行数失败 | 文件：{file_path} | 错误：{exc!s}")
                 entries.append({
                     'name': file_path.name,
                     'path': str(rel_path),
                     'type': file_type,
                     'size': stat.st_size,
+                    'line_count': line_count,
                     'modified': datetime.fromtimestamp(stat.st_mtime).isoformat()
                 })
             except (ValueError, TypeError, RuntimeError, OSError) as e:
@@ -614,6 +632,7 @@ async def _update_project_session_status(db: AsyncSession | None, session_id: st
                 session.error_message = error_message
             if status in ("completed", "failed", "cancelled"):
                 session.completed_at = datetime.now(timezone.utc)
+                session.lifecycle_status = "terminal"
                 
                 # 联动清理：同步更新内存中的会话状态
                 try:

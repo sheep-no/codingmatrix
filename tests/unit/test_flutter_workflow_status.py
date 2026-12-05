@@ -98,5 +98,6 @@ async def test_execute_emits_real_ndjson_contract_with_fake_execution(monkeypatc
     assert response.media_type == "text/event-stream"
     assert [event["event"] for event in events] == ["workflow_started", "task_graph_generated", "node_started", "node_completed", "workflow_completed"]
     assert events[-1]["status"] == "completed"
-    snapshot = await workflow.get_workflow_status("mock-run", {"sub": "42"})
+    # 执行端点现在会生成并广播真实 workflow_id，状态查询应使用它。
+    snapshot = await workflow.get_workflow_status(events[0]["workflow_id"], {"sub": "42"})
     assert snapshot["summary"]["completed_nodes"] == 1

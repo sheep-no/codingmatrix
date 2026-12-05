@@ -357,7 +357,24 @@ def get_model(model_id: str) -> Optional[ModelInfo]:
 
 
 def get_default_model() -> ModelInfo:
-    """获取默认模型"""
+    """获取默认模型。
+
+    管理面切换的默认模型持久化在统一模型配置的 defaults.chat，注册表里的
+    is_default 仅作兜底。二者不一致时以管理面配置为准，否则切换只影响
+    /api/v1/models 而聊天入口仍走旧的硬编码默认值。
+    """
+    try:
+        from app.services.model_config_manager import get_model_config_manager
+
+        manager = get_model_config_manager()
+        defaults = manager.get_defaults()
+        # 聊天入口未单独声明 chat 默认时，沿用 Agent architect，避免 /aicloud/chat
+        # 与 /v2/model-config/agent 展示的默认模型长期分叉。
+        configured = defaults.get("chat") or defaults.get("architect")
+        if configured in MODEL_REGISTRY:
+            return MODEL_REGISTRY[configured]
+    except (RuntimeError, ValueError, KeyError, AttributeError, OSError):
+        pass
     for m in MODEL_REGISTRY.values():
         if m.is_default:
             return m

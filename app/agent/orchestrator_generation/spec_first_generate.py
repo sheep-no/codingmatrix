@@ -42,6 +42,7 @@ from app.agent.toolchain import detect_toolchain
 from app.agent.topology_scheduler import TopologyScheduler
 from app.agent.utils import (
     cleanup_temp_files,
+    describe_agent,
     extract_engineer_content,
     reusable_existing_file_content,
     write_file_atomic,
@@ -51,6 +52,8 @@ from app.agent.validation_coordinator import ValidationCoordinator
 from .coverage_checker import (
     check_required_artifacts,
     materialize_scaffold_artifacts,
+    plan_includes_tests,
+    requires_tests,
 )
 
 logger = logging.getLogger(__name__)
@@ -58,6 +61,15 @@ logger = logging.getLogger(__name__)
 # 普通分支层内并发生成上限。动态拓扑分支的 TopologyScheduler 用 5，这里对齐，
 # 避免层很大时同层所有文件的多级 LLM 流水线同时铺开。
 LAYER_CONCURRENCY_LIMIT = 5
+
+_VALIDATION_CHECK_NAMES = {
+    "syntax_errors": "语法检查",
+    "dependency_errors": "依赖检查",
+    "api_errors": "API 兼容性",
+    "runtime_errors": "运行时导入",
+    "frontend_errors": "前端文件检查",
+    "cross_file_errors": "跨文件一致性",
+}
 
 
 async def gather_with_limit(coros, limit: int):
@@ -239,6 +251,14 @@ class SpecFirstGenerateMixin:
                 cached = self.spec_cache.lookup(
                     requirement, complexity_level=self.complexity.level.value
                 )
+                if cached and requires_tests(requirement) and not plan_includes_tests(cached.file_plan):
+                    # 缓存可能来自「同样的需求文本、但更早版本只生成了一个文件」。
+                    # 需求明确要测试而计划里没有任何测试文件时，复用会直接漏产。
+                    logger.warning(
+                        "丢弃不完整缓存: 需求要求测试，但缓存计划无测试文件 (%s)",
+                        cached.requirement_hash,
+                    )
+                    cached = None
                 if cached:
                     logger.info(f"命中规范缓存: {cached.requirement_hash}")
                     self._report_progress(
@@ -678,7 +698,7 @@ class SpecFirstGenerateMixin:
                 engineer = self._select_engineer(file_path)
                 model_name = self._select_model_for_file(file_path)
 
-                self._report_model_info(engineer.name if hasattr(engineer, 'name') else str(engineer), model_name)
+                self._report_model_info(describe_agent(engineer), model_name)
                 self._report_progress(
                     "generating_file",
                     4 + file_index,
@@ -1122,12 +1142,15 @@ class SpecFirstGenerateMixin:
         # ============ 完整性验证结束 ============
 
         final_validation = {}
+        validation_static_failed = False
+        validation_pending = False
         if self.enable_validation:
             final_validation = await self.validator.run_full_validation()
 
             # 汇总各校验类别的失败原因供前端展示。import_errors 只含环境缺包等
             # 诊断信息，不代表代码缺陷，不计入 issues。
             issues = []
+            checks = []
             for issue_key in (
                 "syntax_errors",
                 "dependency_errors",
@@ -1136,15 +1159,67 @@ class SpecFirstGenerateMixin:
                 "frontend_errors",
                 "cross_file_errors",
             ):
-                issues.extend(final_validation.get(issue_key) or [])
+                category_issues = final_validation.get(issue_key) or []
+                issues.extend(category_issues)
+                first_issue = category_issues[0] if category_issues else ""
+                if isinstance(first_issue, dict):
+                    first_issue = first_issue.get("message", "") or str(first_issue)
+                checks.append({
+                    "name": _VALIDATION_CHECK_NAMES.get(issue_key, issue_key),
+                    "passed": not category_issues,
+                    "message": str(first_issue),
+                })
+
+            # 云端 spec-first 不做运行时验证：沙箱校验委托给 VS Code Agent Host，
+            # 测试也从未执行。把「未运行」如实标出来，避免前端显示成「全部通过」。
+            runtime_verified = False
+            checks.append({
+                "name": "运行时与自动化测试",
+                "passed": False,
+                "status": "skipped",
+                "message": "当前环境未执行测试，运行时验证已交由本地 Agent Host",
+            })
+            # 静态校验和整体验证结论分开表达：整体 passed 必须在测试实际执行后
+            # 才可能为 true，否则 skipped 的测试项会让「验证通过」自相矛盾。
+            # dependency/import errors are diagnostic only and do not affect
+            # `is_valid`, so trust the validator's own verdict here.
+            static_passed = bool(final_validation.get("is_valid", False))
+            validation_static_failed = not static_passed
+            overall_passed = static_passed and runtime_verified
+            validation_pending = static_passed and not runtime_verified
+            validation_status = (
+                "passed" if overall_passed
+                else "partial" if validation_pending
+                else "failed"
+            )
+            final_validation["checks"] = checks
+            final_validation["runtime_verified"] = runtime_verified
+            final_validation["static_valid"] = static_passed
+            final_validation["passed"] = overall_passed
+            final_validation["status"] = validation_status
 
             # 推送验证结果事件
-            self._report_validation_results({
-                "passed": final_validation.get("is_valid", False),
-                "checks": final_validation.get("checks", []),
+            validation_event = {
+                "passed": overall_passed,
+                "static_passed": static_passed,
+                "status": validation_status,
+                "checks": checks,
                 "issues": issues,
-                "score": final_validation.get("score", 0)
-            })
+                "runtime_verified": runtime_verified,
+                "validation_pending": validation_pending,
+            }
+            if "score" in final_validation:
+                validation_event["score"] = final_validation["score"]
+            self._report_validation_results(validation_event)
+            if validation_static_failed:
+                failed_issues = [
+                    str(issue.get("message") or issue)
+                    if isinstance(issue, dict)
+                    else str(issue)
+                    for issue in issues
+                ]
+                detail = "；".join(failed_issues[:5]) or "静态校验未通过"
+                self.errors.append(f"项目验证未通过: {detail}")
 
         if self.memory_enabled:
             await self._save_to_memory(requirement, architecture)
@@ -1247,13 +1322,73 @@ class SpecFirstGenerateMixin:
                 "需求指定的关键文件缺失: " + ", ".join(artifact_check["missing"])
             )
 
+        # `generated_files` 只记录被生成器直接产出的文件，完整性修复、依赖补全
+        # 和 requirements/README 重写只增加计数器或写盘。统一按磁盘实际产物
+        # 汇总，避免 done 事件里的 files 与「项目文件」面板数量不一致。
+        payload_by_path: dict[str, dict[str, Any]] = {}
+        for item in self.generated_files:
+            if not isinstance(item, dict):
+                continue
+            path = str(item.get("path") or "").replace("\\", "/")
+            # ctx.files 是清理语言不匹配/重复文件后的权威集合，过滤掉已删除路径。
+            if path and (not ctx.files or path in ctx.files):
+                payload_by_path[path] = dict(item)
+        planned_descriptions = {
+            str(item.get("path") or "").replace("\\", "/"): str(item.get("description") or "")
+            for item in file_plan
+            if isinstance(item, dict) and item.get("path")
+        }
+        for file_path in sorted(ctx.files):
+            normalized = str(file_path).replace("\\", "/")
+            if normalized in payload_by_path:
+                continue
+            if not (self.output_dir / normalized).is_file():
+                continue
+            artifact = ctx.files[file_path]
+            content = ctx.get_file_content(file_path) or ""
+            payload_by_path[normalized] = {
+                "path": normalized,
+                "description": planned_descriptions.get(normalized) or "自动补充的必需文件",
+                "success": True,
+                "size": len(content.encode("utf-8")),
+                "model_name": getattr(artifact, "generated_by", "") or "generated",
+                "auto_generated": True,
+            }
+        files_payload = list(payload_by_path.values())
+        has_disk_backing = any(
+            (self.output_dir / item["path"]).is_file()
+            for item in files_payload
+            if item.get("path")
+        )
+        files_created_count = (
+            sum(
+                1
+                for item in files_payload
+                if not item.get("skipped")
+                and (self.output_dir / item["path"]).is_file()
+            )
+            if has_disk_backing
+            else files_generated
+        )
+
         return {
-            "success": files_failed == 0 and artifact_check["passed"],
+            "success": (
+                files_failed == 0
+                and artifact_check["passed"]
+                and not validation_static_failed
+                and not validation_pending
+            ),
             "output_dir": self.output_dir.name,
-            "total_files_created": files_generated,
+            "total_files_created": files_created_count,
+            # 会话列表用 files_generated/files_total 展示完成度。规划数与实际
+            # 产物数取较大值，避免完整性修复补出的文件让比例超过 100%。
+            "total_files": max(len(files_payload), len(file_plan), total_files),
             "total_files_failed": files_failed,
+            "validation_failed": validation_static_failed,
+            "validation_pending": validation_pending,
+            "validation_status": final_validation.get("status"),
             "total_files_skipped": files_skipped,
-            "files": self.generated_files,
+            "files": files_payload,
             "complexity": self.complexity.level.value if self.complexity else "unknown",
             "models_used": {
                 "architect": self.model_assignment.architect_model if self.model_assignment else "N/A",
@@ -1278,9 +1413,9 @@ class SpecFirstGenerateMixin:
             "cost": self.cost_tracker.get_summary() if hasattr(self, 'cost_tracker') else {},
             "performance": {
                 "total_duration": round(elapsed, 1),
-                "files_generated": files_generated,
-                "files_per_minute": round(files_generated / (elapsed / 60), 1) if elapsed > 0 else 0,
-                "avg_file_time": round(elapsed / files_generated, 1) if files_generated > 0 else 0,
+                "files_generated": files_created_count,
+                "files_per_minute": round(files_created_count / (elapsed / 60), 1) if elapsed > 0 else 0,
+                "avg_file_time": round(elapsed / files_created_count, 1) if files_created_count > 0 else 0,
             }
         }
 
@@ -1327,10 +1462,19 @@ class SpecFirstGenerateMixin:
         state_lock = asyncio.Lock()
         total_files = len(scheduler.nodes)
 
+        # TopologyScheduler 用的是 start/completed/failed 这种通用事件名，
+        # 直接透传会让整体进度落不进任何阶段桶，文件生成期间停在 44%。
+        _TOPOLOGY_STEP_NAMES = {
+            "start": "generating_file",
+            "completed": "file_generated",
+            "failed": "file_generated",
+        }
+
         def progress_report(event: str, file_path: str, completed: int, total: int):
             self._report_progress(
-                event, completed, total + 5,
+                _TOPOLOGY_STEP_NAMES.get(event, event), completed, total + 5,
                 file_path=file_path,
+                scheduler_event=event,
                 callback=callback
             )
 
@@ -1385,7 +1529,7 @@ class SpecFirstGenerateMixin:
             engineer = self._select_engineer(file_path)
             model_name = self._select_model_for_file(file_path)
 
-            self._report_model_info(engineer.name if hasattr(engineer, 'name') else str(engineer), model_name)
+            self._report_model_info(describe_agent(engineer), model_name)
             combined_context = {**project_context}
             if upstream_context:
                 combined_context["upstream_files"] = {
@@ -1501,6 +1645,9 @@ class SpecFirstGenerateMixin:
                                 alt_content = full.read_text(encoding='utf-8')
                         else:
                             alt_content = self._clean_code_block(alt_content)
+                        from app.agent.utils import strip_leading_file_label
+
+                        alt_content = strip_leading_file_label(alt_content, file_path)
                         if not self.model_assignment or not self.model_assignment.reviewer_model:
                             raise RuntimeError("model assignment is required for cross-validation judge")
                         judge_model = self.model_assignment.reviewer_model
@@ -2124,6 +2271,9 @@ class SpecFirstGenerateMixin:
                 continue
 
             content = clean_code_block(content)
+            from app.agent.utils import strip_leading_file_label
+
+            content = strip_leading_file_label(content, file_path)
             is_valid, _new_reason = is_valid_code_content(file_path, content)
             if is_valid:
                 if file_expected_language and self._quick_llm_check:
@@ -2401,8 +2551,9 @@ class SpecFirstGenerateMixin:
                 continue
 
             # 清理代码块标记
-            from app.agent.utils import clean_code_block
+            from app.agent.utils import clean_code_block, strip_leading_file_label
             content = clean_code_block(content)
+            content = strip_leading_file_label(content, file_path)
 
             # 验证
             from app.agent.utils import (

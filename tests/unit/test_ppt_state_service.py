@@ -58,6 +58,47 @@ def test_editable_agent_slides_drop_cover_and_thanks():
     assert [slide["title"] for slide in slides] == ["产业落地"]
 
 
+def test_editable_agent_slides_pad_to_requested_total_pages():
+    outline = PresentationOutline(
+        title="Python 入门培训",
+        slides=[
+            SlideOutline(type="title", title="Python 入门培训"),
+            SlideOutline(
+                type="content",
+                title="基础语法",
+                key_message="先掌握变量与类型。",
+                bullets=["变量与类型是后续所有语法的前提。"],
+                content_blocks=[{"type": "text", "content": "变量与类型是后续所有语法的前提。", "metadata": {}}],
+            ),
+            SlideOutline(type="end", title="谢谢"),
+        ],
+    )
+
+    slides = _editable_agent_slides(outline, 4)
+
+    assert len(slides) == 3
+    assert len(slides) + 1 == 4
+    assert all(slide["title"].strip() for slide in slides)
+
+
+def test_editable_agent_slides_single_page_request_keeps_cover_only():
+    outline = PresentationOutline(
+        title="单页",
+        slides=[
+            SlideOutline(type="title", title="单页"),
+            SlideOutline(
+                type="content",
+                title="多余内容",
+                bullets=["这一页应被裁剪"],
+                content_blocks=[{"type": "text", "content": "这一页应被裁剪", "metadata": {}}],
+            ),
+            SlideOutline(type="end", title="谢谢"),
+        ],
+    )
+
+    assert _editable_agent_slides(outline, 1) == []
+
+
 def test_editable_agent_slides_rewrite_chart_captions():
     outline = PresentationOutline(
         title="AI",

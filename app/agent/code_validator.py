@@ -18,6 +18,148 @@ from app.agent.markup_syntax import css_structure_errors, html_structure_errors
 
 logger = logging.getLogger(__name__)
 
+# pytest 内置 fixture 只能通过参数注入；直接在函数体里按名字使用会触发
+# NameError（典型：`capsys.readouterr()` 却没写 `def test_x(capsys)`）。
+# 语法/AST 检查发现不了这种错误，需要在验证阶段显式拦截。
+_PYTEST_BUILTIN_FIXTURES = frozenset({
+    "capsys", "capfd", "capsysbinary", "capfdbinary",
+    "caplog", "monkeypatch",
+    "tmp_path", "tmp_path_factory", "tmpdir", "tmpdir_factory",
+    "request", "pytestconfig", "cache", "recwarn",
+    "doctest_namespace", "record_property", "record_xml_attribute",
+    "record_tmp_path_attribute", "testdir",
+    "event_loop", "anyio_backend",
+})
+
+
+def _collect_scope_bindings(nodes: Iterable[ast.stmt]) -> set[str]:
+    """收集一个作用域内直接绑定（赋值、导入、循环/with/except 目标）的名字。"""
+    bound: set[str] = set()
+
+    def targets(node: ast.AST | None) -> None:
+        if node is None:
+            return
+        if isinstance(node, ast.Name):
+            bound.add(node.id)
+        elif isinstance(node, (ast.Tuple, ast.List)):
+            for element in node.elts:
+                targets(element)
+        elif isinstance(node, ast.Starred):
+            targets(node.value)
+
+    def visit(node: ast.AST) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.add(node.name)
+            return
+        if isinstance(node, ast.Lambda):
+            return
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                bound.add(alias.asname or alias.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name != "*":
+                    bound.add(alias.asname or alias.name)
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                targets(target)
+        elif isinstance(node, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
+            targets(node.target)
+        elif isinstance(node, (ast.For, ast.AsyncFor)):
+            targets(node.target)
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            for item in node.items:
+                targets(item.optional_vars)
+        elif isinstance(node, ast.ExceptHandler):
+            if node.name:
+                bound.add(node.name)
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            bound.update(node.names)
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    for node in nodes:
+        visit(node)
+    return bound
+
+
+def _scope_loads(nodes: Iterable[ast.stmt]) -> Iterator[ast.Name]:
+    """遍历作用域内的名字读取，跳过嵌套函数/类（它们有自己的作用域）。"""
+    pending = list(nodes)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            yield node
+        pending.extend(ast.iter_child_nodes(node))
+
+
+def _function_bindings(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    args = fn.args
+    bound = {
+        arg.arg
+        for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs)
+    }
+    if args.vararg:
+        bound.add(args.vararg.arg)
+    if args.kwarg:
+        bound.add(args.kwarg.arg)
+    bound.update(_collect_scope_bindings(fn.body))
+    return bound
+
+
+def _pytest_fixture_errors(file_path: Path, content: str) -> list[str]:
+    """返回测试文件中未声明就直接使用的 pytest 内置 fixture。"""
+    name = file_path.name.lower()
+    parts = {part.lower() for part in file_path.parts}
+    is_test_file = (
+        name.startswith("test_")
+        or name.endswith("_test.py")
+        or "tests" in parts
+    )
+    if not is_test_file:
+        return []
+    try:
+        tree = ast.parse(content)
+    except SyntaxError:
+        # 语法错误由 validate_syntax 负责上报，这里不重复。
+        return []
+
+    module_bound = _collect_scope_bindings(tree.body)
+    functions: list[ast.FunctionDef | ast.AsyncFunctionDef] = [
+        node
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    ]
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            functions.extend(
+                item
+                for item in node.body
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+            )
+
+    errors: list[str] = []
+    for fn in functions:
+        scope_bound = module_bound | _function_bindings(fn)
+        for name_node in _scope_loads(fn.body):
+            if name_node.id in _PYTEST_BUILTIN_FIXTURES and name_node.id not in scope_bound:
+                errors.append(
+                    f"第{name_node.lineno}行 使用了未声明的 pytest fixture "
+                    f"'{name_node.id}'（需写入测试函数参数）"
+                )
+    # 模块级直接引用同样会 NameError。
+    module_loads = _scope_loads(tree.body)
+    for name_node in module_loads:
+        if name_node.id in _PYTEST_BUILTIN_FIXTURES and name_node.id not in module_bound:
+            errors.append(
+                f"第{name_node.lineno}行 在模块级使用了未声明的 pytest fixture "
+                f"'{name_node.id}'"
+            )
+    return errors
+
+
 
 async def _read_text_async(path: Path, encoding: str = "utf-8") -> str:
     """在工作线程读取文件，避免在协程里执行阻塞 I/O。
@@ -384,6 +526,9 @@ class CodeValidator:
         try:
             source = await _read_text_async(file_path)
             ast.parse(source)
+            fixture_errors = _pytest_fixture_errors(file_path, source)
+            if fixture_errors:
+                return False, [f"pytest fixture 未声明: {msg}" for msg in fixture_errors]
             return True, []
         except SyntaxError as e:
             return False, [f"语法错误 第{e.lineno}行: {e.msg}"]
@@ -692,7 +837,115 @@ class CodeValidator:
             except Exception as e:
                 logger.debug(f"跨文件引用检查失败：{e}")
 
+        # 3. 检查 `import module` 之后通过模块访问的属性是否真实存在。
+        # `hello.main()` 不是裸标识符，前面的符号检查覆盖不到；这里按
+        # `import` 绑定解析到项目模块，再对照模块顶层导出。
+        errors.extend(self._module_attribute_errors(py_files, defined_symbols))
+
         return len(errors) == 0, errors
+
+    def _module_attribute_errors(
+        self,
+        py_files: list[Path],
+        defined_symbols: dict[str, dict[str, set]],
+    ) -> list[str]:
+        from app.agent.utils import (
+            python_undefined_module_bases,
+            strip_leading_file_label,
+        )
+
+        errors: list[str] = []
+        module_roots = {name.split('.')[0] for name in defined_symbols}
+        for path in py_files:
+            if '__pycache__' in str(path):
+                continue
+            try:
+                rel = path.relative_to(self.project_path)
+                source = strip_leading_file_label(
+                    path.read_text(encoding='utf-8'), str(rel)
+                )
+                tree = ast.parse(source)
+            except (OSError, SyntaxError, UnicodeDecodeError, RuntimeError) as exc:
+                logger.debug(f"模块属性检查跳过 {path}：{exc}")
+                continue
+            for root in sorted(python_undefined_module_bases(tree, module_roots)):
+                errors.append(
+                    f"跨文件引用: {rel} 使用了未导入的模块 '{root}'"
+                )
+            bindings = self._module_bindings(tree, defined_symbols)
+            if not bindings:
+                continue
+            seen: set[tuple[str, str]] = set()
+            for local_name, attribute in self._module_attribute_usages(
+                tree, set(bindings)
+            ):
+                target = bindings.get(local_name)
+                if target is None:
+                    continue
+                exports = defined_symbols.get(target)
+                if exports is None:
+                    continue
+                known = exports["classes"] | exports["functions"] | exports["variables"]
+                if attribute in known or attribute in _IMPLICIT_MODULE_ATTRS:
+                    continue
+                exports_all = self._module_exports_all(defined_symbols, target)
+                if exports_all:
+                    continue
+                if self._attribute_is_submodule(rel, target, attribute):
+                    continue
+                key = (str(rel), attribute)
+                if key in seen:
+                    continue
+                seen.add(key)
+                errors.append(
+                    f"跨文件引用: {rel} 访问了 '{target}' 未导出的属性 '{attribute}'"
+                )
+        return errors
+
+    @staticmethod
+    def _module_bindings(
+        tree: ast.Module,
+        defined_symbols: dict[str, dict[str, set]],
+    ) -> dict[str, str]:
+        bindings: dict[str, str] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    # Only flat `import module` bindings are safe to resolve to a
+                    # single file. `from pkg import name` may bind a submodule and
+                    # `import a.b` binds only `a`; both need different resolution.
+                    if alias.name in defined_symbols and '.' not in alias.name:
+                        bindings[alias.asname or alias.name] = alias.name
+        return bindings
+
+    @staticmethod
+    def _module_attribute_usages(
+        tree: ast.Module, module_names: set[str]
+    ) -> list[tuple[str, str]]:
+        from app.agent.utils import python_module_attribute_usages
+
+        return python_module_attribute_usages(tree, module_names)
+
+    @staticmethod
+    def _module_exports_all(
+        defined_symbols: dict[str, dict[str, set]],
+        module_name: str,
+    ) -> bool:
+        # A module-level __getattr__ makes the export set dynamic.
+        exports = defined_symbols.get(module_name) or {}
+        return any(
+            '__getattr__' in exports.get(kind, set())
+            for kind in ('classes', 'functions', 'variables')
+        )
+
+    def _attribute_is_submodule(
+        self, source_rel: Path, module_name: str, attribute: str
+    ) -> bool:
+        package_dir = self.project_path / module_name.replace('.', '/')
+        return (
+            (package_dir / f'{attribute}.py').exists()
+            or (package_dir / attribute / '__init__.py').exists()
+        )
 
     async def validate_single_file(self, file_path: Path) -> dict[str, Any]:
         """验证单个文件的语法、导入、API 兼容性、运行时一致性和前端文件（用于修复循环）"""

@@ -4,6 +4,8 @@ from app.agent.orchestrator_generation.coverage_checker import (
     check_required_artifacts,
     extract_required_artifacts,
     materialize_scaffold_artifacts,
+    plan_includes_tests,
+    requires_tests,
 )
 
 
@@ -141,3 +143,20 @@ def test_does_not_materialize_unknown_source_file(tmp_path):
 
     assert created == []
     assert not (tmp_path / "app.py").exists()
+
+
+def test_detects_when_requirement_asks_for_tests():
+    assert requires_tests("创建 hello.py，并写一个测试验证输出")
+    assert requires_tests("add pytest coverage for the calculator")
+    assert not requires_tests("生成一个 hello.py，打印 Hello World")
+
+
+def test_detects_test_files_in_plan():
+    assert plan_includes_tests([{"path": "src/test_calc.py"}])
+    assert plan_includes_tests([{"path": "tests/test_api.py"}])
+    assert plan_includes_tests([{"path": "web/app.test.js"}])
+    assert not plan_includes_tests([{"path": "hello.py"}, {"path": ".dep_graph.json"}])
+
+
+def test_detects_dunder_tests_directory_files():
+    assert plan_includes_tests([{"path": "src/__tests__/calc.test.js"}])

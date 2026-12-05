@@ -13,6 +13,7 @@ class TaskStatusEnum(str, Enum):
     RUNNING = "running"
     SUCCESS = "success"
     FAILED = "failed"
+    TIMEOUT = "timeout"
     CANCELLED = "cancelled"
     RETRYING = "retrying"
 
@@ -53,6 +54,7 @@ class TaskResponse(BaseModel):
     priority: int = 5
     progress: int = 0
     progress_message: Optional[str] = None
+    title: str = ""
     result: Optional[Dict[str, Any]] = None
     error_message: Optional[str] = None
     retry_count: int = 0

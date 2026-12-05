@@ -22,11 +22,19 @@ def test_app_csp_drops_unsafe_eval():
 
     script_src = _directive(csp, "script-src")
     assert "'unsafe-eval'" not in script_src
-    assert script_src == "script-src 'self' 'unsafe-inline'"
+    assert script_src == "script-src 'self'"
     assert "'unsafe-eval'" not in csp
-    # 画中画窗口依赖内联脚本，收紧要等 nonce 方案落地
+    # 内联样式仍由框架运行时注入，脚本已全部外置，故只收紧 script-src
     assert _directive(csp, "style-src") == "style-src 'self' 'unsafe-inline'"
     assert _directive(csp, "object-src") == "object-src 'none'"
+
+
+def test_app_csp_allows_blob_previews():
+    # 图片生成/上传预览用 URL.createObjectURL，PPT 成品 PDF 在 iframe 中预览
+    csp = _csp_for_path("/")
+
+    assert _directive(csp, "img-src") == "img-src 'self' data: https: blob:"
+    assert _directive(csp, "frame-src") == "frame-src 'self' blob:"
 
 
 @pytest.mark.parametrize(
@@ -48,6 +56,7 @@ def test_docs_csp_keeps_swagger_ui_requirements(path):
     assert "https://cdn.jsdelivr.net" in script_src
     # 文档页不额外收紧 object-src，保持一致
     assert "object-src" not in csp
+    assert "blob:" in _directive(csp, "img-src")
 
 
 @pytest.mark.parametrize(
@@ -86,6 +95,7 @@ def test_security_headers_middleware_emits_tightened_csp():
     start = next(m for m in sent if m["type"] == "http.response.start")
     headers = {k.decode(): v.decode() for k, v in start["headers"]}
     assert headers["content-security-policy"] == _csp_for_path("/")
+    assert headers["strict-transport-security"] == "max-age=31536000; includeSubDomains"
     assert len(sent) == 2
 
 
@@ -98,3 +108,19 @@ def test_build_security_headers_skips_coep_for_docs_only():
     assert coep("/api/docs") is False
     assert coep("/api/redoc") is False
     assert coep("/api/docsomething") is True
+
+
+def test_app_shell_html_is_revalidated_while_hashed_assets_are_immutable():
+    def cache_control(path):
+        headers = {k.decode(): v.decode() for k, v in _build_security_headers(path)}
+        return headers.get("cache-control")
+
+    # 入口 HTML 回源校验，避免浏览器继续使用引用已删除 chunk 的旧壳。
+    assert cache_control("/") == "no-cache, must-revalidate"
+    assert cache_control("/ppt-generate") == "no-cache, must-revalidate"
+    # 带内容哈希的静态资源可长期强缓存。
+    assert cache_control("/static/index-FevINrpm.js") == "public, max-age=31536000, immutable"
+    # API 仍保持 no-store。
+    assert cache_control("/api/v1/health").startswith("no-store")
+    # 非入口静态文件（图片/字体）不套用 HTML 规则。
+    assert cache_control("/logo.jpg") is None

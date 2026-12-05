@@ -45,15 +45,17 @@ class FakeValidator:
 
 
 class NodeResult:
-    def __init__(self, success=True, data=None, error=None):
+    def __init__(self, success=True, data=None, error=None, metadata=None):
         self.success = success
         self.data = data
         self.error = error
+        self.metadata = metadata or {}
 
 
 class FakeExecutor:
     result = {"status": "completed", "summary": {"completed_nodes": 1}}
     error = None
+    node_metadata = None
     instances = []
     cancel_on_node = None
 
@@ -69,7 +71,10 @@ class FakeExecutor:
         if on_node_start:
             on_node_start("n1")
         if on_node_complete:
-            on_node_complete("n1", NodeResult(data={"x": 1}))
+            on_node_complete(
+                "n1",
+                NodeResult(data={"x": 1}, metadata=FakeExecutor.node_metadata),
+            )
         if on_node_skip:
             on_node_skip("n2")
         if FakeExecutor.error:
@@ -97,6 +102,7 @@ def runtime(monkeypatch):
     FakeValidator.errors = []
     FakeExecutor.result = {"status": "completed", "summary": {"completed_nodes": 1}}
     FakeExecutor.error = None
+    FakeExecutor.node_metadata = None
     FakeExecutor.instances = []
     monkeypatch.setattr(wf, "TaskDecomposer", FakeDecomposer)
     monkeypatch.setattr(wf, "GraphValidator", FakeValidator)
@@ -172,6 +178,10 @@ class TestExecuteWorkflow:
         )
         names = [e["event"] for e in events]
         assert names[0] == "workflow_started"
+        started = events[0]
+        generated = next(e for e in events if e["event"] == "task_graph_generated")
+        assert started["workflow_id"] != "pending"
+        assert started["workflow_id"] == generated["workflow_id"]
         assert "task_graph_generated" in names
         assert "node_started" in names
         assert "node_completed" in names
@@ -214,6 +224,35 @@ class TestExecuteWorkflow:
         assert nodes["n1"]["status"] == "completed"
         assert nodes["n1"]["result"] == {"x": 1}
         assert nodes["n2"]["status"] == "skipped"
+
+    @pytest.mark.asyncio
+    async def test_skipped_node_completion_is_not_success(self, runtime):
+        FakeExecutor.node_metadata = {"skipped": True, "skip_reason": "failure"}
+        FakeExecutor.result = {
+            "status": "failed",
+            "summary": {
+                "total_nodes": 2,
+                "completed_nodes": 0,
+                "successful_nodes": 0,
+                "failed_nodes": 0,
+                "skipped_nodes": 2,
+                "completion_rate": 0.0,
+            },
+        }
+
+        events = await _collect(
+            await wf.execute_workflow(
+                WorkflowRequest(natural_language_request="do"),
+                {"sub": "u1"},
+                _db(),
+            )
+        )
+
+        node_completed = next(e for e in events if e["event"] == "node_completed")
+        assert node_completed["success"] is False
+        assert node_completed["skipped"] is True
+        assert events[-1]["status"] == "failed"
+        assert events[-1]["summary"]["completion_rate"] == 0.0
 
     @pytest.mark.asyncio
     async def test_invalid_graph(self, runtime):
@@ -465,7 +504,18 @@ class TestImportExport:
         graph = TaskGraph(workflow_id="w", nodes=[TaskNode(id="n1", type=TaskType.DATA_TRANSFORM)])
         result = await wf.import_workflow(graph, {"sub": "u1"})
         assert result["status"] == "imported"
+        assert result["node_count"] == 1
+        assert result["nodes"][0]["id"] == "n1"
         assert wf._workflows["w"]["user_id"] == "u1"
+
+    @pytest.mark.asyncio
+    async def test_import_rejects_empty_nodes(self, runtime):
+        graph = TaskGraph(workflow_id="w-empty", nodes=[])
+        with pytest.raises(wf.HTTPException) as exc:
+            await wf.import_workflow(graph, {"sub": "u1"})
+        assert exc.value.status_code == 400
+        assert "没有节点" in exc.value.detail
+        assert "w-empty" not in wf._workflows
 
     @pytest.mark.asyncio
     async def test_export_not_found(self):
@@ -495,6 +545,77 @@ class TestImportExport:
         result = await wf.export_workflow("w", {"sub": "u1"})
         assert result["export_data"]["nodes"][0]["id"] == "n1"
         assert result["export_data"]["timeout"] == 10
+
+    @pytest.mark.asyncio
+    async def test_export_falls_back_to_persisted_history(self):
+        record = SimpleNamespace(
+            workflow_id="wf_old",
+            user_id="u1",
+            task_graph={
+                "workflow_id": "wf_old",
+                "version": "1.0",
+                "nodes": [
+                    {
+                        "id": "node_1",
+                        "type": "llm_call",
+                        "params": {"prompt": "hello"},
+                        "depends_on": [],
+                        "status": "completed",
+                    }
+                ],
+            },
+        )
+
+        class _Result:
+            def scalars(self):
+                return self
+
+            def first(self):
+                return record
+
+        fake_db = MagicMock()
+        fake_db.execute = AsyncMock(return_value=_Result())
+
+        result = await wf.export_workflow("wf_old", {"sub": "u1"}, fake_db)
+
+        assert result["workflow_id"] == "wf_old"
+        assert result["export_data"]["nodes"][0]["id"] == "node_1"
+        assert result["export_data"]["timeout"] == 1800
+        assert result["export_data"]["exportable"] is True
+
+    @pytest.mark.asyncio
+    async def test_export_history_for_other_user_is_not_found(self):
+        class _Result:
+            def scalars(self):
+                return self
+
+            def first(self):
+                return None
+
+        fake_db = MagicMock()
+        fake_db.execute = AsyncMock(return_value=_Result())
+
+        with pytest.raises(wf.HTTPException) as exc:
+            await wf.export_workflow("wf_secret", {"sub": "u1"}, fake_db)
+        assert exc.value.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_export_history_without_task_graph_is_not_found(self):
+        record = SimpleNamespace(workflow_id="wf_empty", user_id="u1", task_graph=None)
+
+        class _Result:
+            def scalars(self):
+                return self
+
+            def first(self):
+                return record
+
+        fake_db = MagicMock()
+        fake_db.execute = AsyncMock(return_value=_Result())
+
+        with pytest.raises(wf.HTTPException) as exc:
+            await wf.export_workflow("wf_empty", {"sub": "u1"}, fake_db)
+        assert exc.value.status_code == 404
 
     @pytest.mark.asyncio
     async def test_delete_not_found(self):
@@ -544,6 +665,25 @@ class TestExecuteImported:
         assert node["result"] == {"x": 1}
 
     @pytest.mark.asyncio
+    async def test_cascade_skip_updates_node_status(self, runtime):
+        graph = TaskGraph(
+            workflow_id="w",
+            nodes=[
+                TaskNode(id="n1", type=TaskType.DATA_TRANSFORM),
+                TaskNode(id="n2", type=TaskType.DATA_TRANSFORM, depends_on=["n1"]),
+            ],
+        )
+        wf._workflows["w"] = {"user_id": "u1", "task_graph": graph}
+
+        events = await _collect(await wf.execute_imported_workflow("w", {"sub": "u1"}, _db()))
+
+        skipped = next(e for e in events if e["event"] == "node_skipped")
+        assert skipped["node_id"] == "n2"
+        exported = await wf.export_workflow("w", {"sub": "u1"})
+        statuses = {n["id"]: n["status"] for n in exported["export_data"]["nodes"]}
+        assert statuses["n2"] == "skipped"
+
+    @pytest.mark.asyncio
     async def test_history_save_error(self, runtime, monkeypatch):
         graph = TaskGraph(workflow_id="w", nodes=[TaskNode(id="n1", type=TaskType.DATA_TRANSFORM)])
         wf._workflows["w"] = {"user_id": "u1", "task_graph": graph}
@@ -565,7 +705,7 @@ class TestExecuteImported:
 
     @pytest.mark.asyncio
     async def test_node_result_with_data_and_error(self, runtime, monkeypatch):
-        async def _execute(self, on_node_start=None, on_node_complete=None):
+        async def _execute(self, on_node_start=None, on_node_complete=None, on_node_skip=None):
             on_node_complete("n1", NodeResult(success=False, data={"d": 1}, error="e"))
             return {"status": "failed", "summary": {}}
 
@@ -579,7 +719,7 @@ class TestExecuteImported:
 
     @pytest.mark.asyncio
     async def test_stream_close_cancels_executor_and_marks_cancelled(self, runtime, monkeypatch):
-        async def _execute(self, on_node_start=None, on_node_complete=None):
+        async def _execute(self, on_node_start=None, on_node_complete=None, on_node_skip=None):
             await asyncio.sleep(30)
 
         async def _drain(queue, timeout=0.05):
@@ -601,7 +741,7 @@ class TestExecuteImported:
 
     @pytest.mark.asyncio
     async def test_record_terminal_marks_failed(self, runtime, monkeypatch):
-        async def _execute(self, on_node_start=None, on_node_complete=None):
+        async def _execute(self, on_node_start=None, on_node_complete=None, on_node_skip=None):
             raise RuntimeError("boom")
 
         monkeypatch.setattr(FakeExecutor, "execute", _execute)
@@ -637,7 +777,7 @@ class TestExecuteImported:
 
     @pytest.mark.asyncio
     async def test_node_result_without_data(self, runtime, monkeypatch):
-        async def _execute(self, on_node_start=None, on_node_complete=None):
+        async def _execute(self, on_node_start=None, on_node_complete=None, on_node_skip=None):
             on_node_complete("n1", NodeResult(success=False, error="bad"))
             return {"status": "failed", "summary": {}}
 
@@ -655,7 +795,7 @@ class TestExecuteImported:
 
     @pytest.mark.asyncio
     async def test_slow_executor_polls_and_final_drain(self, runtime, monkeypatch):
-        async def _execute(self, on_node_start=None, on_node_complete=None):
+        async def _execute(self, on_node_start=None, on_node_complete=None, on_node_skip=None):
             await asyncio.sleep(0.06)
             on_node_start("n1")
             await asyncio.sleep(0.10)
@@ -702,6 +842,28 @@ class TestHistory:
         db.execute = AsyncMock(side_effect=[total, result])
         response = await wf.get_workflow_history({"sub": "u1"}, db, page=1, page_size=20)
         assert response["total"] == 0
+
+    @pytest.mark.asyncio
+    async def test_list_history_marks_zero_success_as_skipped(self):
+        record = SimpleNamespace(to_dict=lambda: {
+            "workflow_id": "w",
+            "status": "completed",
+            "result_summary": json.dumps({
+                "successful_nodes": 0,
+                "failed_nodes": 0,
+                "skipped_nodes": 2,
+            }),
+        })
+        result = MagicMock()
+        result.scalars.return_value.all.return_value = [record]
+        total = MagicMock()
+        total.scalar.return_value = 1
+        db = MagicMock()
+        db.execute = AsyncMock(side_effect=[total, result])
+
+        response = await wf.get_workflow_history({"sub": "u1"}, db, page=1, page_size=20)
+
+        assert response["items"][0]["status"] == "skipped"
 
     @pytest.mark.asyncio
     async def test_history_detail(self):

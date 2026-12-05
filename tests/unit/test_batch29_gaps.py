@@ -326,6 +326,9 @@ def test_orchestrator_resolves_relative_output_dir(tmp_path, monkeypatch):
     agent = module.OrchestratorAgent(output_dir="1_demo")
 
     assert agent.output_dir == base / "1_demo"
+    assert module.OrchestratorAgent(output_dir="1/2_demo").output_dir == base / "1/2_demo"
+    assert module.OrchestratorAgent(output_dir="./projects/1_demo").output_dir == base / "1_demo"
+    assert module.OrchestratorAgent(output_dir="projects/1_demo").output_dir == base / "1_demo"
 
 
 # ---------------------------------------------------------------------------
