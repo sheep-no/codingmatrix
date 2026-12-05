@@ -12,7 +12,6 @@ from starlette.datastructures import MutableHeaders
 from starlette.middleware.cors import CORSMiddleware
 from starlette.types import Message, Send
 
-
 _PREFLIGHT_HEADERS = (
     "Access-Control-Allow-Methods",
     "Access-Control-Max-Age",

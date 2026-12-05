@@ -89,12 +89,13 @@ from app.services.ppt_state_service import (
 from app.services.unified_state_service import (
     StateNotFoundError,
     StateOwnershipError,
-    create_task as create_unified_task,
     get_owned_task,
     transition_task,
 )
+from app.services.unified_state_service import (
+    create_task as create_unified_task,
+)
 from app.utils.aicloud.llm_caller import LLMCallError
-from app.utils.sanitize import assert_safe_payload, json_for_inline_script
 from app.utils.pptx.commercial_content import (
     NARRATIVE_ROLES,
     build_expanded_commercial_page_blueprint,
@@ -106,12 +107,13 @@ from app.utils.pptx.ppt_style import PPT_TEMPLATES, PPTStyle, apply_design_token
 from app.utils.pptx.quality import check_deck
 from app.utils.pptx.semantic_renderer import build_render_metadata
 from app.utils.pptx.templates.manager import TemplateManager
-from app.utils.pptx.topic_validation import is_meaningful_ppt_topic
 
 # PPT 工具模块
 from app.utils.pptx.text_processor import (
     prevent_text_overflow as prevent_text_overflow_v2,
 )
+from app.utils.pptx.topic_validation import is_meaningful_ppt_topic
+from app.utils.sanitize import assert_safe_payload, json_for_inline_script
 from app.utils.security import verify_token, verify_token_ws
 from app.utils.task_manager import task_manager
 

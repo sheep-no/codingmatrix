@@ -1,9 +1,9 @@
 """
 视觉模型 API - 图片理解、OCR、UI 转代码、内容审核
 """
+import asyncio
 import base64
 import binascii
-import asyncio
 import logging
 import tempfile
 from pathlib import Path

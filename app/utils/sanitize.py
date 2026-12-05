@@ -10,7 +10,6 @@ import json
 import re
 from typing import Any
 
-
 # XSS 只匹配明确的标签/协议/事件属性 payload，避免误伤代码生成场景中
 # 正常的 select/delete/eval/document 等业务词汇。
 XSS_PATTERNS = [

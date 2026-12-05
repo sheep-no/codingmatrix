@@ -3,8 +3,8 @@
 from dataclasses import asdict
 from typing import Any
 
-from app.agent.models import DEFAULT_FAST_MODEL
 from app.agent.dynamic_model_router import DynamicModelRouter, get_dynamic_router
+from app.agent.models import DEFAULT_FAST_MODEL
 
 
 class CompanionModelService:

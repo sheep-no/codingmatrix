@@ -14,8 +14,8 @@
 - PUT    /api/v2/model-config/agent/role  - 更新角色模型
 """
 
-import logging
 import asyncio
+import logging
 from datetime import datetime
 from typing import List
 
