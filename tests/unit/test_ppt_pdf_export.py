@@ -18,6 +18,11 @@ async def test_pdf_export_converts_pptx_to_requested_path(tmp_path, monkeypatch)
         (tmp_path / "task.pdf").write_bytes(b"pdf")
         return type("Completed", (), {"returncode": 0, "stderr": ""})()
 
+    # 固定 LibreOffice 探测结果，避免依赖宿主是否安装 LibreOffice。
+    monkeypatch.setattr(
+        "shutil.which",
+        lambda name: "/usr/bin/libreoffice" if name in ("libreoffice", "soffice") else None,
+    )
     monkeypatch.setattr(aiGeneratorPptx, "_run_libreoffice_command", fake_run)
     await aiGeneratorPptx._convert_pptx_to_pdf(pptx_path, pdf_path)
     assert pdf_path.read_bytes() == b"pdf"

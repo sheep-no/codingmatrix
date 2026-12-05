@@ -1231,6 +1231,10 @@ class TestTemplatesAndUploads:
             src.with_suffix(".pdf").write_bytes(b"generated")
             return SimpleNamespace(returncode=0, stderr="")
 
+        monkeypatch.setattr(
+            "shutil.which",
+            lambda name: "/usr/bin/libreoffice" if name in ("libreoffice", "soffice") else None,
+        )
         monkeypatch.setattr(pptx, "_run_libreoffice_command", fake_run)
         await pptx._convert_pptx_to_pdf(src, dst)
         assert dst.exists()
@@ -1243,6 +1247,10 @@ class TestTemplatesAndUploads:
         dst = tmp_path / "deck.pdf"
         src.write_bytes(b"x")
 
+        monkeypatch.setattr(
+            "shutil.which",
+            lambda name: "/usr/bin/libreoffice" if name in ("libreoffice", "soffice") else None,
+        )
         monkeypatch.setattr(
             pptx,
             "_run_libreoffice_command",
