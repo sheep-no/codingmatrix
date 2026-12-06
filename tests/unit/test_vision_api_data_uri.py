@@ -31,7 +31,7 @@ async def test_data_uri_invalid_base64_returns_400():
 
 
 @pytest.mark.asyncio
-async def test_data_uri_oversized_returns_400(monkeypatch):
+async def test_data_uri_oversized_returns_413(monkeypatch):
     monkeypatch.setattr(vision_api, "MAX_IMAGE_SIZE", 8)
     payload = base64.b64encode(b"x" * 9).decode()
 
@@ -39,7 +39,7 @@ async def test_data_uri_oversized_returns_400(monkeypatch):
         await vision_api.api_analyze_image(
             file=None, image_url=f"data:image/png;base64,{payload}", token={"sub": "u"}
         )
-    assert exc.value.status_code == 400
+    assert exc.value.status_code == 413
 
 
 @pytest.mark.asyncio

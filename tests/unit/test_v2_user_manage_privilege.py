@@ -219,6 +219,8 @@ async def test_reset_password_logs_sensitive_operation():
         user_manage, "invalidate_user_cache", new_callable=AsyncMock
     ), patch.object(
         user_manage, "invalidate_cache_by_prefix", new_callable=AsyncMock
+    ), patch.object(
+        user_manage, "revoke_user_tokens", new_callable=AsyncMock, return_value=True
     ):
         await user_manage.reset_password(
             user_id=7, body=body, db=db,
@@ -226,6 +228,29 @@ async def test_reset_password_logs_sensitive_operation():
         )
 
     log_op.assert_awaited_once_with(1, "reset_password", "user:7")
+
+
+@pytest.mark.asyncio
+async def test_reset_password_revokes_existing_tokens():
+    """重置密码后必须写用户级吊销下限，否则旧 token 仍可用。"""
+    db = _FakeDb(_User(7, "normal"))
+    body = type("Body", (), {"new_password": "Secret123!"})()
+
+    with patch.object(
+        user_manage, "log_sensitive_operation", new_callable=AsyncMock
+    ), patch.object(
+        user_manage, "invalidate_user_cache", new_callable=AsyncMock
+    ), patch.object(
+        user_manage, "invalidate_cache_by_prefix", new_callable=AsyncMock
+    ), patch.object(
+        user_manage, "revoke_user_tokens", new_callable=AsyncMock, return_value=True
+    ) as revoke:
+        await user_manage.reset_password(
+            user_id=7, body=body, db=db,
+            token={"sub": "1", "permission_level": "superadmin"},
+        )
+
+    revoke.assert_awaited_once_with(7)
 
 
 @pytest.mark.asyncio

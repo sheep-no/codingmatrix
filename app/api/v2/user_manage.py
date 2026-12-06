@@ -32,6 +32,7 @@ from app.utils.cache_decorator import invalidate_cache_by_prefix
 from app.utils.permissions import is_admin, is_superadmin
 from app.utils.security import hash_password, validate_password_strength, verify_token
 from app.utils.security_audit import log_permission_change, log_sensitive_operation
+from app.utils.token_denylist import revoke_user_tokens
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -402,6 +403,12 @@ async def reset_password(
     )
     await db.commit()
     await invalidate_user_cache(user.id)
+
+    # 密码已变更，旧 access/refresh token 必须一并失效；否则被盗 token 在
+    # 剩余有效期内仍可访问。用户级签发下限比逐个 token 吊销更可靠。
+    revoked = await revoke_user_tokens(user_id)
+    if not revoked:
+        logger.warning(f"重置密码后用户级 Token 吊销未生效（Redis 不可用） | user_id={user_id}")
 
     await log_sensitive_operation(int(token["sub"]), "reset_password", f"user:{user_id}")
     

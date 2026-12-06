@@ -910,6 +910,29 @@ class TestGetOrParseFile:
 
         assert error.value.status_code == 500
 
+    @pytest.mark.asyncio
+    async def test_oversized_image_maps_to_413(self, monkeypatch):
+        """视觉解析遇到超限图片时是请求过大，不能报成 500 解析失败。"""
+        from app.utils.vision import FileTooLargeError
+
+        record = self._record("pic.png")
+        monkeypatch.setattr(
+            Aicode, "verify_file_access", AsyncMock(return_value="path")
+        )
+        monkeypatch.setattr(
+            Aicode,
+            "analyze_image",
+            AsyncMock(side_effect=FileTooLargeError("图片文件过大")),
+        )
+        db = _Db()
+        db.execute.return_value = _Result(value=record)
+
+        with pytest.raises(HTTPException) as error:
+            await Aicode.get_or_parse_file("path", 1, None, db)
+
+        assert error.value.status_code == 413
+        assert "过大" in error.value.detail
+
 
 class TestVerifyFileAccess:
     @pytest.mark.asyncio

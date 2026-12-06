@@ -373,6 +373,7 @@ async def test_reset_password_success_swallows_prefix_error():
     with patch.object(user_manage, "invalidate_user_cache", AsyncMock()), \
             patch.object(user_manage, "log_sensitive_operation", AsyncMock()), \
             patch.object(user_manage, "invalidate_cache_by_prefix", AsyncMock(side_effect=RuntimeError("x"))), \
+            patch.object(user_manage, "revoke_user_tokens", AsyncMock(return_value=True)), \
             patch.object(user_manage.logger, "warning") as warning:
         payload = await user_manage.reset_password(
             user_id=7, body=body, db=db,

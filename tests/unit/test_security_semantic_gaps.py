@@ -38,10 +38,16 @@ async def test_verify_token_rejects_revoked_token(monkeypatch):
     async def revoked(token):
         return True
 
+    async def not_user_revoked(user_id, issued_at):
+        return False
+
     monkeypatch.setitem(
         __import__("sys").modules,
         "app.utils.token_denylist",
-        SimpleNamespace(is_token_revoked=revoked),
+        SimpleNamespace(
+            is_token_revoked=revoked,
+            is_user_token_revoked=not_user_revoked,
+        ),
     )
     with pytest.raises(HTTPException) as exc:
         await _verify_with(
@@ -68,10 +74,16 @@ async def test_verify_token_ws_rejects_revoked_token(monkeypatch):
     async def revoked(token):
         return True
 
+    async def not_user_revoked(user_id, issued_at):
+        return False
+
     monkeypatch.setitem(
         __import__("sys").modules,
         "app.utils.token_denylist",
-        SimpleNamespace(is_token_revoked=revoked),
+        SimpleNamespace(
+            is_token_revoked=revoked,
+            is_user_token_revoked=not_user_revoked,
+        ),
     )
     monkeypatch.setattr(
         security,
@@ -87,10 +99,16 @@ async def test_verify_token_ws_accepts_valid_token(monkeypatch):
     async def active(token):
         return False
 
+    async def not_user_revoked(user_id, issued_at):
+        return False
+
     monkeypatch.setitem(
         __import__("sys").modules,
         "app.utils.token_denylist",
-        SimpleNamespace(is_token_revoked=active),
+        SimpleNamespace(
+            is_token_revoked=active,
+            is_user_token_revoked=not_user_revoked,
+        ),
     )
     monkeypatch.setattr(
         security,
@@ -241,14 +259,46 @@ async def test_verify_token_accepts_access_token(monkeypatch):
     async def not_revoked(token):
         return False
 
+    async def not_user_revoked(user_id, issued_at):
+        return False
+
     monkeypatch.setitem(
         __import__("sys").modules,
         "app.utils.token_denylist",
-        SimpleNamespace(is_token_revoked=not_revoked),
+        SimpleNamespace(
+            is_token_revoked=not_revoked,
+            is_user_token_revoked=not_user_revoked,
+        ),
     )
     payload = {"type": "access", "sub": "1"}
     result = await _verify_with(monkeypatch, (True, payload, None, None))
     assert result == payload
+
+
+@pytest.mark.asyncio
+async def test_verify_token_rejects_user_revoked_token(monkeypatch):
+    """重置密码后，早于签发下限的 access token 应被拒绝。"""
+    async def not_revoked(token):
+        return False
+
+    async def user_revoked(user_id, issued_at):
+        return True
+
+    monkeypatch.setitem(
+        __import__("sys").modules,
+        "app.utils.token_denylist",
+        SimpleNamespace(
+            is_token_revoked=not_revoked,
+            is_user_token_revoked=user_revoked,
+        ),
+    )
+    with pytest.raises(HTTPException) as exc:
+        await _verify_with(
+            monkeypatch,
+            (True, {"type": "access", "sub": "1", "iat": 1}, None, None),
+        )
+    assert exc.value.status_code == status.HTTP_401_UNAUTHORIZED
+    assert "已失效" in exc.value.detail
 
 
 def test_require_superadmin_rejects_normal_user():

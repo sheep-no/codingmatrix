@@ -24,6 +24,20 @@ def test_default_similarity_threshold_filters_irrelevant_docs():
     assert knowledge_api.KnowledgeSearchRequest(query="x").min_score == 0.5
 
 
+def test_keyword_patterns_keep_single_char_terms():
+    """中文单字查询不能因为长度 < 2 被丢弃，否则「图 1」只剩整句匹配。"""
+    assert knowledge_api._keyword_patterns("图 1") == ["%图%", "%1%"]
+    assert knowledge_api._keyword_patterns("AI 图") == ["%AI%", "%图%"]
+
+
+def test_keyword_patterns_single_term_falls_back_to_whole_query():
+    assert knowledge_api._keyword_patterns("知识") == ["%知识%"]
+
+
+def test_keyword_patterns_escape_like_wildcards():
+    assert knowledge_api._keyword_patterns("50%_off") == ["%50\\%\\_off%"]
+
+
 def test_search_chunk_load_is_capped():
     """候选分块查询必须带上限，避免整库读入内存。"""
     from sqlalchemy import select

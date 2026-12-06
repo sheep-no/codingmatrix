@@ -52,7 +52,7 @@ class TestAnalyze:
             await va.api_analyze_image(
                 file=_Upload("a.png", b"abcd"), token={"sub": "u"}
             )
-        assert exc.value.status_code == 400
+        assert exc.value.status_code == 413
 
     @pytest.mark.asyncio
     async def test_upload_success(self, monkeypatch):
@@ -87,7 +87,7 @@ class TestAnalyze:
             await va.api_analyze_image(
                 file=None, image_url="data:image/png;base64," + "a" * 10, token={"sub": "u"}
             )
-        assert exc.value.status_code == 400
+        assert exc.value.status_code == 413
 
     @pytest.mark.asyncio
     async def test_non_data_uri(self):
@@ -155,7 +155,7 @@ class TestOCR:
         monkeypatch.setattr(va, "MAX_IMAGE_SIZE", 2)
         with pytest.raises(HTTPException) as exc:
             await va.api_ocr(file=_Upload("a.png", b"abcd"), token={"sub": "u"})
-        assert exc.value.status_code == 400
+        assert exc.value.status_code == 413
 
     @pytest.mark.asyncio
     async def test_success(self, monkeypatch):
@@ -203,7 +203,7 @@ class TestCodeFromImage:
         monkeypatch.setattr(va, "MAX_IMAGE_SIZE", 2)
         with pytest.raises(HTTPException) as exc:
             await va.api_code_from_image(file=_Upload("a.png", b"abcd"), token={"sub": "u"})
-        assert exc.value.status_code == 400
+        assert exc.value.status_code == 413
 
     @pytest.mark.asyncio
     async def test_success(self, monkeypatch):
@@ -279,7 +279,7 @@ class TestSafety:
         monkeypatch.setattr(va, "MAX_IMAGE_SIZE", 2)
         with pytest.raises(HTTPException) as exc:
             await va.api_check_safety(file=_Upload("a.png", b"abcd"), token={"sub": "u"})
-        assert exc.value.status_code == 400
+        assert exc.value.status_code == 413
 
     @pytest.mark.asyncio
     async def test_success(self, monkeypatch):

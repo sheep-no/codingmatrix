@@ -238,7 +238,7 @@ async def upload_document(
                 file_size += len(chunk)
                 if file_size > MAX_DOCUMENT_SIZE:
                     raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                         detail=f"文件过大，最大支持 {MAX_DOCUMENT_SIZE // 1024 // 1024}MB",
                     )
                 f.write(chunk)
@@ -483,10 +483,16 @@ def _rank_chunks(
 
 
 def _keyword_patterns(query: str) -> list[str]:
-    """拆出用于 SQL LIKE 的关键词，并转义 LIKE 通配符。"""
-    terms = [term for term in re.split(r"\s+", query.strip()) if len(term) >= 2]
+    """拆出用于 SQL LIKE 的关键词，并转义 LIKE 通配符。
+
+    单字/短词也要保留：中文缺少分词时，查询里的单字往往就是有效关键词。
+    之前只保留长度 >= 2 的词，遇到「图 1」这类查询会退回整句 `%图 1%`，
+    与文档中的「图」无法命中，只能依赖更慢且不稳定的向量回退。
+    """
+    stripped = query.strip()
+    terms = [term for term in re.split(r"\s+", stripped) if term]
     if not terms:
-        terms = [query.strip()]
+        terms = [stripped]
     patterns = []
     for term in terms[:6]:
         escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

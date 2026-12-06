@@ -520,6 +520,37 @@ async def test_get_conversation_detail_error(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_get_conversation_detail_missing_returns_404(monkeypatch):
+    """首屏查不到记录说明会话不存在或不属于当前用户，应返回 404 而非空 200。"""
+    monkeypatch.setattr(auth, "get_conversation_history", AsyncMock(return_value=[]))
+    db = _DB()
+
+    with pytest.raises(HTTPException) as exc:
+        await auth.get_conversation_detail(
+            request=ConversationHistoryRequest(conversation_id=999),
+            db=db,
+            token={"sub": "1"},
+        )
+
+    assert exc.value.status_code == 404
+    assert db.rollbacks == 0
+
+
+@pytest.mark.asyncio
+async def test_get_conversation_detail_empty_page_stays_200(monkeypatch):
+    """带分页游标的空结果表示已到最早记录，保持 200 空列表。"""
+    monkeypatch.setattr(auth, "get_conversation_history", AsyncMock(return_value=[]))
+
+    result = await auth.get_conversation_detail(
+        request=ConversationHistoryRequest(conversation_id=2, last_history_id=1),
+        db=_DB(),
+        token={"sub": "1"},
+    )
+
+    assert result == {"items": [], "conversation_id": 2}
+
+
+@pytest.mark.asyncio
 async def test_refresh_missing_cookie():
     with pytest.raises(HTTPException) as exc:
         await auth.refresh_token(request=_Req(), db=_DB())

@@ -9,8 +9,13 @@ from app.utils.dynamic_concurrent import ConcurrentLimitManager
 
 
 @pytest.fixture(autouse=True)
-def _reset_singleton():
+def _reset_singleton(monkeypatch):
     ConcurrentLimitManager._instance = None
+    # 默认管理器在 ENV=production 下会连接真实 Redis 并留下 7 天 legacy 计数，
+    # 导致连续两次运行结果不同。这里强制走进程内计数，保持测试隔离。
+    monkeypatch.setattr(
+        ConcurrentLimitManager, "_get_redis", lambda self: None
+    )
     yield
     ConcurrentLimitManager._instance = None
 

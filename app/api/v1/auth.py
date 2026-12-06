@@ -444,6 +444,11 @@ async def get_conversation_detail(
             limit=request.limit
         )
 
+        # 首屏（未带分页游标）查不到任何记录时，说明该会话不存在或不属于当前用户。
+        # 带 last_history_id 的空结果属于正常的“已到最早记录”，保持 200 空列表。
+        if not histories and request.last_history_id is None:
+            raise HTTPException(status_code=404, detail="对话不存在或无权访问")
+
         logger.debug(
             f"对话详情查询完成 | user_id={user_id} | conversation_id={request.conversation_id} | returned={len(histories)}")
 
@@ -451,6 +456,8 @@ async def get_conversation_detail(
             "items": [_history_payload(item) for item in histories],
             "conversation_id": request.conversation_id
         }
+    except HTTPException:
+        raise
     except (ValueError, TypeError, RuntimeError, OSError, SQLAlchemyError) as e:
         logger.error(f"查询对话详情异常 | user_id={user_id} | error={str(e)}", exc_info=True)
         await db.rollback()
@@ -497,7 +504,17 @@ async def refresh_token(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Refresh Token 无效"
             )
-        
+
+        # 重置密码会写入用户级签发下限；早于该时刻签发的 refresh token 一并失效，
+        # 避免旧会话在密码重置后仍能换取新的 access token。
+        from app.utils.token_denylist import is_user_token_revoked
+        if await is_user_token_revoked(user_id_str, payload.get("iat")):
+            logger.warning("Token 刷新失败：Refresh Token 已被用户级吊销")
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="刷新令牌已失效，请重新登录"
+            )
+
         logger.info(f"Refresh Token 验证通过 | user_id={user_id_str}")
         
         # 查询用户信息和权限
