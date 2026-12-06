@@ -183,3 +183,62 @@ async def test_update_sandbox_config_empty(manager):
         await module.update_sandbox_config(module.SandboxConfigUpdate(), token=SUPERADMIN)
 
     assert exc.value.status_code == 400
+
+
+def test_admin_can_read_system_config(manager):
+    """读接口应与 /Controller/admin/config 的 require_admin 口径一致。"""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.utils.security import verify_token
+
+    app.dependency_overrides[verify_token] = lambda: {
+        "sub": "2",
+        "permission_level": "admin",
+    }
+    try:
+        resp = TestClient(app).get("/api/v2/admin/config")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert resp.status_code == 200
+    assert resp.json() == {"a": 1}
+
+
+def test_normal_user_cannot_read_system_config(manager):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.utils.security import verify_token
+
+    app.dependency_overrides[verify_token] = lambda: {
+        "sub": "3",
+        "permission_level": "normal",
+    }
+    try:
+        resp = TestClient(app).get("/api/v2/admin/config")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert resp.status_code == 403
+
+
+def test_admin_cannot_write_system_config(manager):
+    """写接口保持 superadmin 限制，管理员不能改系统配置。"""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.utils.security import verify_token
+
+    app.dependency_overrides[verify_token] = lambda: {
+        "sub": "2",
+        "permission_level": "admin",
+    }
+    try:
+        resp = TestClient(app).post(
+            "/api/v2/admin/config", json={"path": "a", "value": 2}
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert resp.status_code == 403

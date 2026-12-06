@@ -9,6 +9,7 @@ CFG4：ALLOWED_HOSTS 原被 `replace(",", "|")` 直接当作 CORS origin 正则�
 """
 
 import re
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -47,6 +48,25 @@ def test_production_with_secret_key_accepted():
     key = "x" * 32
     settings = _settings(ENV="production", SECRET_KEY=key)
     assert settings.SECRET_KEY == key
+
+
+def test_upload_limit_matches_env_example_and_nginx():
+    """上传上限在默认配置、.env.example 与 nginx 三处必须一致，否则会莫名 413。"""
+    root = Path(__file__).resolve().parents[2]
+    default_mb = Settings.model_fields["MAX_UPLOAD_SIZE_MB"].default
+
+    env_text = (root / ".env.example").read_text(encoding="utf-8")
+    env_match = re.search(r"^MAX_UPLOAD_SIZE_MB=(\d+)$", env_text, re.MULTILINE)
+    assert env_match, ".env.example 缺少 MAX_UPLOAD_SIZE_MB"
+    assert int(env_match.group(1)) == default_mb
+
+    nginx_text = (root / "configs" / "nginx.conf").read_text(encoding="utf-8")
+    body_match = re.search(r"client_max_body_size\s+(\d+)([mMgG]);", nginx_text)
+    assert body_match, "nginx.conf 缺少 client_max_body_size"
+    size = int(body_match.group(1))
+    if body_match.group(2).lower() == "g":
+        size *= 1024
+    assert size == default_mb
 
 
 @pytest.mark.parametrize(

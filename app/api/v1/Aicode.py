@@ -43,7 +43,7 @@ from app.utils.aicloud.knowledge_processor import parse_document
 from app.utils.aicloud.llm_caller import LLMCallError
 from app.utils.json_parser import RobustJSONParser
 from app.utils.security import verify_token
-from app.utils.vision import analyze_image
+from app.utils.vision import FileTooLargeError, analyze_image
 from app.utils.web_search import (
     FreeWebSearch,
     WebSearchUnavailable,
@@ -759,6 +759,10 @@ async def get_or_parse_file(
             
     except HTTPException:
         raise
+    except FileTooLargeError as e:
+        # 图片超过视觉模型允许大小，属于请求体过大，不能报成“解析失败”。
+        logger.warning(f"文件超过大小限制 | file={file_path} | error={str(e)}")
+        raise HTTPException(status_code=413, detail=str(e))
     except FileNotFoundError as e:
         logger.error(f"文件未找到 | file={file_path} | error={str(e)}")
         raise HTTPException(status_code=404, detail=f"文件未找到：{file_path}")

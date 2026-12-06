@@ -5,8 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v2.guardian_router import require_admin, require_superadmin
 from app.db.database import get_db
-from app.utils.security import require_superadmin
 from app.utils.system_config import system_config_manager
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
@@ -86,10 +86,10 @@ async def update_system_config(
 
 @router.get("/config")
 async def get_system_config(
-    token: dict = Depends(require_superadmin),
+    token: dict = Depends(require_admin),
     db: AsyncSession = Depends(get_db)
 ):
-    """获取系统配置（超级管理员权限）"""
+    """获取系统配置（管理员及以上权限，与 /Controller/admin/config 读接口一致）"""
     return system_config_manager._config
 
 
@@ -99,8 +99,8 @@ class SandboxConfigUpdate(BaseModel):
 
 
 @router.get("/sandbox-config")
-async def get_sandbox_config(token: dict = Depends(require_superadmin)):
-    """获取代码沙箱配置"""
+async def get_sandbox_config(token: dict = Depends(require_admin)):
+    """获取代码沙箱配置（管理员及以上权限，读取不改变配置）"""
     from app.core.config import settings
     return {
         "enable_code_sandbox": settings.ENABLE_CODE_SANDBOX,

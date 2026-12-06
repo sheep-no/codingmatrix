@@ -117,7 +117,7 @@ async def api_analyze_image(
                 content = await file.read()
                 if len(content) > MAX_IMAGE_SIZE:
                     raise HTTPException(
-                        status_code=400,
+                        status_code=413,
                         detail=f"图片文件过大：{len(content) / 1024 / 1024:.2f}MB > 10MB"
                     )
                 tmp.write(content)
@@ -132,7 +132,7 @@ async def api_analyze_image(
                 header, encoded = image_url.split(",", 1)
                 if len(encoded) > MAX_IMAGE_SIZE * 2:
                     raise HTTPException(
-                        status_code=400,
+                        status_code=413,
                         detail="base64 图片数据过大"
                     )
                 try:
@@ -141,7 +141,7 @@ async def api_analyze_image(
                     raise HTTPException(status_code=400, detail="图片 base64 数据无效")
                 if len(image_data) > MAX_IMAGE_SIZE:
                     raise HTTPException(
-                        status_code=400,
+                        status_code=413,
                         detail=f"图片文件过大：{len(image_data) / 1024 / 1024:.2f}MB > 10MB"
                     )
                 mime = header.split(":", 1)[1].split(";", 1)[0].strip().lower()
@@ -208,7 +208,7 @@ async def api_ocr(
             content = await file.read()
             if len(content) > MAX_IMAGE_SIZE:
                 raise HTTPException(
-                    status_code=400,
+                    status_code=413,
                     detail=f"图片文件过大：{len(content) / 1024 / 1024:.2f}MB > 10MB"
                 )
             tmp.write(content)
@@ -259,7 +259,7 @@ async def api_code_from_image(
             content = await file.read()
             if len(content) > MAX_IMAGE_SIZE:
                 raise HTTPException(
-                    status_code=400,
+                    status_code=413,
                     detail=f"图片文件过大：{len(content) / 1024 / 1024:.2f}MB > 10MB"
                 )
             tmp.write(content)
@@ -328,7 +328,7 @@ async def api_check_safety(
             content = await file.read()
             if len(content) > MAX_IMAGE_SIZE:
                 raise HTTPException(
-                    status_code=400,
+                    status_code=413,
                     detail=f"图片文件过大：{len(content) / 1024 / 1024:.2f}MB > 10MB"
                 )
             tmp.write(content)

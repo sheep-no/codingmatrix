@@ -682,14 +682,14 @@ def test_generate_from_file_reraises_upload_http_exception(client, monkeypatch, 
     monkeypatch.setattr(pptx, "BASE_DIR", tmp_path)
 
     async def too_large(*_args, **_kwargs):
-        raise HTTPException(status_code=400, detail="too large")
+        raise HTTPException(status_code=413, detail="too large")
 
     monkeypatch.setattr(pptx, "_stream_upload_to_path", too_large)
     resp = client.post(
         "/api/v1/pptx/generate_from_file",
         files={"file": ("a.txt", b"data", "text/plain")},
     )
-    assert resp.status_code == 400
+    assert resp.status_code == 413
 
 
 def test_generate_from_file_truncates_long_content(client, monkeypatch, tmp_path):
@@ -753,7 +753,7 @@ def test_upload_custom_template_reraises_http_exception(client, monkeypatch, tmp
     monkeypatch.setattr(pptx, "BASE_DIR", tmp_path)
 
     async def too_large(*_args, **_kwargs):
-        raise HTTPException(status_code=400, detail="too large")
+        raise HTTPException(status_code=413, detail="too large")
 
     monkeypatch.setattr(pptx, "_stream_upload_to_path", too_large)
     resp = client.post(
@@ -761,7 +761,7 @@ def test_upload_custom_template_reraises_http_exception(client, monkeypatch, tmp
         files={"file": ("ok.pptx", b"x", "application/octet-stream")},
         data={"name": "n"},
     )
-    assert resp.status_code == 400
+    assert resp.status_code == 413
 
 
 @pytest.mark.asyncio

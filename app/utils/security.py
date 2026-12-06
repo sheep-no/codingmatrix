@@ -157,8 +157,10 @@ async def _verify_access_token_value(token: str) -> dict:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无效的 token 类型")
 
     # 已登出/吊销的 token 直接拒绝，避免 access token 在剩余有效期内继续可用。
-    from app.utils.token_denylist import is_token_revoked
+    from app.utils.token_denylist import is_token_revoked, is_user_token_revoked
     if await is_token_revoked(token):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token 已失效，请重新登录")
+    if await is_user_token_revoked(payload.get("sub"), payload.get("iat")):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token 已失效，请重新登录")
 
     # 写入请求级用户上下文，供动态供应商路由等按用户隔离（模型路由不能读到他人 provider）。
@@ -219,8 +221,10 @@ async def verify_token_ws(token: str) -> tuple[bool, dict | None, int | None, st
     if not valid:
         return valid, payload, close_code, reason
 
-    from app.utils.token_denylist import is_token_revoked
+    from app.utils.token_denylist import is_token_revoked, is_user_token_revoked
     if await is_token_revoked(token):
+        return False, None, WS_TOKEN_EXPIRED, "Token 已失效，请重新登录"
+    if await is_user_token_revoked(payload.get("sub"), payload.get("iat")):
         return False, None, WS_TOKEN_EXPIRED, "Token 已失效，请重新登录"
 
     return valid, payload, close_code, reason

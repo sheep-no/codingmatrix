@@ -80,7 +80,7 @@ async def test_oversized_upload_is_rejected_without_leaving_file(monkeypatch, tm
     with pytest.raises(HTTPException) as error:
         await _call_upload(monkeypatch, tmp_path, b"x" * 4096)
 
-    assert error.value.status_code == 400
+    assert error.value.status_code == 413
     assert "文件过大" in error.value.detail
     assert list(tmp_path.iterdir()) == []
 

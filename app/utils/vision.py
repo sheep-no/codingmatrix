@@ -33,6 +33,11 @@ SUPPORTED_IMAGE_FORMATS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp']
 # 最大图片大小（10MB）
 MAX_IMAGE_SIZE = 10 * 1024 * 1024
 
+
+class FileTooLargeError(ValueError):
+    """文件超过允许大小；调用方据此返回 413，而非当成解析失败 500。"""
+
+
 # 内容审核的不安全关键词（中英双语）
 _UNSAFE_KEYWORDS = [
     "色情", "暴力", "血腥", "敏感", "侵权", "违法", "不当", "恐怖",
@@ -79,7 +84,9 @@ def image_to_base64(image_path: str) -> str:
     # 检查文件大小
     file_size = image_file.stat().st_size
     if file_size > MAX_IMAGE_SIZE:
-        raise ValueError(f"图片文件过大：{file_size / 1024 / 1024:.2f}MB > 10MB")
+        raise FileTooLargeError(
+            f"图片文件过大：{file_size / 1024 / 1024:.2f}MB > 10MB"
+        )
     
     # 检查格式
     ext = image_file.suffix.lower()

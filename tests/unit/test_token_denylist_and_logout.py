@@ -32,6 +32,10 @@ class _FakeRedis:
     async def exists(self, key):
         return 1 if key in self.store else 0
 
+    async def get(self, key):
+        entry = self.store.get(key)
+        return entry[0] if entry else None
+
 
 class _Req:
     def __init__(self, headers=None, cookies=None):
@@ -101,6 +105,20 @@ async def test_logout_revokes_access_and_refresh_and_clears_cookies(_fake_denyli
 async def test_refresh_rejects_revoked_refresh_token(_fake_denylist, monkeypatch):
     refresh = create_refresh_token(sub="9")
     await token_denylist.revoke_token(refresh, 60)
+    monkeypatch.setattr(auth_module, "validate_csrf_request", AsyncMock())
+
+    with pytest.raises(HTTPException) as exc:
+        await auth_module.refresh_token(
+            request=_Req(cookies={"refresh_token": refresh}), db=None
+        )
+    assert exc.value.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_refresh_rejects_user_revoked_refresh_token(_fake_denylist, monkeypatch):
+    """重置密码写入用户级下限后，旧的 refresh token 不能再换 access token。"""
+    refresh = create_refresh_token(sub="9")
+    await token_denylist.revoke_user_tokens(9)
     monkeypatch.setattr(auth_module, "validate_csrf_request", AsyncMock())
 
     with pytest.raises(HTTPException) as exc:

@@ -3442,7 +3442,7 @@ async def _stream_upload_to_path(file: UploadFile, destination: Path, max_size: 
         while chunk := await file.read(1024 * 1024):
             total_size += len(chunk)
             if total_size > max_size:
-                raise HTTPException(status_code=400, detail=f"文件过大，最大支持 {max_size // 1024 // 1024}MB")
+                raise HTTPException(status_code=413, detail=f"文件过大，最大支持 {max_size // 1024 // 1024}MB")
             output.write(chunk)
     return total_size
 
