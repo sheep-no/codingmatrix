@@ -302,6 +302,7 @@ VS Code Host 的本地验证属于独立执行面，适合依赖安装、构建�
 - Workflow Engine 拥有独立 `/api/v1/workflow` API 和进程内注册表。
 - Web 搜索增强和多语言解析器均是独立模块，生产主链路尚未消费。
 - 旧版本文档中的固定模块数量、测试数量和性能收益缺少当前运行证据，本页不再作为这些指标的来源。
+- 引擎默认值、18 项零消费能力与多 worker 恢复的完整现状见 [项目生成 Agent 成熟度现状](PROJECT-GENERATION-READINESS.md)。
 
 ## 代码索引
 

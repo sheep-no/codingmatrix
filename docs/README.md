@@ -41,6 +41,7 @@ CodingMatrix 是基于 FastAPI、Vue 3 和 SQLite/MySQL 构建的 AI 开发平�
 ### Agent 与模型
 
 - [Agent 系统](features/AGENT.md) - Web/Mobile Agent、架构回退、骨架生成、模型上下文和 VS Code Host
+- [项目生成 Agent 成熟度现状](features/PROJECT-GENERATION-READINESS.md) - 主链路能力、引擎与调度器收敛、未接线能力清单
 - [Flutter 客户端](features/FLUTTER-CLIENT.md) - `flutter_client/` 分层、18 个页面、GitHub/MCP/管理边界
 - [动态模型路由](features/DYNAMIC-MODEL-ROUTER.md) - 健康感知、熔断、角色分配和学习路由
 - [ReAct 工具调用](features/REACT-TOOL-CALLING.md) - 编排内自主循环、工具注册和事件输出
