@@ -323,11 +323,11 @@ async def extract_engineer_content(
     if edited_files:
         full_path = output_dir / file_path
         if full_path.exists():
-            content = full_path.read_text(encoding='utf-8')
+            content = await asyncio.to_thread(full_path.read_text, encoding='utf-8')
             if fix_imports_fn and all_files:
                 fixed = fix_imports_fn(content, file_path, all_files)
                 if fixed != content:
-                    full_path.write_text(fixed, encoding='utf-8')
+                    await asyncio.to_thread(full_path.write_text, fixed, encoding='utf-8')
                     content = fixed
             logger.info(f"工程师通过工具直接编辑了文件: {file_path}，跳过写入步骤")
             # 沙箱验证
@@ -356,11 +356,11 @@ async def extract_engineer_content(
     if content and _is_edit_marker(content, file_path):
         full_path = output_dir / file_path
         if full_path.exists():
-            content = full_path.read_text(encoding='utf-8')
+            content = await asyncio.to_thread(full_path.read_text, encoding='utf-8')
             if fix_imports_fn and all_files:
                 fixed = fix_imports_fn(content, file_path, all_files)
                 if fixed != content:
-                    full_path.write_text(fixed, encoding='utf-8')
+                    await asyncio.to_thread(full_path.write_text, fixed, encoding='utf-8')
                     content = fixed
             logger.info(f"工程师返回编辑标记: {file_path}，读取已修改文件")
             # 沙箱验证

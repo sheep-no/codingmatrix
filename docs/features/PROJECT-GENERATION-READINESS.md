@@ -84,11 +84,11 @@
 
 进程内 scheduler 在多 API worker 下可能重复执行。生产 API 服务设 `ENABLE_SCHEDULER=false`，调度改由独立服务 `python -m app.db.scheduler_runner` 承担；单机单 worker 才稳。该约束属设计取舍，排障时需先确认部署形态。
 
-### 5. 生成主链路存在 22 处异步作用域内同步磁盘 IO
+### 5. 生成主链路异步作用域内同步磁盘 IO（已修复）
 
-对 `app/agent` 做 AST 扫描（async 函数体、不跨入嵌套函数作用域）后，确认 22 处 `Path.read_text` / `Path.write_text` / `open` 直接运行在协程里。生成阶段文件读取与写入在事件循环线程执行，项目越大、并发文件越多，单次阻塞越明显。
+对 `app/agent` 做 AST 扫描（async 函数体、不跨入嵌套函数作用域）后，曾确认 22 处 `Path.read_text` / `Path.write_text` / `open` 直接运行在协程里。生成阶段文件读取与写入在事件循环线程执行，项目越大、并发文件越多，单次阻塞越明显。
 
-主要位置：
+已全部改为 `asyncio.to_thread`，原位置如下：
 
 | 文件 | 行 | 所在异步函数 | 操作 |
 | --- | --- | --- | --- |
@@ -108,19 +108,18 @@
 | `orchestrator_utils.py` | 250 / 265 | `_check_and_report_api_issues` | `read_text` |
 | `utils.py` | 326 / 330 / 359 / 363 | `extract_engineer_content` | `read_text` / `write_text` |
 
-现状：阻塞 IO 门禁是逐文件补测试的方式，`tests/unit/test_agent_core_blocking_io.py` 只覆盖 `app.utils.agent_core` 的校验链路，`tests/unit/test_agent_package_blocking_io.py` 覆盖领域模板、`toolchain`、`scaffolding`，生成主链路尚未纳入。仓库没有全仓静态门禁，因此上述位置不会因新增代码被自动拦截。
+修复方式：`orchestration/store.py` 把 `open` 包进同步函数再 `to_thread`；`orchestration/core.py` 抽出模块级 `_read_file_sha256`；`traditional_generate.py` 的 `_apply_integrity_fixes` 整体在线程中执行；其余读取/写入直接 `asyncio.to_thread`。
 
-影响评估：这些读取多为小文件、单次耗时低，在单机单 worker 下通常不外显；并发文件生成或多用户同时编排时会叠加成事件循环停顿。`level="import"` 的沙箱验证会提前返回、不跑 `bwrap` 子进程，不构成同类问题。
+防回归：新增 `tests/unit/test_agent_async_sync_io.py`，静态扫描 `app/agent` 全部 async 函数体（不跨入嵌套函数），要求同步 IO 调用数为 0，并附检测器自身的正反例自测。当前扫描结果为 `TOTAL 0`。
 
-建议：优先把 `_generate_files_by_dep_layers`、`file_generator`、`generate_single_file` 三处热点读写改为 `asyncio.to_thread`，再补一项针对 `app/agent` 的 AST 静态门禁，防止新代码回退。
+验证：受影响的 orchestrator、spec_first、incremental、traditional、code_patcher、orchestration 测试子集 1506 passed；核心与 IO 门禁 143 passed。
 
 ## 优先级建议
 
 1. 补多 worker 续跑与恢复的独立验收，覆盖 `agent_host.py` 与 `state/` 的恢复路径。
 2. 明确 legacy 为唯一生产路径，归档或隔离 core 实验分支；若继续推进 core，先补一份通过的评估矩阵证据。
 3. 逐项处理 18 个 `experimental` 能力：接入主链路的改为 `wired` 并补验收，不计划的标记下线理由，避免登记表持续膨胀。
-4. 收敛生成主链路 22 处异步同步 IO，并补 `app/agent` 静态门禁。
-5. 视产品需要再收敛双调度器与双 agent 基类，属架构级改动，风险高于收益。
+4. 视产品需要再收敛双调度器与双 agent 基类，属架构级改动，风险高于收益。
 
 ## 复现与核对
 

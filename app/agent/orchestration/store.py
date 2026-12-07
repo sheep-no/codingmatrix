@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import tempfile
@@ -50,8 +51,12 @@ class OrchestrationCheckpointStore:
         path = self.path_for(task_id)
         if not path.exists():
             return None
-        with path.open("r", encoding="utf-8") as handle:
-            payload = json.load(handle)
+
+        def _read() -> dict:
+            with path.open("r", encoding="utf-8") as handle:
+                return json.load(handle)
+
+        payload = await asyncio.to_thread(_read)
         version = payload.get("schema_version")
         if version != CURRENT_ORCHESTRATION_SCHEMA_VERSION:
             raise ValueError(f"unsupported orchestration checkpoint schema version: {version}")
