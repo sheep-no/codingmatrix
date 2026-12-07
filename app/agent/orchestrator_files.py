@@ -260,7 +260,9 @@ class FilesMixin:
                         try:
                             full_path = self.output_dir / result["path"]
                             if full_path.exists():
-                                self._generated_contents[result["path"]] = full_path.read_text(encoding="utf-8")
+                                self._generated_contents[result["path"]] = await asyncio.to_thread(
+                                    full_path.read_text, encoding="utf-8"
+                                )
                         except Exception as read_err:
                             logger.debug(f"读取生成文件内容失败: {read_err}")
 
@@ -1002,7 +1004,7 @@ router = APIRouter()
             temp_file = full_path.parent / f".temp_validate_{full_path.name}"
             try:
                 full_path.parent.mkdir(parents=True, exist_ok=True)
-                temp_file.write_text(content, encoding='utf-8')
+                await asyncio.to_thread(temp_file.write_text, content, encoding='utf-8')
                 validation_result = await self.validator.validate_single_file(temp_file)
             except Exception as e:
                 validation_success = False
@@ -1094,7 +1096,9 @@ router = APIRouter()
             for file_path in all_files:
                 full_path = self.output_dir / file_path
                 if full_path.exists():
-                    file_contents[file_path] = full_path.read_text(encoding='utf-8', errors='ignore')
+                    file_contents[file_path] = await asyncio.to_thread(
+                        full_path.read_text, encoding='utf-8', errors='ignore'
+                    )
 
             patch_result = await self.cross_file_patcher.generate_cross_file_patches(
                 requirement=requirement,

@@ -247,7 +247,9 @@ class UtilsMixin:
             for py_file in self.output_dir.rglob('*.py'):
                 if '__pycache__' not in str(py_file):
                     try:
-                        backend_files[str(py_file.relative_to(self.output_dir))] = py_file.read_text()
+                        backend_files[str(py_file.relative_to(self.output_dir))] = await asyncio.to_thread(
+                            py_file.read_text
+                        )
                     except Exception as e:
                         logger.debug(f"读取文件失败：{e}")
 
@@ -262,7 +264,9 @@ class UtilsMixin:
             for ext in ['*.vue', '*.js', '*.jsx', '*.ts', '*.tsx']:
                 for f in self.output_dir.rglob(ext):
                     try:
-                        frontend_files[str(f.relative_to(self.output_dir))] = f.read_text()
+                        frontend_files[str(f.relative_to(self.output_dir))] = await asyncio.to_thread(
+                            f.read_text
+                        )
                     except Exception as e:
                         logger.debug(f"读取文件失败：{e}")
 

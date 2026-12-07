@@ -251,7 +251,9 @@ class TraditionalGenerateMixin:
             full_path = self.output_dir / generated_path
             if generated_path and full_path.exists():
                 try:
-                    generated_files_dict[generated_path] = full_path.read_text(encoding="utf-8")
+                    generated_files_dict[generated_path] = await asyncio.to_thread(
+                        full_path.read_text, encoding="utf-8"
+                    )
                 except Exception as exc:
                     logger.debug("读取生成文件失败 %s：%s", generated_path, exc)
 
@@ -265,7 +267,7 @@ class TraditionalGenerateMixin:
                     integrity_validator.generate_fixes(integrity_result, generated_files_dict),
                     architecture,
                 )
-                self._apply_integrity_fixes(fixes, generated_files_dict)
+                await asyncio.to_thread(self._apply_integrity_fixes, fixes, generated_files_dict)
 
             # 项目级沙箱验证（新增）
             from app.agent.utils import validate_in_sandbox

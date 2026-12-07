@@ -619,7 +619,11 @@ class CrossFilePatcher:
             content = file_contents.get(changed_file, "")
             if not content:
                 try:
-                    content = (project_path / changed_file).read_text(encoding="utf-8", errors="ignore")
+                    content = await asyncio.to_thread(
+                        (project_path / changed_file).read_text,
+                        encoding="utf-8",
+                        errors="ignore",
+                    )
                 except Exception as e:
                     raise RuntimeError(f"failed to read changed file {changed_file}: {e}") from e
             if not content:
@@ -659,7 +663,11 @@ class CrossFilePatcher:
                 dep_content = file_contents.get(dep_file, "")
                 if not dep_content:
                     try:
-                        dep_content = (project_path / dep_file).read_text(encoding="utf-8", errors="ignore")
+                        dep_content = await asyncio.to_thread(
+                            (project_path / dep_file).read_text,
+                            encoding="utf-8",
+                            errors="ignore",
+                        )
                     except Exception as e:
                         raise RuntimeError(f"failed to read dependent file {dep_file}: {e}") from e
                 if not dep_content:

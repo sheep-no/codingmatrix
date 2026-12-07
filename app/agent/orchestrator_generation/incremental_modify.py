@@ -282,7 +282,7 @@ class IncrementalModifyMixin:
             full_path = self.output_dir / file_path
             original_content = ""
             if full_path.exists():
-                original_content = full_path.read_text(encoding="utf-8")
+                original_content = await asyncio.to_thread(full_path.read_text, encoding="utf-8")
 
             # P7: 文件内容差异检测 — 检查原文件是否已经满足需求
             if original_content and self._content_already_satisfies(

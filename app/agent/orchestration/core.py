@@ -46,6 +46,10 @@ from .store import OrchestrationStore
 logger = logging.getLogger(__name__)
 
 
+def _read_file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def _elapsed_since(started_at: str | None) -> float:
     """Seconds elapsed since the recorded task start, clamped at zero."""
     if not started_at:
@@ -282,11 +286,12 @@ class OrchestratorCore:
             output_dir,
             preserved_paths=getattr(adapter, "preserved_paths", ()),
         ) if schedule.status is GenerationScheduleStatus.COMPLETED else None
-        candidate_hashes = {
-            path: hashlib.sha256((output_dir / path).read_bytes()).hexdigest()
-            for path in sorted({item.path for item in plan.files} | set(getattr(adapter, "preserved_paths", ())))
-            if (output_dir / path).is_file()
-        }
+        candidate_hashes = {}
+        for path in sorted({item.path for item in plan.files} | set(getattr(adapter, "preserved_paths", ()))):
+            full_path = output_dir / path
+            if full_path.is_file():
+                digest = await asyncio.to_thread(_read_file_sha256, full_path)
+                candidate_hashes[path] = digest
         # Project tests and runtime checks are local Agent Host actions.
         # Core only gates on cloud syntax, contracts, and artifact integrity.
         validation = {"status": "waiting_local_validation"}

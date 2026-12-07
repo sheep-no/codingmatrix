@@ -361,7 +361,7 @@ class TraditionalAdapter:
         content = result.get("content")
         if content is None:
             path = self.agent.output_dir / context.file_path
-            content = path.read_text(encoding="utf-8")
+            content = await asyncio.to_thread(path.read_text, encoding="utf-8")
         self._generated_contents[context.file_path] = str(content)
         return GeneratedContent(
             content=str(content),
@@ -1202,7 +1202,11 @@ class IncrementalAdapter(_PlannedAgentAdapter):
                 change["dependencies"] = sorted(adjacency.get(path, ()))
             if change.get("action", "modify") == "modify" and "original_content" not in change:
                 target = self.output_dir / path
-                change["original_content"] = target.read_text(encoding="utf-8") if target.is_file() else ""
+                change["original_content"] = (
+                    await asyncio.to_thread(target.read_text, encoding="utf-8")
+                    if target.is_file()
+                    else ""
+                )
             entries.append(change)
 
         affected = set(self.change_plan.affected_files if self.change_plan else ())
@@ -1224,7 +1228,9 @@ class IncrementalAdapter(_PlannedAgentAdapter):
             normalized = normalize_plan_path(dependency)
             target = self.output_dir / normalized
             if normalized in self.preserved_paths and target.is_file():
-                self._generated_contents[normalized] = target.read_text(encoding="utf-8")
+                self._generated_contents[normalized] = await asyncio.to_thread(
+                    target.read_text, encoding="utf-8"
+                )
         self._project_context = {
             **self._project_context,
             "requirement": request.requirement,

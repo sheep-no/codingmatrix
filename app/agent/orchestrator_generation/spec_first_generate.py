@@ -666,7 +666,7 @@ class SpecFirstGenerateMixin:
 
                 if full_path.exists():
                     try:
-                        existing_content = full_path.read_text(encoding='utf-8')
+                        existing_content = await asyncio.to_thread(full_path.read_text, encoding='utf-8')
                         reusable, skip_reason = reusable_existing_file_content(file_path, existing_content)
                         if reusable:
                             logger.info("文件已存在且校验通过，跳过生成: %s", file_path)
@@ -1498,7 +1498,7 @@ class SpecFirstGenerateMixin:
 
             if full_path.exists():
                 try:
-                    existing_content = full_path.read_text(encoding='utf-8')
+                    existing_content = await asyncio.to_thread(full_path.read_text, encoding='utf-8')
                     reusable, skip_reason = reusable_existing_file_content(file_path, existing_content)
                     if reusable:
                         logger.info("文件已存在且校验通过，跳过生成: %s", file_path)
@@ -1642,7 +1642,7 @@ class SpecFirstGenerateMixin:
                         if alt_engineer.get_edited_files():
                             full = self.output_dir / normalized
                             if full.exists():
-                                alt_content = full.read_text(encoding='utf-8')
+                                alt_content = await asyncio.to_thread(full.read_text, encoding='utf-8')
                         else:
                             alt_content = self._clean_code_block(alt_content)
                         from app.agent.utils import strip_leading_file_label
@@ -2729,7 +2729,7 @@ class SpecFirstGenerateMixin:
         full_path = self.output_dir / file_to_split
         if not full_path.exists():
             return {"success": False, "errors": [f"文件 {file_to_split} 不存在"]}
-        original_content = full_path.read_text(encoding='utf-8')
+        original_content = await asyncio.to_thread(full_path.read_text, encoding='utf-8')
 
         # 3. 让架构师生成拆分方案
         split_prompt = f"""请为以下文件生成拆分方案：
