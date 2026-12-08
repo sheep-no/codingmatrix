@@ -1243,7 +1243,7 @@ onBeforeUnmount(() => {
   background: var(--bg-primary);
   color: var(--text-secondary);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
   flex-shrink: 0;
 }
 
@@ -1314,7 +1314,7 @@ onBeforeUnmount(() => {
   background: var(--bg-primary);
   color: var(--text-secondary);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
 }
 
 .header-btn:hover:not(:disabled) {
@@ -1375,9 +1375,9 @@ onBeforeUnmount(() => {
   align-items: center;
   padding: 20px;
   border: 2px dashed var(--border-color);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
   text-align: center;
 }
 
@@ -1423,7 +1423,7 @@ onBeforeUnmount(() => {
   padding: 8px 10px;
   border-radius: 8px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
 }
 
 .data-item:hover { background: var(--bg-secondary); }
@@ -1440,12 +1440,12 @@ onBeforeUnmount(() => {
   width: 24px;
   height: 24px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-tertiary);
   cursor: pointer;
   opacity: 0;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
 }
 
 .data-item:hover .data-remove { opacity: 1; }
@@ -1468,7 +1468,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-color);
   border-radius: 8px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
 }
 
 .chart-type-card:hover { border-color: var(--color-primary-300); }
@@ -1498,7 +1498,7 @@ onBeforeUnmount(() => {
 .field-group select, .field-group input[type="text"] {
   padding: 8px 10px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-secondary);
   color: var(--text-primary);
   font-size: 13px;
@@ -1517,7 +1517,7 @@ onBeforeUnmount(() => {
 .field-relink-hint {
   margin: 0 0 12px;
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--color-warning, #f59e0b) 14%, transparent);
   color: var(--text-secondary);
   font-size: 12px;
@@ -1535,7 +1535,7 @@ onBeforeUnmount(() => {
   width: 32px;
   height: 32px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   padding: 0;
 }
@@ -1566,7 +1566,7 @@ onBeforeUnmount(() => {
   background: var(--bg-tertiary);
   border-radius: 11px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
 }
 
 .toggle-slider::before {
@@ -1578,7 +1578,7 @@ onBeforeUnmount(() => {
   bottom: 3px;
   background: var(--bg-primary);
   border-radius: 50%;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
 }
 
 .toggle-switch input:checked + .toggle-slider { background: var(--color-primary-500); }
@@ -1624,7 +1624,7 @@ onBeforeUnmount(() => {
 
 .chart-preview-item.active {
   border-color: var(--color-primary-400);
-  box-shadow: 0 0 0 3px var(--color-primary-100);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 18%, transparent);
 }
 
 .chart-preview-header {
@@ -1654,11 +1654,11 @@ onBeforeUnmount(() => {
   width: 28px;
   height: 28px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-tertiary);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
 }
 
 .chart-action:hover { background: var(--color-primary-100); color: var(--color-primary-600); }
@@ -1680,7 +1680,7 @@ onBeforeUnmount(() => {
   background: var(--bg-secondary);
   flex-shrink: 0;
   gap: 16px;
-  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--shadow-card);
   overflow-x: auto;
 }
 
@@ -1745,19 +1745,13 @@ onBeforeUnmount(() => {
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
   white-space: nowrap;
 }
 
 .toolbar-btn:hover:not(:disabled) {
   border-color: var(--color-primary-300);
   background: var(--bg-tertiary);
-  transform: translateY(-1px);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
-}
-
-.toolbar-btn:active:not(:disabled) {
-  transform: translateY(0);
 }
 
 .toolbar-btn:disabled {
@@ -1799,7 +1793,7 @@ onBeforeUnmount(() => {
   padding: 2px 6px;
   margin-left: 4px;
   background: rgba(255, 255, 255, 0.2);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   font-family: ui-monospace, SFMono-Regular, monospace;
   line-height: 1;
@@ -1853,7 +1847,7 @@ onBeforeUnmount(() => {
 }
 
 .dark-theme .editor-bottom-toolbar {
-  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-card);
 }
 
 /* 响应式 */

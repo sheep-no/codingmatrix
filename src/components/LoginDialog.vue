@@ -230,7 +230,7 @@
     padding: 32px;
     box-shadow: var(--shadow-overlay);
     color: var(--text-primary);
-    animation: modalSlideIn 0.3s ease-out;
+    animation: modalSlideIn var(--motion-base) ease-out;
   }
 
   @keyframes modalSlideIn {
@@ -308,9 +308,7 @@
     background: var(--bg-tertiary);
     color: var(--text-primary);
     font-size: 14px;
-    transition:
-      border-color 0.2s,
-      box-shadow 0.2s;
+    transition: border-color var(--motion-fast);
   }
 
   .input-group.has-toggle input {
@@ -349,8 +347,7 @@
 
   .input-group.focused input {
     border-color: var(--color-primary-500);
-    box-shadow: 0 0 0 3px rgba(var(--color-primary-rgb, 59, 130, 246), 0.2);
-    outline: none;
+    box-shadow: none;
   }
 
   .input-group label {
@@ -436,9 +433,7 @@
     font-size: 14px;
     font-weight: 500;
     cursor: pointer;
-    transition:
-      background 0.2s,
-      transform 0.1s;
+    transition: background var(--motion-fast), color var(--motion-fast);
   }
 
   .btn-cancel {
@@ -457,8 +452,7 @@
   }
 
   .btn-login:hover:not(:disabled) {
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(var(--color-primary-rgb, 59, 130, 246), 0.3);
+    background: var(--color-primary-600);
   }
 
   .btn-login:disabled {

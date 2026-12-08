@@ -963,12 +963,7 @@
   align-items: center;
   padding: 10px 8px;
   background: var(--bg-tertiary);
-  border-radius: 10px;
-  transition: transform 0.2s ease;
-}
-
-.stat-item:hover {
-  transform: translateY(-2px);
+  border-radius: var(--radius-card);
 }
 
 .stat-value {
@@ -1136,13 +1131,13 @@
   max-width: 800px;
   max-height: 80vh;
   overflow-y: auto;
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
-  animation: slide-in-up 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: var(--shadow-overlay);
+  animation: slide-in-up var(--motion-base) cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 @keyframes slide-in-up {
-  from { transform: translateY(20px) scale(0.95); opacity: 0; }
-  to { transform: translateY(0) scale(1); opacity: 1; }
+  from { transform: translateY(12px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
 }
 
 .modal-header {
@@ -1196,7 +1191,6 @@
 .upload-zone:hover {
   border-color: var(--primary);
   background: color-mix(in srgb, var(--primary), transparent 92%);
-  transform: translateY(-2px);
 }
 
 /* 设置区域 */
@@ -1238,8 +1232,6 @@
 }
 .setting-select:focus, .setting-input:focus {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary), transparent 85%);
-  outline: none;
 }
 .toggle-item {
   display: flex;
@@ -1264,9 +1256,6 @@
   text-align: center;
   border: 1px solid var(--border-color);
   transition: all 0.2s ease;
-}
-.learning-stat-card:hover {
-  transform: translateY(-2px);
 }
 .learning-stat-label { font-size: 13px; color: var(--text-secondary); font-weight: 500; }
 .learning-stat-value {
@@ -1297,9 +1286,6 @@
   border-radius: 12px;
   border: 1px solid var(--border-color);
   transition: all 0.2s ease;
-}
-.perf-stat-card:hover {
-  transform: translateY(-2px);
 }
 .perf-stat-label { font-size: 13px; color: var(--text-secondary); font-weight: 500; }
 .perf-stat-value {

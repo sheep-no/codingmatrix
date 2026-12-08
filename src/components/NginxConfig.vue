@@ -2264,7 +2264,6 @@
   .path-input:focus {
     outline: none;
     border-color: var(--color-primary);
-    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
   }
 
   .path-input::placeholder {
@@ -2290,8 +2289,7 @@
   .path-hint-btn:hover {
     background: var(--color-primary);
     color: white;
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+    box-shadow: var(--shadow-card);
   }
 
   .path-description {
@@ -2420,7 +2418,6 @@
   .wide-input:focus {
     outline: none;
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
   }
 
   .help-text {
@@ -2518,7 +2515,6 @@
     background: var(--bg-tertiary);
     border-color: var(--primary);
     color: var(--primary);
-    transform: translateY(-1px);
   }
 
   .close-btn {
@@ -2622,7 +2618,6 @@
   .form-group select:focus {
     outline: none;
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
   }
 
   .advanced-options {
@@ -2705,8 +2700,7 @@
 
   .action-btn:hover {
     background: linear-gradient(135deg, #5a67d8 0%, #6b4190 100%);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+    box-shadow: var(--shadow-card);
   }
 
   .config-content {
@@ -2787,8 +2781,7 @@
   .template-buttons button:hover {
     background: var(--primary);
     color: white;
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+    box-shadow: var(--shadow-card);
   }
 
   /* 滚动条样式 */

@@ -64,7 +64,11 @@
             :aria-expanded="item.expanded"
             @click="$emit('toggle-category', item.categoryName)"
           >
-            <span class="category-icon">{{ item.icon }}</span>
+            <span class="category-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M4 5a2 2 0 0 1 2-2h5l2 3h5a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5z" />
+              </svg>
+            </span>
             <span class="category-name">{{ item.name }}</span>
             <span class="category-count">({{ item.count }})</span>
             <span class="expand-icon">{{ item.expanded ? '▼' : '▶' }}</span>
@@ -77,7 +81,12 @@
             :aria-pressed="selectedPath === item.path"
             @click="$emit('select-file', { path: item.path })"
           >
-            <span class="file-icon">{{ getFileIcon(item.path) }}</span>
+            <span class="file-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
+                <path d="M14 3v6h6" />
+              </svg>
+            </span>
             <span class="file-name">{{ getFileName(item.path) }}</span>
           </button>
         </div>
@@ -185,12 +194,6 @@ function formatTime(timestamp) {
   if (diff < 3600000) return `${Math.floor(diff / 60000)} 分钟前`
   if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`
   return new Date(timestamp).toLocaleDateString()
-}
-
-function getFileIcon(filePath) {
-  const ext = filePath.split('.').pop().toLowerCase()
-  const iconMap = { vue: '📄', jsx: '⚛', tsx: '⚛', js: '📜', ts: '📜', py: '🐍', java: '☕', go: '🔵', html: '🌐', css: '🎨', json: '📋', md: '📝' }
-  return iconMap[ext] || '📄'
 }
 
 function getFileName(filePath) {
@@ -375,7 +378,17 @@ function getFileName(filePath) {
   cursor: pointer;
 }
 .category-header:hover { background: var(--surface-subtle); }
-.category-icon { font-size: 12px; }
+.category-icon,
+.file-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+.category-icon svg,
+.file-icon svg {
+  width: 14px;
+  height: 14px;
+}
 .category-name { flex: 1; }
 .category-count { font-size: 12px; color: var(--text-tertiary); }
 .expand-icon { font-size: 12px; color: var(--text-tertiary); }
@@ -395,6 +408,5 @@ function getFileName(filePath) {
 }
 .file-item:hover { background: var(--surface-subtle); }
 .file-item.selected { background: color-mix(in srgb, var(--primary), transparent 90%); color: var(--primary); }
-.file-icon { font-size: 12px; }
 .file-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

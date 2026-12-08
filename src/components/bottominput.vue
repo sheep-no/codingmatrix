@@ -19,7 +19,24 @@
 
     <div class="input-content" :class="{ collapsed: isCollapsed }">
       <!-- 配置选项区域 -->
-      <div v-if="showConfig" class="config-panel" role="group" aria-label="输入配置">
+      <div
+        v-if="showConfig"
+        id="composer-config-panel"
+        class="config-panel"
+        role="dialog"
+        aria-label="输入设置"
+      >
+        <div class="config-panel-header">
+          <div>
+            <strong>输入设置</strong>
+            <span>模型、联网与推理偏好</span>
+          </div>
+          <button class="config-panel-close" type="button" aria-label="关闭输入设置" @click="showConfig = false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </div>
         <div class="config-row">
           <!-- 深度思考开关 -->
           <label class="config-item" :class="{ on: useReasoning }">
@@ -153,17 +170,19 @@
         <button
           class="config-toggle"
           :class="{ active: showConfig }"
-          :aria-label="'配置' + (showConfig ? '，已展开' : '，已收起')"
+          :aria-label="'设置' + (showConfig ? '，已展开' : '，已收起')"
           :aria-expanded="showConfig"
-          title="配置"
+          aria-controls="composer-config-panel"
+          title="设置"
           @click="showConfig = !showConfig"
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />
             <path
               d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"
             />
           </svg>
+          <span class="config-toggle-label">设置</span>
         </button>
 
         <!-- 文件上传按钮 -->
@@ -774,22 +793,21 @@
     background: color-mix(in srgb, var(--bg-secondary) 88%, transparent);
     padding: 14px 16px 12px;
     border: 1px solid var(--control-border);
-    border-radius: 22px;
-    box-shadow: 0 18px 40px color-mix(in srgb, var(--text-primary) 8%, transparent);
+    border-radius: var(--radius-dialog);
+    box-shadow: var(--shadow-card);
     backdrop-filter: blur(12px);
     display: flex;
     flex-direction: column;
     gap: 10px;
     max-width: 900px;
     margin: 0 auto;
-    transition: border-color 0.2s, box-shadow 0.2s;
+    transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
     max-height: 48dvh;
     overflow-y: auto;
   }
 
   .bottom-input-container:focus-within {
     border-color: color-mix(in srgb, var(--accent-primary) 55%, var(--control-border));
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 18%, transparent);
   }
 
   /* 折叠状态 */
@@ -800,7 +818,7 @@
     min-height: 44px;
     min-width: 44px;
     overflow: visible;
-    border-radius: 14px;
+    border-radius: var(--radius-control);
   }
 
   /* 展开按钮（折叠时显示） */
@@ -809,15 +827,15 @@
     height: 44px;
     background: var(--bg-secondary);
     border: 1px solid var(--border-color);
-    border-radius: 14px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: background var(--motion-fast), color var(--motion-fast), border-color var(--motion-fast);
     position: relative;
     z-index: 10;
-    box-shadow: var(--shadow-md);
+    box-shadow: var(--shadow-card);
   }
 
   .expand-btn svg {
@@ -828,8 +846,6 @@
 
   .expand-btn:hover {
     background: var(--bg-tertiary);
-    transform: scale(1.08);
-    box-shadow: var(--shadow-lg);
   }
 
   /* 输入内容区域 */
@@ -838,9 +854,7 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    transition:
-      opacity 0.3s ease,
-      transform 0.3s ease;
+    transition: opacity var(--motion-fast), transform var(--motion-fast);
   }
 
   .input-content.collapsed {
@@ -853,8 +867,56 @@
     border-radius: 0;
     padding: 0 2px;
     border: 0;
-    animation: slideDown 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    animation: slideDown var(--motion-base);
     box-shadow: none;
+  }
+
+  .config-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 10px;
+  }
+
+  .config-panel-header > div {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .config-panel-header strong {
+    font-size: 14px;
+    color: var(--text-primary);
+  }
+
+  .config-panel-header span {
+    font-size: 12px;
+    color: var(--text-tertiary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .config-panel-close {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    border: 1px solid var(--control-border);
+    border-radius: var(--radius-control);
+    background: var(--bg-primary);
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .config-panel-close svg {
+    width: 16px;
+    height: 16px;
   }
 
   @keyframes slideDown {
@@ -885,7 +947,7 @@
     border-radius: 999px;
     background: color-mix(in srgb, var(--bg-primary) 70%, transparent);
     cursor: pointer;
-    transition: border-color 0.2s, background 0.2s, color 0.2s;
+    transition: border-color var(--motion-fast), background var(--motion-fast), color var(--motion-fast);
   }
 
   .config-item.on {
@@ -1020,13 +1082,10 @@
     background: var(--accent-primary);
     border-color: var(--accent-primary);
     color: #ffffff;
-    box-shadow: 0 2px 4px rgba(37, 99, 235, 0.3);
   }
 
   .send-btn:not(:disabled):hover {
     background: var(--accent-primary-hover);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 8px rgba(37, 99, 235, 0.4);
   }
 
   .send-btn:disabled {
@@ -1056,7 +1115,7 @@
      height: 40px;
      background: var(--status-danger);
     border: none;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -1064,7 +1123,6 @@
      transition: all var(--motion-fast);
     animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
     flex-shrink: 0;
-    box-shadow: 0 2px 4px rgba(239, 68, 68, 0.3);
   }
 
   @keyframes pulse {
@@ -1079,8 +1137,6 @@
 
   .stop-btn:hover {
      background: color-mix(in srgb, var(--status-danger) 85%, black);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 8px rgba(239, 68, 68, 0.4);
   }
 
    .stop-btn .stop-icon {
@@ -1093,17 +1149,27 @@
   /* 配置开关按钮 */
   .config-toggle {
     order: 1;
-    width: 40px;
+    width: auto;
+    min-width: 40px;
     height: 40px;
+    padding: 0 10px;
     background: var(--bg-tertiary);
     border: none;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.2s ease;
+    gap: 6px;
+    transition: background var(--motion-fast), color var(--motion-fast);
     z-index: 10;
+  }
+
+  .config-toggle-label {
+    display: none;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
   }
 
   .config-toggle svg {
@@ -1137,7 +1203,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.2s ease;
+    transition: background var(--motion-fast), color var(--motion-fast);
     z-index: 10;
   }
 
@@ -1167,7 +1233,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.2s ease;
+    transition: background var(--motion-fast), color var(--motion-fast);
     z-index: 10;
   }
 
@@ -1219,8 +1285,8 @@
     .bottom-input-container {
       max-width: 100%;
       padding: 10px;
-      border-top-left-radius: 16px;
-      border-top-right-radius: 16px;
+      border-top-left-radius: var(--radius-dialog);
+      border-top-right-radius: var(--radius-dialog);
     }
 
     .config-panel {
@@ -1262,9 +1328,25 @@
       padding: 12px;
       overflow-y: auto;
       border: 1px solid var(--control-border);
-      border-radius: 12px;
+      border-radius: var(--radius-dialog);
       background: var(--bg-primary);
       box-shadow: var(--shadow-overlay);
+    }
+
+    .config-toggle {
+      padding-inline: 10px;
+    }
+
+    .config-toggle-label {
+      display: inline;
+    }
+
+    .config-panel-header {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      padding-bottom: 8px;
+      background: var(--bg-primary);
     }
 
     .config-row {

@@ -50,9 +50,25 @@ button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
+summary:focus-visible,
+a:focus-visible,
+[role='button']:focus-visible,
+[role='menuitem']:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid var(--control-border-focus);
-  outline-offset: 2px;
+  outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, #3b82f6) !important;
+  outline-offset: var(--focus-ring-offset, 2px) !important;
+}
+
+button,
+[role='button'],
+[role='menuitem'],
+a,
+summary,
+input,
+select,
+textarea {
+  transition-duration: 150ms !important;
+  transition-timing-function: ease !important;
 }
 
 /* 线性图标统一为 1.5px 描边，保留状态勾选等刻意加粗的图标。 */
@@ -548,16 +564,6 @@ button:disabled,
   }
 }
 
-@keyframes bounce {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-4px);
-  }
-}
-
 /* ========================================
    动画工具类
    ======================================== */
@@ -583,10 +589,6 @@ button:disabled,
 .animate-spin {
   animation: spin 1s linear infinite;
 }
-.animate-bounce {
-  animation: bounce 1s ease-in-out infinite;
-}
-
 /* ========================================
    响应式断点
    ======================================== */
@@ -648,8 +650,9 @@ button:disabled,
 }
 
 .btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--color-primary-200, #bfdbfe);
+  outline: var(--focus-ring-width, 2px) solid var(--focus-ring-color, #3b82f6);
+  outline-offset: var(--focus-ring-offset, 2px);
+  box-shadow: none;
 }
 
 .btn:active {
@@ -676,13 +679,11 @@ button:disabled,
 }
 
 .btn-primary:hover:not(:disabled) {
-  box-shadow: var(--shadow-md, 0 4px 6px -1px rgba(0, 0, 0, 0.1));
-  transform: translateY(-1px);
+  box-shadow: var(--shadow-card);
 }
 
 .btn-primary:active:not(:disabled) {
-  transform: translateY(0);
-  box-shadow: var(--shadow-sm, 0 1px 3px 0 rgba(0, 0, 0, 0.1));
+  box-shadow: var(--shadow-card);
 }
 
 .btn-secondary {
@@ -702,8 +703,7 @@ button:disabled,
 }
 
 .btn-success:hover:not(:disabled) {
-  box-shadow: var(--shadow-md, 0 4px 6px -1px rgba(0, 0, 0, 0.1));
-  transform: translateY(-1px);
+  box-shadow: var(--shadow-card);
 }
 
 .btn-warning {
@@ -712,8 +712,7 @@ button:disabled,
 }
 
 .btn-warning:hover:not(:disabled) {
-  box-shadow: var(--shadow-md, 0 4px 6px -1px rgba(0, 0, 0, 0.1));
-  transform: translateY(-1px);
+  box-shadow: var(--shadow-card);
 }
 
 .btn-danger {
@@ -722,8 +721,7 @@ button:disabled,
 }
 
 .btn-danger:hover:not(:disabled) {
-  box-shadow: var(--shadow-md, 0 4px 6px -1px rgba(0, 0, 0, 0.1));
-  transform: translateY(-1px);
+  box-shadow: var(--shadow-card);
 }
 
 .btn-ghost {

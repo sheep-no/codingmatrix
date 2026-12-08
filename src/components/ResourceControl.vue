@@ -768,13 +768,14 @@
                 critical: memoryStats.recommendations.env_critical
               }"
             >
-              <span class="advice-icon">{{
-                memoryStats.recommendations.env_critical
-                  ? '🔴'
-                  : memoryStats.recommendations.env_warning
-                    ? '🟡'
-                    : '🟢'
-              }}</span>
+              <span
+                class="advice-icon"
+                :class="{
+                  critical: memoryStats.recommendations.env_critical,
+                  warning: memoryStats.recommendations.env_warning
+                }"
+                aria-hidden="true"
+              ></span>
               <span>{{ memoryStats.recommendations.suggestions[0] }}</span>
             </div>
           </div>
@@ -1688,7 +1689,6 @@
   .config-select:focus {
     outline: none;
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
   }
 
   .config-input:disabled,
@@ -1907,8 +1907,7 @@
   }
 
   .save-btn:hover:not(:disabled) {
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+    box-shadow: var(--shadow-card);
   }
 
   .save-btn:disabled {
@@ -2054,6 +2053,14 @@
 
   .advice-item.critical {
     color: var(--danger);
+  }
+
+  .advice-icon {
+    width: 8px;
+    height: 8px;
+    flex-shrink: 0;
+    border-radius: var(--radius-pill);
+    background: currentColor;
   }
 
   .backup-actions {
@@ -2304,7 +2311,6 @@
   .config-input-small:focus {
     outline: none;
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
   }
 
   .rate-limit-stats {

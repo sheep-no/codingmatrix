@@ -632,7 +632,7 @@ watch(activeTab, tab => {
 .page-header p { margin: 6px 0 0; color: var(--content-secondary); }
 .back, .tabs button, button { min-height: 40px; border: 1px solid var(--control-border); border-radius: 8px; padding: 8px 14px; background: var(--surface-subtle); color: inherit; cursor: pointer; transition: background var(--motion-fast), border-color var(--motion-fast), color var(--motion-fast); }
 .back:hover, .tabs button:hover, button:hover:not(:disabled) { border-color: var(--control-border-focus); color: var(--accent-primary); }
-.back:focus-visible, .tabs button:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent-primary) 35%, transparent); outline-offset: 2px; }
+.back:focus-visible, .tabs button:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 .back:disabled, button:disabled { cursor: not-allowed; opacity: 0.55; }
 .capability-layout { max-width: 1100px; margin: auto; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; align-items: start; }
 .tabs { display: flex; flex-direction: column; gap: 8px; }
@@ -640,7 +640,7 @@ watch(activeTab, tab => {
 .tabs button span { display: block; font-weight: 600; }
 .tabs button small { display: block; margin-top: 6px; color: var(--content-secondary); font-size: 12px; line-height: 1.5; overflow-wrap: break-word; }
 .panel-content { min-width: 0; }
-.panel-content:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 4px; border-radius: 12px; }
+.panel-content:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; border-radius: 12px; }
 .panel-description { color: var(--content-secondary); font-size: 14px; line-height: 1.7; margin: 10px 0 24px; }
 .permission-notice { border: 1px solid var(--control-border); border-radius: 12px; padding: 20px; background: var(--surface-subtle); }
 .permission-notice strong { display: block; margin-bottom: 8px; }

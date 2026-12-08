@@ -1629,7 +1629,6 @@
   .import-btn:hover,
   .export-btn:hover {
     background: rgba(255, 255, 255, 0.25);
-    transform: translateY(-1px);
   }
 
   .close-btn {
@@ -1760,8 +1759,7 @@
 
   .add-service-btn:hover {
     background: #047857;
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+    box-shadow: var(--shadow-card);
   }
 
   .apply-template-btn {
@@ -1831,7 +1829,6 @@
 
   .template-buttons button:hover {
     background: rgba(255, 255, 255, 0.25);
-    transform: translateY(-2px);
   }
 
   /* 服务卡片 */
@@ -1853,8 +1850,7 @@
 
   .service-card:hover {
     border-color: var(--primary);
-    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.15);
-    transform: translateY(-2px);
+    box-shadow: var(--shadow-card);
   }
 
   .service-card.dragging {
@@ -2104,7 +2100,6 @@
   .form-group select:focus {
     outline: none;
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
   }
 
   .wide-input {
@@ -2518,8 +2513,7 @@
 
   .action-btn:hover {
     background: linear-gradient(135deg, #5a67d8 0%, #6b4190 100%);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+    box-shadow: var(--shadow-card);
   }
 
   .config-content {

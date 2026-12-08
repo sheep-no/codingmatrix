@@ -72,6 +72,7 @@
           :generated-files="generatedFiles"
           :tool-events="workspace.toolEvents"
           :pipeline-mode="workspace.pipelineMode"
+          :recent-projects="recentProjects"
           @select-decision="(id, label) => workspace.decisionAnswers[id] = label"
           @select-file="selectFile"
           @use-default="(id) => { const d = workspace.pendingDecisions.find(x => x.id === id); if (d?.default) workspace.decisionAnswers[id] = d.default }"
@@ -79,6 +80,7 @@
           @clear-thinking="workspace.thinkingMessages = []"
           @clear-steps="workspace.executionDetails = []"
           @clear-logs="workspace.logs = []"
+          @open-project="doSwitchSession"
         />
         <TaskFeedbackPanel
           class="agent-task-feedback"
@@ -277,6 +279,9 @@ const goToGithubConfig = () => {
 // ========== Unwrapped values ==========
 const sessionId = computed(() => session.currentSessionId)
 const sessionHistory = computed(() => session.sessionHistory)
+const recentProjects = computed(() =>
+  sessionHistory.value.filter(item => item.id !== session.currentSessionId).slice(0, 3)
+)
 const projectPrompt = computed(() => session.projectPrompt)
 const generatedFiles = computed(() => files.generatedFiles || [])
 const isGenerating = computed(() => generation.isGenerating)

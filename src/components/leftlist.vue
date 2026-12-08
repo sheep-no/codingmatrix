@@ -169,16 +169,7 @@
       </div>
       <div v-else class="user-info">
         <div class="user-avatar" aria-hidden="true">
-          <svg
-            class="avatar-icon-svg"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-          >
-            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-            <circle cx="12" cy="7" r="4"></circle>
-          </svg>
+          <span>{{ (userStore.username || 'U').charAt(0).toUpperCase() }}</span>
         </div>
         <div class="user-details">
           <span class="username">{{ userStore.username }}</span>
@@ -1845,14 +1836,15 @@
     width: 40px;
     height: 40px;
     border-radius: 50%;
-    background: linear-gradient(135deg, var(--teal) 0%, var(--primary-hover) 100%);
+    background: var(--accent-primary);
     display: flex;
     align-items: center;
     justify-content: center;
     color: white;
-    font-size: 18px;
+    font-size: 14px;
+    font-weight: 700;
     flex-shrink: 0;
-    box-shadow: var(--shadow-md);
+    box-shadow: var(--shadow-card);
     border: 2px solid white;
   }
 
@@ -2359,14 +2351,15 @@
     width: 38px;
     height: 38px;
     border-radius: 50%;
-    background: linear-gradient(135deg, var(--color-primary-500), var(--primary-hover));
+    background: var(--accent-primary);
     display: flex;
     align-items: center;
     justify-content: center;
     color: white;
-    font-size: 18px;
+    font-size: 14px;
+    font-weight: 700;
     flex-shrink: 0;
-    box-shadow: var(--shadow-sm);
+    box-shadow: var(--shadow-card);
   }
 
   .user-details {

@@ -806,5 +806,5 @@ onMounted(async () => {
   .preview-panel { min-height: 420px; }
   .preview-placeholder { min-height: 320px; height: auto; text-align: center; line-height: 1.6; }
 }
-button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 3px; }
+button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 </style>

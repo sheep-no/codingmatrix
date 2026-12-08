@@ -104,7 +104,7 @@ onMounted(() => {
 .tab.active { color: #409eff; border-bottom-color: #409eff; font-weight: 600; }
 .tab-icon { width: 18px; height: 18px; }
 .settings-content { min-width: 0; background: var(--bg-primary); border-radius: 12px; box-shadow: var(--shadow-sm, 0 2px 12px rgba(0, 0, 0, 0.1)); }
-.tab:focus-visible, .settings-content:focus-visible { outline: 2px solid var(--color-primary, #409eff); outline-offset: 3px; }
+.tab:focus-visible, .settings-content:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 @media (max-width: 600px) {
   .settings-page { padding: 20px 16px; }
   .page-title { font-size: 22px; margin-bottom: 18px; }

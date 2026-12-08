@@ -167,7 +167,7 @@ onBeforeUnmount(() => document.removeEventListener('click', handleClickOutside))
   transition: all 0.15s;
 }
 .topbar-btn:hover { background: var(--surface-subtle); color: var(--content-primary); }
-.topbar-btn:focus-visible { outline: 3px solid color-mix(in srgb, var(--control-border-focus) 45%, transparent); outline-offset: 2px; }
+.topbar-btn:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 .topbar-more { position: relative; }
 .topbar-dropdown {
   position: absolute;

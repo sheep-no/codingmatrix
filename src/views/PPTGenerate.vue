@@ -1788,7 +1788,7 @@ onUnmounted(() => {
   gap: 6px;
   padding: 6px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-tertiary);
   color: var(--text-primary);
   cursor: pointer;
@@ -1892,7 +1892,7 @@ onUnmounted(() => {
   gap: 8px;
   margin: 0;
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-primary);
   color: var(--text-secondary);
   font-size: 12px;
@@ -1916,7 +1916,7 @@ onUnmounted(() => {
 .form-group textarea {
   padding: 10px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-tertiary);
   color: var(--text-primary);
   font-size: 14px;
@@ -1953,11 +1953,11 @@ onUnmounted(() => {
   border-radius: 12px;
   overflow: hidden;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all var(--motion-fast);
 }
 
-.template-card:hover { border-color: var(--color-primary); transform: translateY(-1px); }
-.template-card.selected { border-color: var(--color-primary); box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.2); }
+.template-card:hover { border-color: var(--color-primary); }
+.template-card.selected { border-color: var(--color-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 22%, transparent); }
 .template-card.selected::after {
   content: '✓';
   position: absolute;
@@ -1974,7 +1974,7 @@ onUnmounted(() => {
   color: var(--color-primary-600);
   font-size: 13px;
   font-weight: 700;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
+  box-shadow: var(--shadow-card);
 }
 .template-card:disabled { cursor: default; }
 .template-auto { display: flex; width: 100%; padding: 10px 12px; }
@@ -2060,7 +2060,7 @@ onUnmounted(() => {
 .option-select {
   padding: 4px 8px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   font-size: 13px;
   background: var(--bg-primary);
   color: var(--text-primary);
@@ -2088,7 +2088,7 @@ onUnmounted(() => {
   gap: 12px;
   padding: 14px;
   border: 1px solid var(--border-color);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: var(--bg-tertiary);
 }
 
@@ -2123,7 +2123,7 @@ onUnmounted(() => {
 .outline-slide-actions button {
   padding: 5px 8px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-secondary);
   color: var(--text-primary);
   font-size: 12px;
@@ -2165,7 +2165,7 @@ onUnmounted(() => {
   color: var(--text-secondary);
   background: rgba(59, 130, 246, 0.08);
   border: 1px solid rgba(59, 130, 246, 0.25);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
 }
 
 .outline-board {
@@ -2217,7 +2217,7 @@ onUnmounted(() => {
   align-self: flex-start;
   padding: 7px 14px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-secondary);
   color: var(--text-primary);
   font-size: 13px;
@@ -2255,7 +2255,7 @@ onUnmounted(() => {
 .generation-slide-list li.current {
   border-color: var(--color-primary);
   color: var(--text-primary);
-  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.25);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 22%, transparent);
 }
 
 .stage-list li.done,
@@ -2302,7 +2302,7 @@ onUnmounted(() => {
   box-sizing: border-box;
   padding: 8px 9px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-primary);
   color: var(--text-primary);
   font: inherit;
@@ -2370,10 +2370,10 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  transition: all 0.2s;
+  transition: all var(--motion-fast);
 }
 
-.generate-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3); }
+.generate-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--color-primary) 88%, #000); }
 .generate-btn:disabled { background: var(--border-color); cursor: not-allowed; }
 
 .loading-spinner {
@@ -2535,12 +2535,11 @@ onUnmounted(() => {
   text-decoration: none;
   font-size: 14px;
   font-weight: 500;
-  transition: all 0.2s;
+  transition: all var(--motion-fast);
 }
 
 .download-link:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+  background: color-mix(in srgb, var(--color-primary) 88%, #000);
 }
 
 .preview-btn, .modify-btn {
@@ -2552,7 +2551,7 @@ onUnmounted(() => {
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all var(--motion-fast);
 }
 
 .preview-btn:hover, .modify-btn:hover {
@@ -2575,7 +2574,7 @@ onUnmounted(() => {
   padding: 20px;
   text-align: center;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all var(--motion-fast);
   background: var(--bg-tertiary);
 }
 
@@ -2613,7 +2612,7 @@ onUnmounted(() => {
   background: none;
   color: var(--text-tertiary);
   cursor: pointer;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 .remove-file:hover { color: #ef4444; background: rgba(239,68,68,0.1); }
@@ -2635,12 +2634,12 @@ onUnmounted(() => {
   gap: 6px;
   padding: 6px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-tertiary);
   color: var(--text-primary);
   font-size: 13px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all var(--motion-fast);
 }
 
 .header-btn:hover { border-color: var(--color-primary); }
@@ -2664,7 +2663,7 @@ onUnmounted(() => {
   background: var(--bg-secondary);
   display: flex;
   flex-direction: column;
-  box-shadow: -4px 0 20px rgba(0,0,0,0.2);
+  box-shadow: var(--shadow-overlay);
 }
 
 .history-panel-header {
@@ -2697,7 +2696,7 @@ onUnmounted(() => {
 .history-refresh-btn {
   padding: 5px 10px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-primary);
   color: var(--text-secondary);
   font-size: 12px;
@@ -2744,7 +2743,7 @@ onUnmounted(() => {
   background: none;
   color: var(--text-secondary);
   cursor: pointer;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 .close-btn:hover { background: var(--bg-tertiary); }
@@ -2838,20 +2837,20 @@ onUnmounted(() => {
 .history-action-btn {
   padding: 4px 10px;
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--bg-primary);
   color: var(--text-primary);
   font-size: 12px;
   cursor: pointer;
   text-decoration: none;
-  transition: all 0.2s;
+  transition: all var(--motion-fast);
 }
 
 .history-action-btn:hover { border-color: var(--color-primary); }
 .history-action-btn.delete { color: #ef4444; border-color: #fca5a5; }
 .history-action-btn.delete:hover { background: rgba(239,68,68,0.1); }
  .history-action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 .file-details { min-width: 0; }
 .file-name { overflow-wrap: anywhere; }
 @media (max-width: 900px) {

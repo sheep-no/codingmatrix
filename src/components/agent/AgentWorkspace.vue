@@ -277,7 +277,12 @@
     <!-- Test Results -->
     <div v-if="testResults" class="info-section test-results-section">
       <div class="section-header">
-        <span class="section-icon">🧪</span>
+        <span class="section-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4A2 2 0 0 0 19 18l-5-9V3" />
+            <path d="M7.5 14h9" />
+          </svg>
+        </span>
         <span class="section-title">测试结果</span>
       </div>
       <div class="section-body">
@@ -308,7 +313,12 @@
     <!-- Validation Results -->
     <div v-if="validationResults" class="info-section validation-results-section">
       <div class="section-header">
-        <span class="section-icon">✅</span>
+        <span class="section-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="12" cy="12" r="9" />
+            <path d="m8 12 2.5 2.5L16 9" />
+          </svg>
+        </span>
         <span class="section-title">验证结果</span>
       </div>
       <div class="section-body">
@@ -344,6 +354,34 @@
         <li><span>02</span><strong>跟进执行</strong><small>查看进度与决策</small></li>
         <li><span>03</span><strong>查看产物</strong><small>预览和下载文件</small></li>
       </ol>
+      <div v-if="recentProjects.length > 0" class="recent-projects">
+        <div class="recent-projects-header">
+          <span>最近项目</span>
+          <small>继续上次的进度</small>
+        </div>
+        <div class="recent-projects-grid">
+          <button
+            v-for="project in recentProjects"
+            :key="project.id"
+            type="button"
+            class="recent-project"
+            @click="$emit('open-project', project.id)"
+          >
+            <span class="recent-project-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M4 5a2 2 0 0 1 2-2h5l2 3h5a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5z" />
+              </svg>
+            </span>
+            <span class="recent-project-copy">
+              <strong>{{ projectTitle(project) }}</strong>
+              <small>{{ project.filesCount || 0 }} 个文件 · {{ projectTime(project.timestamp) }}</small>
+            </span>
+            <svg class="recent-project-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -364,10 +402,11 @@ const props = defineProps({
   validationResults: { type: Object, default: null },
   generatedFiles: { type: Array, default: () => [] },
   toolEvents: { type: Array, default: () => [] },
-  pipelineMode: { type: Object, default: null }
+  pipelineMode: { type: Object, default: null },
+  recentProjects: { type: Array, default: () => [] }
 })
 
-defineEmits(['select-decision', 'use-default', 'submit-decision', 'clear-thinking', 'clear-steps', 'clear-logs', 'select-file'])
+defineEmits(['select-decision', 'use-default', 'submit-decision', 'clear-thinking', 'clear-steps', 'clear-logs', 'select-file', 'open-project'])
 
 const expandedStages = reactive({})
 const mergedExpanded = reactive({ thinking: true, steps: false, logs: false })
@@ -484,6 +523,21 @@ function formatTime(ts) {
   const numeric = Number(ts)
   const millis = Number.isFinite(numeric) && numeric > 0 && numeric < 1e12 ? numeric * 1000 : numeric
   return new Date(millis || ts).toLocaleTimeString()
+}
+
+function projectTitle(project) {
+  const text = String(project?.prompt || project?.requirement || '').trim()
+  if (text) return text.length > 24 ? `${text.slice(0, 24)}...` : text
+  return { create: '新建项目', modify: '修改项目', history: '历史项目' }[project?.mode] || '未命名项目'
+}
+
+function projectTime(timestamp) {
+  if (!timestamp) return ''
+  const diff = Date.now() - Number(timestamp)
+  if (diff < 60000) return '刚刚'
+  if (diff < 3600000) return `${Math.floor(diff / 60000)} 分钟前`
+  if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`
+  return new Date(Number(timestamp)).toLocaleDateString()
 }
 
 function formatDuration(seconds) {
@@ -1026,7 +1080,8 @@ watch(
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border-color);
 }
-.section-icon { font-size: 14px; }
+.section-icon { display: inline-flex; flex-shrink: 0; color: var(--text-secondary); }
+.section-icon svg { width: 16px; height: 16px; }
 .section-title { font-size: 13px; font-weight: 500; color: var(--text-primary); }
 .section-body { padding: 12px 14px; }
 
@@ -1094,7 +1149,7 @@ watch(
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 32px 24px;
+  padding: 24px 20px;
   color: var(--text-tertiary);
   flex: 1;
   text-align: center;
@@ -1102,43 +1157,130 @@ watch(
   width: 100%;
   margin: auto;
 }
-.empty-icon { margin-bottom: 20px; color: var(--primary); padding: 16px; border: 1px solid var(--border-color); border-radius: 20px; background: var(--bg-primary); }
+.empty-icon { margin-bottom: 12px; color: var(--primary); padding: 10px; border: 1px solid var(--border-color); border-radius: var(--radius-card); background: var(--bg-primary); }
+.empty-icon svg { display: block; width: 40px; height: 40px; }
 .empty-eyebrow { font-size: 12px; letter-spacing: 0.12em; color: var(--text-secondary); }
-.empty-title { font-size: clamp(20px, 2.2vw, 28px); line-height: 36px; font-weight: 600; letter-spacing: -0.03em; margin: 12px 0; color: var(--text-primary); }
+.empty-title { font-size: clamp(20px, 2.2vw, 26px); line-height: 32px; font-weight: 600; letter-spacing: -0.03em; margin: 8px 0; color: var(--text-primary); }
 .empty-text { font-size: 14px; line-height: 22px; margin: 0; color: var(--text-secondary); }
-.empty-guide { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; width: 100%; list-style: none; padding: 20px 0 0; margin: 24px 0 0; border-top: 1px solid var(--border-color); text-align: left; }
-.empty-guide li { display: flex; flex-direction: column; gap: 8px; }
+.empty-guide { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; width: 100%; list-style: none; padding: 14px 0 0; margin: 16px 0 0; border-top: 1px solid var(--border-color); text-align: left; }
+.empty-guide li { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .empty-guide li > span { font-size: 12px; color: var(--primary); font-variant-numeric: tabular-nums; }
 .empty-guide strong { font-size: 13px; color: var(--text-primary); font-weight: 500; }
 .empty-guide small { font-size: 12px; color: var(--text-secondary); }
+
+.recent-projects {
+  width: 100%;
+  margin-top: 16px;
+  text-align: left;
+}
+.recent-projects-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.recent-projects-header span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.recent-projects-header small {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.recent-projects-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.recent-project {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  text-align: left;
+  transition: border-color var(--motion-fast), background var(--motion-fast), color var(--motion-fast);
+}
+.recent-project:hover {
+  border-color: var(--control-border-focus);
+  background: var(--surface-app);
+  color: var(--text-primary);
+}
+.recent-project-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--primary);
+}
+.recent-project-icon svg,
+.recent-project-arrow {
+  width: 16px;
+  height: 16px;
+}
+.recent-project-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.recent-project-copy strong,
+.recent-project-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recent-project-copy strong {
+  font-size: 12px;
+  font-weight: 500;
+  color: currentColor;
+}
+.recent-project-copy small {
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+.recent-project-arrow {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
 @media (max-width: 600px) {
-  .empty-guide { grid-template-columns: 1fr; }
+  .recent-project-arrow { display: none; }
 }
 @media (max-width: 480px) {
-  .empty-state { padding: 10px; justify-content: flex-start; }
-  .empty-icon { margin-bottom: 6px; padding: 8px; }
-  .empty-icon svg { width: 36px; height: 36px; }
-  .empty-title { margin: 4px 0; font-size: 20px; }
-  .empty-text { font-size: 13px; line-height: 1.5; }
+  .empty-state { padding: 8px; justify-content: flex-start; }
+  .empty-icon { display: none; }
+  .empty-title { margin: 4px 0; font-size: 18px; line-height: 24px; }
+  .empty-text { font-size: 12px; line-height: 18px; }
   .empty-guide {
-    display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
     width: 100%;
-    margin-top: 10px;
-    padding: 8px 0 4px;
+    margin-top: 8px;
+    padding: 8px 0 0;
   }
   .empty-guide li {
     min-width: 0;
-    flex-direction: column;
     align-items: flex-start;
     gap: 4px;
     padding: 6px 8px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: var(--surface-subtle);
   }
   .empty-guide strong { font-size: 12px; line-height: 1.3; }
   .empty-guide small { display: none; }
+  .recent-projects { margin-top: 10px; }
+  .recent-projects-header { margin-bottom: 6px; }
+  .recent-projects-header small { display: none; }
+  .recent-projects-grid { gap: 6px; }
+  .recent-project { min-height: 40px; padding: 6px 8px; }
+  .recent-project-icon { display: none; }
+  .recent-project-copy small { display: none; }
   .stage-header { flex-wrap: wrap; }
   .thinking-header { flex-wrap: wrap; }
   .progress-eta { flex-basis: 100%; }

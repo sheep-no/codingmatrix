@@ -1020,7 +1020,7 @@
   .image-generate-page { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface-app); color: var(--content-primary); }
   .image-generate-page *, .image-generate-page *::before, .image-generate-page *::after { box-sizing: border-box; }
   .header-title h1 { margin: 0; font: inherit; }
-  button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
+  button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
   button:disabled { cursor: not-allowed; opacity: 0.5; }
   .selected-file { overflow-wrap: anywhere; color: var(--text-secondary); font-size: 12px; }
   .advanced-options { display: block; }
@@ -1169,7 +1169,7 @@
     padding: 24px;
     text-align: center;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: border-color var(--motion-fast), background var(--motion-fast);
   }
 
   .upload-area:hover { border-color: var(--accent-primary); background: var(--primary-50); }
@@ -1181,7 +1181,7 @@
   .upload-hint { font-size: 12px; }
 
   .file-input { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
-  .upload-area:focus-within { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
+  .upload-area:focus-within { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 
   .style-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 
@@ -1196,14 +1196,13 @@
     border: 1px solid var(--border-color);
     border-radius: 8px;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: border-color var(--motion-fast), background var(--motion-fast);
   }
 
   .style-card:hover { background: var(--hover-bg); }
   .style-card.selected {
     border-color: var(--accent-primary);
     background: var(--primary-100);
-    box-shadow: 0 0 0 1px var(--accent-primary);
   }
 
   .style-preview {
@@ -1212,7 +1211,7 @@
     align-items: center;
     justify-content: center;
     aspect-ratio: 4 / 3;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     margin-bottom: 8px;
     overflow: hidden;
   }
@@ -1270,7 +1269,7 @@
     width: 24px;
     height: 24px;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     background: var(--hover-bg);
     color: var(--text-secondary);
     cursor: pointer;
@@ -1286,7 +1285,7 @@
     padding: 8px;
     background: var(--bg-tertiary);
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     color: var(--text-primary);
     font-size: 13px;
   }
@@ -1306,7 +1305,7 @@
     cursor: pointer;
   }
 
-  .btn-generate:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 20px var(--shadow-color); }
+  .btn-generate:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-primary) 88%, #000); }
   .btn-generate:disabled { opacity: 0.5; cursor: not-allowed; }
 
   .loading-spinner { width: 20px; height: 20px; }
@@ -1330,7 +1329,7 @@
   .btn-inline-retry,
   .btn-retry {
     border: 1px solid currentColor;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     background: transparent;
     color: inherit;
     font-size: 12px;
@@ -1436,7 +1435,7 @@
     padding: 12px;
     background: #182329;
     opacity: 1;
-    transition: opacity 0.2s;
+    transition: opacity var(--motion-fast);
   }
 
   .btn-icon {
@@ -1464,7 +1463,7 @@
   .btn-clear {
     padding: 6px 12px;
     border: 1px solid rgba(239, 68, 68, 0.3);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     background: transparent;
     color: var(--color-danger-500);
     font-size: 12px;
@@ -1566,7 +1565,7 @@
     width: 32px;
     height: 32px;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     background: rgba(239, 68, 68, 0.8);
     color: white;
     cursor: pointer;
@@ -1609,7 +1608,7 @@
     color: var(--text-tertiary);
     font-size: 13px;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: border-color var(--motion-fast), background var(--motion-fast), color var(--motion-fast);
   }
 
   .btn-clear-reference:hover {
