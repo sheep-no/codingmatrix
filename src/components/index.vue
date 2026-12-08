@@ -148,6 +148,8 @@
     extractApiErrorMessage,
     stripTransportPlaceholderLines
   } from '@/utils/requestError'
+  import { extractImagePrompt, stageImageGeneration } from '@/utils/imageIntent'
+  import { consumeLoginRedirect, normalizeLoginRedirect } from '@/utils/loginRedirect'
 
   // 工具组件延迟加载 - 减少初始包大小
   const NginxConfig = defineAsyncComponent(() => import('./NginxConfig.vue'))
@@ -520,6 +522,16 @@
       return
     }
     if (isLoading.value) return
+
+    // 聊天里明确要求画图时转入绘画页，避免把绘画指令当成普通问答交给文本模型
+    if (!resume && !options.fromQueue && !messageData.files?.length && !messageData.is_project_generator) {
+      const imagePrompt = extractImagePrompt(messageData.prompt)
+      if (imagePrompt && stageImageGeneration(imagePrompt)) {
+        showSuccess('已打开 AI 绘画并填入提示词', 4000)
+        router.push('/image-generate')
+        return
+      }
+    }
 
     // 发消息前以后端记录为准：本地缓存可能为空、过期，或残留上一账号的令牌。
     // 每个账号在本次会话内只校准一次，校准失败时退回本地缓存判断。
@@ -1277,10 +1289,13 @@
       console.error('[ERR] Refresh history after login failed:', error?.message || error)
     }
 
-    // 未登录访问受保护页面时，守卫会把原地址写进 redirect，登录成功后回到那里
-    const redirect = route.query.redirect
-    if (typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//') && !redirect.includes('\\')) {
-      await router.replace(redirect)
+    // 未登录访问受保护页面时，守卫会把原地址写进 redirect；侧栏工具入口
+    // 则把目标暂存在 sessionStorage，优先回到守卫写入的地址。
+    const queryTarget = normalizeLoginRedirect(route.query?.redirect)
+    const storedTarget = consumeLoginRedirect()
+    const target = queryTarget || storedTarget
+    if (target) {
+      await router.replace(target)
     }
   }
 

@@ -285,6 +285,8 @@
   import 'highlight.js/styles/github-dark.css'
   import { api } from '@/utils/api/index'
   import { isTransportPlaceholder } from '@/utils/requestError'
+  import { neutralizePlaceholderLinks } from '@/utils/linkSanitizer'
+  import { parseServerTimestamp } from '@/utils/time'
   import EmptyState from './EmptyState.vue'
   import SkeletonLoader from './SkeletonLoader.vue'
   import { ElMessage, ElMessageBox } from 'element-plus'
@@ -850,7 +852,7 @@
   // 渲染 Markdown
   const renderMarkdown = content => {
     if (!content) return ''
-    return DOMPurify.sanitize(marked(content), {
+    return DOMPurify.sanitize(marked(neutralizePlaceholderLinks(content)), {
       ADD_ATTR: ['referrerpolicy', 'target', 'rel']
     })
   }
@@ -858,7 +860,8 @@
   // 格式化消息时间
   const formatMessageTime = timestamp => {
     if (!timestamp) return ''
-    const date = new Date(timestamp)
+    const date = parseServerTimestamp(timestamp)
+    if (!date) return ''
     const now = new Date()
     const diff = now - date
 
