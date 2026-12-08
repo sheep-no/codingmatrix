@@ -33,7 +33,7 @@
   }
 
   function handleKeydown(e) {
-    if (e.key === 'Enter' && e.ctrlKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault()
       handleSave()
     } else if (e.key === 'Escape') {
@@ -68,7 +68,7 @@
 
           <div class="editor-footer">
             <span class="editor-hint">
-              保存后将以新问题重新提问，原消息和回答会保留在对话中。Ctrl + Enter 保存，Esc 取消
+              保存后将以新问题重新提问，原消息和回答会保留在对话中。Enter 保存，Shift + Enter 换行，Esc 取消
             </span>
             <div class="editor-actions">
               <button class="btn btn-cancel" @click="handleCancel">取消</button>

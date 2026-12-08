@@ -60,258 +60,48 @@
       <p v-if="!userStore.isLoggedIn" class="toolkit-guest-hint" role="note">
         登录后可使用全部工具
       </p>
-      <div
-        v-for="item in workbenchTools"
-        :key="item.to"
-        role="menuitem"
-        tabindex="0"
-        class="toolkit-item"
-        @click.stop="openWorkbenchPage(item.to)"
-        @keydown.enter="openWorkbenchPage(item.to)"
-        @keydown.space.prevent="openWorkbenchPage(item.to)"
-      >
-        <svg
-          class="tool-icon-svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
+      <div v-for="group in toolGroups" :key="group.label" class="toolkit-group">
+        <p class="toolkit-group-label">{{ group.label }}</p>
+        <div
+          v-for="item in group.items"
+          :key="item.key"
+          role="menuitem"
+          tabindex="0"
+          class="toolkit-item"
+          :class="{ 'admin-tool': item.admin }"
+          @click.stop="runTool(item)"
+          @keydown.enter="runTool(item)"
+          @keydown.space.prevent="runTool(item)"
         >
-          <path :d="item.icon"></path>
-        </svg>
-        <span>{{ item.label }}</span>
-      </div>
-      <div
-        role="menuitem"
-        tabindex="0"
-        class="toolkit-item"
-        @click.stop="openChartEditor"
-        @keydown.enter="openChartEditor"
-        @keydown.space.prevent="openChartEditor"
-      >
-        <svg
-          class="tool-icon-svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <line x1="18" y1="20" x2="18" y2="10"></line>
-          <line x1="12" y1="20" x2="12" y2="4"></line>
-          <line x1="6" y1="20" x2="6" y2="14"></line>
-        </svg>
-        <span>图表编辑器</span>
-      </div>
-      <div
-        role="menuitem"
-        tabindex="0"
-        class="toolkit-item"
-        @click.stop="useTool('dockerConfig')"
-        @keydown.enter="useTool('dockerConfig')"
-        @keydown.space.prevent="useTool('dockerConfig')"
-      >
-        <svg
-          class="tool-icon-svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <path d="M4 10h16v10H4z"></path>
-          <path d="M2 14h20"></path>
-          <path d="M6 10V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v4"></path>
-          <circle cx="8" cy="17" r="1" fill="currentColor"></circle>
-          <circle cx="12" cy="17" r="1" fill="currentColor"></circle>
-          <circle cx="16" cy="17" r="1" fill="currentColor"></circle>
-        </svg>
-        <span>Docker 配置</span>
-      </div>
-      <div
-        role="menuitem"
-        tabindex="0"
-        class="toolkit-item"
-        @click.stop="useTool('nginxConfig')"
-        @keydown.enter="useTool('nginxConfig')"
-        @keydown.space.prevent="useTool('nginxConfig')"
-      >
-        <svg
-          class="tool-icon-svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <rect x="3" y="4" width="18" height="8" rx="2"></rect>
-          <rect x="3" y="14" width="8" height="6" rx="1"></rect>
-          <rect x="13" y="14" width="8" height="6" rx="1"></rect>
-          <path d="M12 12v2"></path>
-        </svg>
-        <span>Nginx 配置</span>
-      </div>
-      <!-- 管理员工具 - 仅超级用户可见 -->
-      <div
-        v-if="userStore.isSuperUser"
-        role="menuitem"
-        tabindex="0"
-        class="toolkit-item admin-tool"
-        @click.stop="navigateToAdmin"
-        @keydown.enter="navigateToAdmin"
-        @keydown.space.prevent="navigateToAdmin"
-      >
-        <svg
-          class="tool-icon-svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <polygon
-            points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"
-          ></polygon>
-        </svg>
-        <span>管理员面板</span>
-      </div>
-      <div
-        role="menuitem"
-        tabindex="0"
-        class="toolkit-item"
-        @click.stop="useTool('virtualGirl')"
-        @keydown.enter="useTool('virtualGirl')"
-        @keydown.space.prevent="useTool('virtualGirl')"
-      >
-        <img src="../img/AiChat.jpeg" alt="AI 虚拟姬" class="tool-image" />
-        <span class="tool-text">虚拟姬</span>
-      </div>
-      <div
-        role="menuitem"
-        tabindex="0"
-        class="toolkit-item"
-        @click.stop="openPPTGenerator"
-        @keydown.enter="openPPTGenerator"
-        @keydown.space.prevent="openPPTGenerator"
-      >
-        <svg
-          class="tool-icon-svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-          <polyline points="14 2 14 8 20 8"></polyline>
-          <line x1="16" y1="13" x2="8" y2="13"></line>
-          <line x1="16" y1="17" x2="8" y2="17"></line>
-          <polyline points="10 9 9 9 8 9"></polyline>
-        </svg>
-        <span>PPT 生成</span>
-      </div>
-      <div
-        role="menuitem"
-        tabindex="0"
-        class="toolkit-item"
-        @click.stop="openImageGenerator"
-        @keydown.enter="openImageGenerator"
-        @keydown.space.prevent="openImageGenerator"
-      >
-        <svg
-          class="tool-icon-svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-          <circle cx="8.5" cy="8.5" r="1.5"></circle>
-          <polyline points="21 15 16 10 5 21"></polyline>
-        </svg>
-        <span>AI 绘画</span>
-      </div>
-      <div
-        role="menuitem"
-        tabindex="0"
-        class="toolkit-item"
-        @click.stop="openWorkflow"
-        @keydown.enter="openWorkflow"
-        @keydown.space.prevent="openWorkflow"
-      >
-        <svg
-          class="tool-icon-svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
-        </svg>
-        <span>临时工作流</span>
-      </div>
-      <div
-        role="menuitem"
-        tabindex="0"
-        class="toolkit-item"
-        @click.stop="useTool('taskQueue')"
-        @keydown.enter="useTool('taskQueue')"
-        @keydown.space.prevent="useTool('taskQueue')"
-      >
-        <svg
-          class="tool-icon-svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <line x1="8" y1="6" x2="21" y2="6"></line>
-          <line x1="8" y1="12" x2="21" y2="12"></line>
-          <line x1="8" y1="18" x2="21" y2="18"></line>
-          <polyline points="3 6 4.5 7.5 6.5 4.5"></polyline>
-          <polyline points="3 12 4.5 13.5 6.5 10.5"></polyline>
-          <polyline points="3 18 4.5 19.5 6.5 16.5"></polyline>
-        </svg>
-        <span>任务队列</span>
-      </div>
-      <div
-        role="menuitem"
-        tabindex="0"
-        class="toolkit-item"
-        @click.stop="useTool('searchHistory')"
-        @keydown.enter="useTool('searchHistory')"
-        @keydown.space.prevent="useTool('searchHistory')"
-      >
-        <svg
-          class="tool-icon-svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          aria-hidden="true"
-        >
-          <circle cx="11" cy="11" r="8"></circle>
-          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-        </svg>
-        <span>搜索历史</span>
+          <svg
+            class="tool-icon-svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path :d="item.icon"></path>
+          </svg>
+          <span>{{ item.label }}</span>
+        </div>
       </div>
     </div>
 
     <!-- 搜索框 -->
-    <div v-if="showSearchBox" role="search" class="search-box">
+    <div v-if="showSearchBox && userStore.isLoggedIn" role="search" class="search-box">
       <input
         v-model="searchKeyword"
         type="text"
         placeholder="搜索历史记录..."
         aria-label="搜索历史记录"
+        aria-keyshortcuts="Enter"
         class="search-input"
+        @input="handleSearch"
         @keyup.enter="handleSearch"
         @keyup.esc="handleSearchClear"
       />
+      <p class="search-hint">输入关键词自动搜索 · Enter 立即搜索 · Esc 清空</p>
       <div class="search-actions">
         <button class="search-btn" @click="handleSearch">搜索</button>
         <button v-if="searchKeyword" class="clear-btn" @click="handleSearchClear">清除</button>
@@ -351,7 +141,8 @@
 
       <!-- 空状态 -->
       <div v-else-if="userStore.isLoggedIn" class="empty-state">
-        <p>暂无历史记录</p>
+        <p v-if="searchKeyword.trim()">未找到匹配的历史记录</p>
+        <p v-else>暂无历史记录</p>
       </div>
       <div v-else class="empty-state">
         <p>登录后查看历史记录</p>
@@ -406,7 +197,7 @@
 </template>
 
 <script setup>
-  import { nextTick, ref, onMounted, onUnmounted, watch } from 'vue'
+  import { computed, nextTick, ref, onMounted, onUnmounted, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import { api } from '@/utils/api/index'
   import { useUserStore } from '@/stores/user'
@@ -429,20 +220,13 @@
   const userStore = useUserStore()
   const router = useRouter()
 
-  const workbenchTools = [
-    { label: '项目', to: '/agent', icon: 'M3 6h7l2 2h9v11H3V6z' },
-    { label: '能力', to: '/capabilities', icon: 'M8 3h8v4H8V3zM4 10h6v4H4v-4zM14 10h6v4h-6v-4zM8 17h8v4H8v-4zM12 7v3M7 14v3h10v-3' },
-    { label: '文档', to: '/docs', icon: 'M5 3h10l4 4v14H5V3zM15 3v5h4M8 12h8M8 16h8' },
-    { label: '设置', to: '/settings', icon: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M17.7 6.3l-1.4 1.4M7.7 16.3l-1.4 1.4' }
-  ]
-
   const isCollapsed = ref(localStorage.getItem('sidebar-collapsed') === 'true')
   const activeId = ref(null)
   const showLoginDialog = ref(false)
   const isLoading = ref(false)
   const loadError = ref('')
   const showToolkitMenu = ref(false)
-  const showSearchBox = ref(false)
+  const showSearchBox = ref(true)
   const searchKeyword = ref('')
 
   let searchDebounceTimer = null
@@ -539,19 +323,67 @@
     openWorkspacePage('/image-generate')
   }
 
-  const openWorkflow = () => {
-    showToolkitMenu.value = false
-    if (!requireLogin('/workflow')) return
-    openWorkspacePage('/workflow')
-  }
-
   const navigateToAdmin = () => {
     showToolkitMenu.value = false
     if (!requireLogin('/admin')) return
     openWorkspacePage('/admin')
   }
 
+  const toolGroups = computed(() => {
+    const groups = [
+      {
+        label: '创作',
+        items: [
+          { key: 'image', label: 'AI 绘画', icon: 'M3 3h18v18H3zM8.5 7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM21 15l-5-5L5 21', run: openImageGenerator },
+          { key: 'ppt', label: 'PPT 生成', icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8', run: openPPTGenerator },
+          { key: 'chart', label: '图表编辑器', icon: 'M4 20h16M7 16V9m5 7V5m5 11v-4', run: openChartEditor },
+          { key: 'project', label: 'Agent 项目', to: '/agent', icon: 'M3 6h7l2 2h9v11H3V6z' },
+          { key: 'virtualGirl', label: '虚拟姬', icon: 'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM5 21a7 7 0 0 1 14 0', run: () => useTool('virtualGirl') }
+        ]
+      },
+      {
+        label: '运维',
+        items: [
+          { key: 'nginx', label: 'Nginx 配置', icon: 'M3 4h18v8H3zM3 14h8v6H3zM13 14h8v6h-8zM12 12v2', run: () => useTool('nginxConfig') }
+        ]
+      },
+      {
+        label: '系统',
+        items: [
+          { key: 'capabilities', label: '能力', to: '/capabilities', icon: 'M8 3h8v4H8V3zM4 10h6v4H4v-4zM14 10h6v4h-6v-4zM8 17h8v4H8v-4zM12 7v3M7 14v3h10v-3' },
+          { key: 'docs', label: '文档', to: '/docs', icon: 'M5 3h10l4 4v14H5V3zM15 3v5h4M8 12h8M8 16h8' },
+          { key: 'settings', label: '设置', to: '/settings', icon: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M17.7 6.3l-1.4 1.4M7.7 16.3l-1.4 1.4' },
+          { key: 'searchHistory', label: '搜索历史', icon: 'M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM21 21l-4.35-4.35', run: () => useTool('searchHistory') }
+        ]
+      }
+    ]
+
+    if (userStore.isSuperUser) {
+      groups[2].items.push({
+        key: 'admin',
+        label: '管理员面板',
+        icon: 'M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z',
+        run: navigateToAdmin,
+        admin: true
+      })
+    }
+
+    return groups
+  })
+
+  const runTool = item => {
+    if (item.to) {
+      openWorkbenchPage(item.to)
+      return
+    }
+    item.run?.()
+  }
+
   const closeSearchBox = () => {
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer)
+      searchDebounceTimer = null
+    }
     showSearchBox.value = false
     searchKeyword.value = ''
     fetchHistory(true)
@@ -563,40 +395,17 @@
       clearTimeout(searchDebounceTimer)
     }
 
-    searchDebounceTimer = setTimeout(async () => {
-      if (!searchKeyword.value.trim()) {
-        await fetchHistory(true)
-        return
-      }
-
-      isLoading.value = true
-      loadError.value = ''
-      currentPage.value = 0
-      hasMore.value = true
-
-      try {
-        const response = await api.post('/history', {
-          prompt_keyword: searchKeyword.value.trim(),
-          limit: pageSize,
-          offset: 0
-        })
-
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`)
-        }
-
-        const data = await response.json()
-        historyList.value = Array.isArray(data.items) ? data.items : []
-      } catch (error) {
-        loadError.value = error.message
-        historyList.value = []
-      } finally {
-        isLoading.value = false
-      }
+    searchDebounceTimer = setTimeout(() => {
+      searchDebounceTimer = null
+      fetchHistory(true)
     }, 300)
   }
 
   const handleSearchClear = () => {
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer)
+      searchDebounceTimer = null
+    }
     searchKeyword.value = ''
     fetchHistory(true)
   }
@@ -1081,7 +890,7 @@
    主要操作按钮
    ======================================== */
   #newSpeak {
-    background: linear-gradient(135deg, var(--teal) 0%, var(--primary) 100%) !important;
+    background: var(--gradient-primary) !important;
     color: white !important;
     border: none !important;
     border-radius: 10px !important;
@@ -1096,7 +905,7 @@
     font-size: 14px !important;
     font-weight: 600 !important;
     letter-spacing: 0.3px !important;
-    box-shadow: 0 4px 15px rgba(20, 184, 166, 0.3) !important;
+    box-shadow: 0 4px 15px color-mix(in srgb, var(--primary) 30%, transparent) !important;
     position: relative !important;
     overflow: hidden !important;
     z-index: 1 !important;
@@ -1125,7 +934,7 @@
 
   #newSpeak:hover {
     transform: translateY(-2px) scale(1.02);
-    box-shadow: 0 6px 20px rgba(20, 184, 166, 0.4);
+    box-shadow: 0 6px 20px color-mix(in srgb, var(--primary) 40%, transparent);
   }
 
   #newSpeak:active {
@@ -1253,6 +1062,21 @@
     background: var(--bg-secondary);
     border: 1px dashed var(--control-border);
     border-radius: 8px;
+  }
+
+  .toolkit-group + .toolkit-group {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border-color);
+  }
+
+  .toolkit-group-label {
+    margin: 2px 8px 4px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-tertiary);
   }
 
   /* 未登录时工具项整体置灰，点击后统一弹出登录框 */
@@ -1414,23 +1238,24 @@
   }
 
   .search-btn {
-    flex: 1;
+    flex: 2;
     padding: 8px 12px;
-    background: linear-gradient(135deg, var(--warning) 0%, var(--warning-hover) 100%);
-    color: white;
-    border: none;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
     border-radius: var(--radius-md);
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
     transition: all var(--transition-base);
-    box-shadow: 0 2px 4px rgba(245, 158, 11, 0.2);
+    box-shadow: none;
   }
 
   .search-btn:hover {
-    background: linear-gradient(135deg, var(--warning-hover) 0%, var(--warning-hover) 100%);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 8px rgba(245, 158, 11, 0.3);
+    background: var(--bg-tertiary);
+    border-color: var(--text-tertiary);
+    transform: none;
+    box-shadow: none;
   }
 
   .clear-btn {
@@ -1452,23 +1277,28 @@
   }
 
   .close-btn {
-    flex: 1;
-    padding: 8px 12px;
-    background: linear-gradient(135deg, var(--danger) 0%, var(--danger-hover) 100%);
-    color: white;
+    flex: 0 0 auto;
+    min-width: auto;
+    min-height: 32px;
+    padding: 6px 8px;
+    background: transparent;
+    color: var(--text-secondary);
     border: none;
     border-radius: var(--radius-md);
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
     cursor: pointer;
     transition: all var(--transition-base);
-    box-shadow: 0 2px 4px rgba(239, 68, 68, 0.2);
+    box-shadow: none;
   }
 
   .close-btn:hover {
-    background: linear-gradient(135deg, var(--danger-hover) 0%, var(--danger-hover) 100%);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 8px rgba(239, 68, 68, 0.3);
+    background: transparent;
+    color: var(--text-primary);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    transform: none;
+    box-shadow: none;
   }
 
   /* ========================================
@@ -1492,7 +1322,7 @@
   }
 
   .section-header h3 {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     color: var(--text-secondary);
     text-transform: uppercase;
@@ -1641,9 +1471,16 @@
   }
 
   .search-input:focus {
-    border-color: var(--warning);
+    border-color: var(--primary-500);
     background: var(--bg-primary);
-    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.15);
+    box-shadow: 0 0 0 3px var(--primary-100);
+  }
+
+  .search-hint {
+    margin: -2px 0 8px;
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.4;
   }
 
   .search-actions {
@@ -1652,23 +1489,24 @@
   }
 
   .search-btn {
-    flex: 1;
-    padding: 7px 12px;
-    background: linear-gradient(135deg, var(--warning), var(--warning-hover));
-    color: white;
-    border: none;
-    border-radius: 6px;
+    flex: 2;
+    padding: 8px 12px;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
     transition: var(--transition);
-    box-shadow: 0 2px 4px rgba(245, 158, 11, 0.2);
+    box-shadow: none;
   }
 
   .search-btn:hover {
-    background: linear-gradient(135deg, var(--warning-hover), var(--warning-hover));
-    transform: translateY(-1px);
-    box-shadow: 0 4px 8px rgba(245, 158, 11, 0.3);
+    background: var(--bg-tertiary);
+    border-color: var(--text-tertiary);
+    transform: none;
+    box-shadow: none;
   }
 
   .clear-btn {
@@ -1690,23 +1528,28 @@
   }
 
   .close-btn {
-    flex: 1;
-    padding: 7px 12px;
-    background: linear-gradient(135deg, var(--danger), var(--danger-hover));
-    color: white;
+    flex: 0 0 auto;
+    min-width: auto;
+    min-height: 32px;
+    padding: 6px 8px;
+    background: transparent;
+    color: var(--text-secondary);
     border: none;
     border-radius: 6px;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
     cursor: pointer;
     transition: var(--transition);
-    box-shadow: 0 2px 4px rgba(239, 68, 68, 0.2);
+    box-shadow: none;
   }
 
   .close-btn:hover {
-    background: linear-gradient(135deg, var(--danger-hover), var(--danger-hover));
-    transform: translateY(-1px);
-    box-shadow: 0 4px 8px rgba(239, 68, 68, 0.3);
+    background: transparent;
+    color: var(--text-primary);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    transform: none;
+    box-shadow: none;
   }
 
   /* 历史记录区域 */
@@ -1726,7 +1569,7 @@
   }
 
   .section-header h3 {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     color: var(--text-secondary);
     text-transform: uppercase;
@@ -2031,9 +1874,9 @@
   .logout-btn {
     background: none;
     border: none;
-    color: var(--danger);
+    color: var(--text-tertiary);
     cursor: pointer;
-    font-size: 11px;
+    font-size: 12px;
     margin-top: 2px;
     padding: 0;
     text-decoration: underline;
@@ -2043,7 +1886,7 @@
   }
 
   .logout-btn:hover {
-    color: var(--danger-hover);
+    color: var(--text-primary);
     opacity: 1;
   }
 
@@ -2544,9 +2387,9 @@
   .logout-btn {
     background: none;
     border: none;
-    color: var(--danger);
+    color: var(--text-tertiary);
     cursor: pointer;
-    font-size: 11px;
+    font-size: 12px;
     margin-top: 3px;
     padding: 0;
     text-decoration: underline;
@@ -2554,7 +2397,7 @@
   }
 
   .logout-btn:hover {
-    color: var(--danger-hover);
+    color: var(--text-primary);
   }
 
   .collapsed .user-section {

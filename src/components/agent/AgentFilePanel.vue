@@ -10,7 +10,7 @@
         </div>
         <div class="editor-actions">
           <button v-if="hasDiff" class="editor-btn" @click="$emit('show-diff')">变更</button>
-          <button class="editor-btn" @click="$emit('save-version')">保存</button>
+          <button class="editor-btn" title="将当前内容保存为本地版本" @click="$emit('save-version')">保存版本</button>
           <button class="editor-btn" @click="$emit('version-history')">历史</button>
           <button class="editor-btn" @click="$emit('copy')">复制</button>
           <button class="editor-btn" @click="$emit('download')">下载</button>
@@ -98,14 +98,14 @@ const complexityLabel = { low: '低', medium: '中', high: '高' }
 .editor-path {
   order: 3;
   width: 100%;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-tertiary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .editor-lang {
-  font-size: 10px;
+  font-size: 12px;
   padding: 2px 6px;
   background: color-mix(in srgb, var(--primary), transparent 90%);
   color: var(--primary);
@@ -122,7 +122,7 @@ const complexityLabel = { low: '低', medium: '中', high: '高' }
   min-height: 32px;
   border: 1px solid var(--border-color);
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 12px;
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
@@ -146,7 +146,7 @@ const complexityLabel = { low: '低', medium: '中', high: '高' }
   gap: 16px;
   padding: 8px 16px;
   border-top: 1px solid var(--border-color);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-tertiary);
   background: var(--bg-secondary);
   flex-wrap: wrap;

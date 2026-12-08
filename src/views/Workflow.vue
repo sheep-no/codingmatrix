@@ -241,7 +241,12 @@ async function handleExecute() {
   executing.value = true
   workflowNodes.value = []
   let terminalEventReceived = false
-  taskFeedback.start({ event: 'workflow_started', progress: 0 })
+  taskFeedback.start({
+    event: 'workflow_started',
+    stage: '正在拆解需求，生成工作流节点',
+    progress: 0,
+    nextAction: '如耗时过长可取消后简化描述'
+  })
 
   try {
     abortController = new AbortController()
@@ -398,10 +403,22 @@ async function loadHistory(workflowIdValue) {
     workflowId.value = workflowIdValue
     workflowNodes.value = item.task_graph?.nodes || []
     const status = effectiveWorkflowStatus(item)
+    let summary = item.result_summary
+    if (typeof summary === 'string') {
+      try { summary = JSON.parse(summary) } catch { summary = null }
+    }
+    const failedNodes = Number(summary?.failed_nodes || 0)
+    const skippedNodes = Number(summary?.skipped_nodes || 0)
+    const historyError = failedNodes > 0
+      ? `本次执行有 ${failedNodes} 个节点失败`
+      : skippedNodes > 0
+        ? `本次执行有 ${skippedNodes} 个节点被跳过`
+        : null
     taskFeedback.reset({
       status: status === 'completed' ? 'completed' : 'failed',
       stage: status === 'skipped' ? '历史工作流未执行成功节点' : '已恢复历史工作流',
       progress: 100,
+      error: status === 'completed' ? null : historyError,
       nextAction: status === 'completed' ? '查看节点结果或导出工作流' : '检查节点结果后重新执行'
     })
   } catch (error) {
@@ -613,7 +630,7 @@ onMounted(async () => {
 }
 
 .node-type {
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 6px;
   background: var(--accent-color);
   color: white;
@@ -645,7 +662,7 @@ onMounted(async () => {
 
 .node-status,
 .canvas-node-status {
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 8px;
   border-radius: 10px;
   margin-left: auto;
@@ -737,7 +754,7 @@ onMounted(async () => {
 
 .node-badge {
   display: inline-block;
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 8px;
   background: var(--accent-color);
   color: white;

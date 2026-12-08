@@ -31,7 +31,7 @@
         </button>
       </div>
 
-      <p class="idle-hint">Enter 发送 · Shift + Enter 换行</p>
+      <p v-if="showKeyboardHint" class="idle-hint">Enter 发送 · Shift + Enter 换行</p>
     </div>
   </div>
 </template>
@@ -49,6 +49,11 @@
     if (hour < 18) return '下午好'
     return '晚上好'
   })
+
+  const showKeyboardHint =
+    typeof window === 'undefined' || typeof window.matchMedia !== 'function'
+      ? true
+      : !window.matchMedia('(hover: none) and (pointer: coarse)').matches
 
   const prompts = [
     {
@@ -253,6 +258,10 @@
     color: var(--text-tertiary);
     font-size: 12px;
     letter-spacing: 0.04em;
+  }
+
+  .theme-dark .idle-hint {
+    color: var(--color-slate-400);
   }
 
   @media (max-width: 720px) {

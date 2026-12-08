@@ -109,24 +109,47 @@ describe('搜索历史记录', () => {
     wrapper.unmount()
   })
 
+  it('shows the history search box without opening the toolkit', () => {
+    const wrapper = mountLeftlist()
+
+    expect(wrapper.get('.search-box').exists()).toBe(true)
+    expect(wrapper.get('.search-input').attributes('placeholder')).toBe('搜索历史记录...')
+    expect(wrapper.get('.search-hint').text()).toContain('Enter 立即搜索')
+    wrapper.unmount()
+  })
+
   it('lists Nginx config in the toolkit menu', async () => {
     const wrapper = mountLeftlist()
     await wrapper.get('#toolkit').trigger('click')
     const labels = wrapper.findAll('[role="menuitem"]').map(node => node.text())
     expect(labels.some(text => text.includes('Nginx 配置'))).toBe(true)
-    expect(labels.some(text => text.includes('Docker 配置'))).toBe(true)
+    expect(labels.some(text => text.includes('Docker 配置'))).toBe(false)
+    expect(labels.some(text => text.includes('临时工作流'))).toBe(false)
+    expect(labels.some(text => text.includes('任务队列'))).toBe(false)
     wrapper.unmount()
   })
 
-  it('provides a task queue entry so the mounted tool is reachable（FRESCAN-64）', async () => {
+  it('groups toolkit entries into creation, operations and system sections', async () => {
     const wrapper = mountLeftlist()
     await wrapper.get('#toolkit').trigger('click')
-    const labels = wrapper.findAll('[role="menuitem"]').map(node => node.text())
-    expect(labels.some(text => text.includes('任务队列'))).toBe(true)
 
-    const entry = wrapper.findAll('[role="menuitem"]').find(node => node.text().includes('任务队列'))
+    expect(wrapper.findAll('.toolkit-group-label').map(node => node.text())).toEqual([
+      '创作',
+      '运维',
+      '系统'
+    ])
+    expect(wrapper.find('#toolkit-menu img').exists()).toBe(false)
+    expect(wrapper.findAll('#toolkit-menu .tool-icon-svg').length).toBeGreaterThan(0)
+    expect(wrapper.findAll('[role="menuitem"]').some(node => node.text().includes('Agent 项目'))).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('opens Nginx config from the toolkit', async () => {
+    const wrapper = mountLeftlist()
+    await wrapper.get('#toolkit').trigger('click')
+    const entry = wrapper.findAll('[role="menuitem"]').find(node => node.text().includes('Nginx 配置'))
     await entry.trigger('click')
-    expect(wrapper.emitted('useTool')).toEqual([['taskQueue']])
+    expect(wrapper.emitted('useTool')).toEqual([['nginxConfig']])
     wrapper.unmount()
   })
 
@@ -138,7 +161,7 @@ describe('搜索历史记录', () => {
     expect(wrapper.get('#toolkit-menu').classes()).toContain('is-guest')
     expect(wrapper.get('.toolkit-guest-hint').text()).toContain('登录')
 
-    const entry = wrapper.findAll('[role="menuitem"]').find(node => node.text().includes('任务队列'))
+    const entry = wrapper.findAll('[role="menuitem"]').find(node => node.text().includes('Nginx 配置'))
     await entry.trigger('click')
 
     expect(wrapper.emitted('useTool')).toBeUndefined()
@@ -206,6 +229,26 @@ describe('搜索历史记录', () => {
       offset: 0
     })
     expect(wrapper.get('.history-item').text()).toContain('检索规划')
+    wrapper.unmount()
+  })
+
+  it('searches while typing after the debounce delay', async () => {
+    apiMock.post.mockResolvedValue(jsonResponse({
+      items: [{ id: 15, conversation_id: 8, title: '输入即搜索', prompt: '输入即搜索' }],
+      total: 1
+    }))
+    const wrapper = mountLeftlist()
+
+    await wrapper.get('.search-input').setValue('输入')
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+
+    expect(apiMock.post).toHaveBeenCalledWith('/history', {
+      prompt_keyword: '输入',
+      limit: 50,
+      offset: 0
+    })
+    expect(wrapper.get('.history-item').text()).toContain('输入即搜索')
     wrapper.unmount()
   })
 

@@ -1,6 +1,15 @@
   <template>
     <div class="main-layout">
       <div class="mobile-home-toolbar">
+        <span class="mobile-home-title">CodingMatrix</span>
+        <button
+          v-if="!userStore.isLoggedIn"
+          class="mobile-home-login"
+          type="button"
+          @click="openMobileLogin"
+        >
+          登录
+        </button>
         <button
           ref="homeMenuTrigger"
           class="mobile-home-menu"
@@ -14,15 +23,6 @@
             <line x1="4" y1="18" x2="20" y2="18" />
           </svg>
           <span>导航</span>
-        </button>
-        <span class="mobile-home-title">CodingMatrix</span>
-        <button
-          v-if="!userStore.isLoggedIn"
-          class="mobile-home-login"
-          type="button"
-          @click="openMobileLogin"
-        >
-          登录
         </button>
       </div>
 
@@ -53,7 +53,7 @@
       ></button>
 
       <!-- 主内容区 -->
-      <main class="main-content" role="main">
+      <main id="main-content" class="main-content" role="main" tabindex="-1">
         <ErrorBoundary component-name="对话内容">
           <CenterContent
             ref="centerContentRef"
@@ -889,14 +889,14 @@
           }
 
           const pausedLabel = currentMessageData.is_project_generator
-            ? '已暂停：项目生成已停止'
-            : '已暂停：生成已停止'
+            ? '已停止项目生成'
+            : '已停止生成'
           if (!lastMessage.response.includes(pausedLabel)) {
             lastMessage.response += `\n\n${pausedLabel}`
           }
-          if (existingReasoning && !existingReasoning.includes('已暂停：思考已停止')) {
+          if (existingReasoning && !existingReasoning.includes('已停止思考')) {
             lastMessage.reasoning =
-              existingReasoning + '\n\n已暂停：思考已停止'
+              existingReasoning + '\n\n已停止思考'
           }
         } else {
           const requestError = normalizeRequestError(error)
@@ -1654,7 +1654,8 @@
     .mobile-home-toolbar {
       display: flex;
       align-items: center;
-      justify-content: space-between;
+      justify-content: flex-start;
+      gap: 8px;
       min-height: 48px;
       padding: 4px 12px;
       border-bottom: 1px solid var(--control-border);
@@ -1677,6 +1678,7 @@
     }
 
     .mobile-home-title {
+      margin-right: auto;
       color: var(--content-primary);
       font-size: var(--text-lg);
       font-weight: 600;

@@ -107,15 +107,7 @@
           ref="textareaRef"
           v-model="inputMessage"
           class="chat-input"
-          :placeholder="
-            !userStore.isLoggedIn
-              ? '请先登录以发送消息...'
-              : props.isStreaming
-                 ? '正在生成，请稍候...'
-                : useReasoning
-                  ? '深度思考模式，请输入需求...'
-                  : '输入消息，按 Enter 发送，Shift + Enter 换行...'
-          "
+          :placeholder="composerPlaceholder"
           :disabled="props.isStreaming"
           aria-label="消息输入框"
           :aria-disabled="props.isStreaming"
@@ -125,7 +117,10 @@
           @input="handleInput"
         />
         <div class="composer-actions">
-        <span class="composer-summary">
+        <span
+          class="composer-summary"
+          :title="`${useReasoning ? '深度思考' : '标准回答'} · ${selectedModel ? getModelLabel(selectedModel) : '自动模型'} · ${searchMode === 'off' ? '联网关闭' : searchMode === 'on' ? '联网开启' : '按需联网'}`"
+        >
           {{ useReasoning ? '深度思考' : '标准回答' }}
           <span> · {{ selectedModel ? getModelLabel(selectedModel) : '自动模型' }} · {{ searchMode === 'off' ? '联网关闭' : searchMode === 'on' ? '联网开启' : '按需联网' }}{{ searchMode !== 'off' && searchDepth === 'multi' ? ' · 两轮搜索' : '' }}</span>
         </span>
@@ -216,11 +211,11 @@
   import FileDropZone from './FileDropZone.vue'
   import FilePreview from './FilePreview.vue'
   import { useToast } from '@/composables/useToast'
-  import { createImageThumbnail } from '@/utils/imageThumbnail'
+  import { createImageThumbnailInfo } from '@/utils/imageThumbnail'
 
   const navigationStore = useNavigationStore()
   const userStore = useUserStore()
-  const { success, error: showError } = useToast()
+  const { success, warning, error: showError } = useToast()
 
   const inputMessage = ref('')
   const useReasoning = ref(false)
@@ -235,7 +230,9 @@
   const fileInputRef = ref(null)
   const attachedFiles = ref([])
   const associations = ref([])
+  const isTouchInput = ref(false)
   let associationFetchTimer = null
+  let touchInputQuery = null
 
   let fileCounter = 0
 
@@ -283,6 +280,21 @@
   })
 
   const emit = defineEmits(['send', 'stop', 'require-login'])
+
+  const composerPlaceholder = computed(() => {
+    if (!userStore.isLoggedIn) return '请先登录以发送消息...'
+    if (props.isStreaming) return '正在生成，请稍候...'
+    if (useReasoning.value) {
+      return isTouchInput.value ? '深度思考模式，请输入需求，点击发送...' : '深度思考模式，请输入需求...'
+    }
+    return isTouchInput.value
+      ? '输入消息，点击发送...'
+      : '输入消息，按 Enter 发送，Shift + Enter 换行...'
+  })
+
+  const syncTouchInput = event => {
+    isTouchInput.value = Boolean(event.matches)
+  }
 
   // 需求联想：输入较长时自动获取联想建议
   watch(
@@ -339,19 +351,100 @@
   }
 
   const MAX_FILE_SIZE = 100 * 1024 * 1024 // 100MB
+  const MIN_IMAGE_DIMENSION = 16
 
   async function handleFileSelect(event) {
-    const files = event.target.files
-    if (!files || files.length === 0) return
-    for (const file of files) {
-      await processFile(file)
-    }
+    const files = Array.from(event.target.files || [])
+    if (files.length === 0) return
+    await processFiles(files)
     event.target.value = ''
   }
 
   async function handleFilesDropped(files) {
+    await processFiles(files)
+  }
+
+  async function processFiles(files) {
     for (const file of files) {
-      await processFile(file)
+      try {
+        await processFile(file)
+      } catch (err) {
+        console.error('[ERROR] File processing failed:', err)
+        showError(`文件处理失败：${file.name}`)
+      }
+    }
+  }
+
+  // 浏览器对非 ASCII 文件名的 multipart 编码行为不一致，上传时使用 ASCII 安全名，
+  // 展示名仍保留用户原始文件名。
+  function createUploadFile(file) {
+    const originalName = String(file.name || '').normalize('NFC')
+    const extension = originalName.match(/\.([A-Za-z0-9]{1,10})$/)?.[1]?.toLowerCase()
+    const randomId = globalThis.crypto?.randomUUID?.()
+      || `${Date.now()}-${Math.random().toString(16).slice(2)}`
+    const safeName = `upload-${randomId}${extension ? `.${extension}` : ''}`
+
+    if (typeof File === 'undefined') return file
+    return new File([file], safeName, {
+      type: file.type,
+      lastModified: file.lastModified
+    })
+  }
+
+  function describeUploadError(err, file) {
+    const detail = String(err?.message || '').trim()
+    const limit = detail.match(/(\d+)\s*MB/i)?.[1]
+    const tooLarge = err?.status === 413 || /文件大小超过限制|文件过大|超过.*限制|too large|request entity/i.test(detail)
+
+    if (tooLarge) {
+      return `文件过大${limit ? `（上限 ${limit} MB）` : ''}：${file.name}`
+    }
+    if (/不支持|不允许|unsupported/i.test(detail)) {
+      return `不支持的文件类型：${file.name}`
+    }
+    if (/超时|timeout/i.test(detail)) {
+      return `上传超时，请检查网络后重试：${file.name}`
+    }
+    if (/^上传失败$/.test(detail)) {
+      return `上传失败：${file.name}`
+    }
+    return `上传失败：${file.name}${detail ? `（${detail}）` : ''}`
+  }
+
+  async function uploadAttachment(fileObj, file, successLabel) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+    const startedAt = Date.now()
+    fileObj.uploadController = controller
+    fileObj.uploadProgress = 0
+    fileObj.uploadElapsedSeconds = 0
+    const elapsedTimer = setInterval(() => {
+      fileObj.uploadElapsedSeconds = Math.floor((Date.now() - startedAt) / 1000)
+    }, 1000)
+
+    try {
+      const result = await api.uploadFile(createUploadFile(file), null, {
+        signal: controller?.signal,
+        onProgress: ({ percent }) => {
+          if (Number.isFinite(percent)) fileObj.uploadProgress = percent
+        }
+      })
+      if (fileObj.canceled) return
+      fileObj.serverId = result.id
+      fileObj.serverPath = result.file_path
+      fileObj.fileId = result.id
+      fileObj.downloadUrl = result.download_url
+      fileObj.uploading = false
+      fileObj.uploadProgress = 100
+      success(`${successLabel}：${file.name}`)
+    } catch (err) {
+      if (fileObj.canceled || err?.isCanceled || err?.name === 'AbortError' || err?.code === 'REQUEST_ABORTED') return
+      fileObj.uploading = false
+      fileObj.uploadError = true
+      fileObj.uploadErrorMessage = describeUploadError(err, file)
+      showError(fileObj.uploadErrorMessage)
+    } finally {
+      clearInterval(elapsedTimer)
+      delete fileObj.uploadController
     }
   }
 
@@ -363,8 +456,13 @@
 
     if (imageTypes.includes(file.type)) {
       let thumbnail = ''
+      let imageWidth = 0
+      let imageHeight = 0
       try {
-        thumbnail = await createImageThumbnail(file)
+        const info = await createImageThumbnailInfo(file)
+        thumbnail = info.thumbnail
+        imageWidth = info.width
+        imageHeight = info.height
       } catch (error) {
         console.warn('[WARN] Image thumbnail generation failed:', error)
       }
@@ -377,23 +475,21 @@
         category: 'image',
         uploading: true,
         preview: URL.createObjectURL(file),
-        thumbnail
+        thumbnail,
+        imageWidth,
+        imageHeight
       })
       attachedFiles.value.push(fileObj)
 
-      try {
-        const result = await api.uploadFile(file)
-        fileObj.serverId = result.id
-        fileObj.serverPath = result.file_path
-        fileObj.fileId = result.id
-        fileObj.downloadUrl = result.download_url
-        fileObj.uploading = false
-        success(`图片上传成功：${file.name}`)
-      } catch (err) {
-        fileObj.uploading = false
-        fileObj.uploadError = true
-        showError(`图片上传失败：${file.name}`)
+      if (imageWidth && imageHeight && Math.min(imageWidth, imageHeight) < MIN_IMAGE_DIMENSION) {
+        const sizeMessage =
+          `图片尺寸过小（${imageWidth}×${imageHeight}），建议至少 ` +
+          `${MIN_IMAGE_DIMENSION}×${MIN_IMAGE_DIMENSION} 像素：${file.name}`
+        fileObj.imageWarning = sizeMessage
+        warning(sizeMessage, 6000)
       }
+
+      await uploadAttachment(fileObj, file, '图片上传成功')
     } else if (isCodeFile(file)) {
       const fileObj = reactive({
         id: ++fileCounter,
@@ -406,18 +502,7 @@
       })
       attachedFiles.value.push(fileObj)
 
-      try {
-        const result = await api.uploadFile(file)
-        fileObj.serverId = result.id
-        fileObj.serverPath = result.file_path
-        fileObj.fileId = result.id
-        fileObj.uploading = false
-        success(`代码文件上传成功：${file.name}`)
-      } catch (err) {
-        fileObj.uploading = false
-        fileObj.uploadError = true
-        showError(`代码文件上传失败：${file.name}`)
-      }
+      await uploadAttachment(fileObj, file, '代码文件上传成功')
     } else {
       const fileObj = reactive({
         id: ++fileCounter,
@@ -430,18 +515,7 @@
       })
       attachedFiles.value.push(fileObj)
 
-      try {
-        const result = await api.uploadFile(file)
-        fileObj.serverId = result.id
-        fileObj.serverPath = result.file_path
-        fileObj.fileId = result.id
-        fileObj.uploading = false
-        success(`文件上传成功：${file.name}`)
-      } catch (err) {
-        fileObj.uploading = false
-        fileObj.uploadError = true
-        showError(`文件上传失败：${file.name}`)
-      }
+      await uploadAttachment(fileObj, file, '文件上传成功')
     }
     adjustTextareaHeight()
   }
@@ -453,6 +527,10 @@
 
   function removeFile(index) {
     const f = attachedFiles.value[index]
+    if (f?.uploading) {
+      f.canceled = true
+      f.uploadController?.abort?.()
+    }
     if (f?.preview) {
       URL.revokeObjectURL(f.preview)
     }
@@ -460,7 +538,10 @@
   }
 
   const sendMessage = async () => {
-    if (!inputMessage.value.trim() && attachedFiles.value.length === 0) return
+    if (!inputMessage.value.trim() && attachedFiles.value.length === 0) {
+      warning('请输入内容')
+      return
+    }
 
     if (!userStore.isLoggedIn) {
       emit('require-login')
@@ -545,6 +626,11 @@
     if (inputWrapperRef.value) {
       dropZoneRef.value?.setupDropZone(inputWrapperRef.value)
     }
+    if (typeof window.matchMedia === 'function') {
+      touchInputQuery = window.matchMedia('(pointer: coarse), (max-width: 768px)')
+      syncTouchInput(touchInputQuery)
+      touchInputQuery.addEventListener?.('change', syncTouchInput)
+    }
     loadModels()
   })
 
@@ -553,6 +639,10 @@
       dropZoneRef.value?.cleanupDropZone(inputWrapperRef.value)
     }
     for (const file of attachedFiles.value) {
+      if (file.uploading) {
+        file.canceled = true
+        file.uploadController?.abort?.()
+      }
       if (file.preview) {
         URL.revokeObjectURL(file.preview)
       }
@@ -560,6 +650,7 @@
     if (associationFetchTimer) {
       clearTimeout(associationFetchTimer)
     }
+    touchInputQuery?.removeEventListener?.('change', syncTouchInput)
   })
 
   defineExpose({
@@ -637,7 +728,7 @@
   }
 
   .association-type {
-    font-size: 11px;
+    font-size: 12px;
     padding: 2px 6px;
     background: var(--accent-blue);
     color: #fff;
@@ -871,7 +962,7 @@
     gap: 8px;
     padding: 8px;
     background: var(--bg-secondary);
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--border-color);
     max-height: 140px;
     overflow-y: auto;
@@ -910,34 +1001,43 @@
   /* 发送按钮 */
   .send-btn {
     order: 5;
-     width: 40px;
-     height: 40px;
-     background: var(--accent-primary);
-    border: none;
-    border-radius: 10px;
+    width: 40px;
+    height: 40px;
+    background: transparent;
+    border: 1px solid var(--text-tertiary);
+    border-radius: var(--radius-control);
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
-     transition: all var(--motion-fast);
+    color: var(--text-tertiary);
+    transition: all var(--motion-fast);
     flex-shrink: 0;
+    box-shadow: none;
+  }
+
+  .send-btn:not(:disabled) {
+    background: var(--accent-primary);
+    border-color: var(--accent-primary);
+    color: #ffffff;
     box-shadow: 0 2px 4px rgba(37, 99, 235, 0.3);
   }
 
-  .send-btn:hover:not(:disabled) {
-     background: var(--accent-primary-hover);
+  .send-btn:not(:disabled):hover {
+    background: var(--accent-primary-hover);
     transform: translateY(-1px);
     box-shadow: 0 4px 8px rgba(37, 99, 235, 0.4);
   }
 
   .send-btn:disabled {
-    background: var(--slate-300);
-    cursor: not-allowed;
+    background: transparent !important;
+    border-color: var(--text-tertiary) !important;
+    color: var(--text-tertiary) !important;
     box-shadow: none;
   }
 
    .send-icon {
-     color: white;
+     color: currentColor;
      display: inline-flex;
      width: 18px;
      height: 18px;
@@ -1099,11 +1199,13 @@
     min-width: 0;
     padding-inline: 6px;
     font-family: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
-    font-size: 11px;
+    font-size: 12px;
     letter-spacing: 0.04em;
     line-height: 1.5;
     color: var(--text-secondary);
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   /* 响应式设计 */
@@ -1138,6 +1240,10 @@
       font-size: 16px;
     }
 
+    .composer-summary {
+      font-size: 12px;
+    }
+
   }
 
   @media (max-width: 480px) {
@@ -1161,7 +1267,8 @@
     }
 
     .composer-summary {
-      font-size: 11px;
+      /* 移动端空间不足，当前模型/联网状态收进配置入口，避免摘要被截断。 */
+      display: none;
     }
   }
 </style>

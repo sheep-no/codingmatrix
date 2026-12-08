@@ -222,7 +222,7 @@ watch(() => props.prompt, () => autoResize())
   align-items: center;
   margin-top: 6px;
   padding: 0 4px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-tertiary);
 }
 .generating-hint { color: var(--accent-primary); }
@@ -234,7 +234,7 @@ watch(() => props.prompt, () => autoResize())
   padding: 2px 8px;
   border: 1px solid var(--control-border);
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 12px;
   background: transparent;
   color: var(--content-secondary);
   cursor: pointer;

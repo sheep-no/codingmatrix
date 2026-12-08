@@ -34,7 +34,7 @@
         </div>
       </aside>
 
-      <main ref="mainRef" class="docs-main">
+      <main id="main-content" ref="mainRef" class="docs-main" tabindex="-1">
         <!-- Hero -->
         <section id="overview" class="section">
           <div class="hero-card">
@@ -119,7 +119,18 @@
               <div class="timeline-content">
                 <h4>{{ s.title }}</h4>
                 <p>{{ s.text }}</p>
-                <pre v-if="s.code"><code>{{ s.code }}</code></pre>
+                <div v-if="s.code" class="code-block">
+                  <button
+                    type="button"
+                    class="copy-code-btn"
+                    :class="{ copied: isCopied(`step-${i}`), failed: copyFailed(`step-${i}`) }"
+                    :aria-label="copyAriaLabel(`step-${i}`)"
+                    @click="copyCode(s.code, `step-${i}`)"
+                  >
+                    {{ copyLabel(`step-${i}`) }}
+                  </button>
+                  <pre><code>{{ s.code }}</code></pre>
+                </div>
               </div>
             </div>
           </div>
@@ -359,23 +370,33 @@
               </div>
               <div>
                 <h4>本地开发</h4>
-                <pre><code># 后端
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
-
-# 前端
-cd src && npm install && npm run dev
-
-# PPT 成片（可选）
-celery -A app.celery_app worker --loglevel=info</code></pre>
+                <div class="code-block">
+                  <button
+                    type="button"
+                    class="copy-code-btn"
+                    :class="{ copied: isCopied('local-dev'), failed: copyFailed('local-dev') }"
+                    :aria-label="copyAriaLabel('local-dev')"
+                    @click="copyCode(localDevCode, 'local-dev')"
+                  >
+                    {{ copyLabel('local-dev') }}
+                  </button>
+                  <pre><code>{{ localDevCode }}</code></pre>
+                </div>
               </div>
             </div>
             <h4>生产部署</h4>
-            <pre><code># 构建前端
-cd src && npm run build
-
-# 启动（自动服务静态文件）
-uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 4</code></pre>
+            <div class="code-block">
+              <button
+                type="button"
+                class="copy-code-btn"
+                :class="{ copied: isCopied('production'), failed: copyFailed('production') }"
+                :aria-label="copyAriaLabel('production')"
+                @click="copyCode(productionCode, 'production')"
+              >
+                {{ copyLabel('production') }}
+              </button>
+              <pre><code>{{ productionCode }}</code></pre>
+            </div>
             <p>生产环境可用 Docker Compose 编排 Redis、Celery、Nginx 反向代理和健康检查。PPT 在 PPT_USE_CELERY=true 时由 Celery worker 导出成片。</p>
           </div>
         </section>
@@ -471,6 +492,46 @@ const active = ref('overview')
 const mainRef = ref(null)
 const openId = ref(null)
 const openFaq = ref(null)
+const copyState = ref({ key: '', ok: false })
+let copyTimer = null
+
+const isCopied = key => copyState.value.key === key && copyState.value.ok
+const copyFailed = key => copyState.value.key === key && !copyState.value.ok
+const copyLabel = key => {
+  if (copyState.value.key !== key) return '复制'
+  return copyState.value.ok ? '已复制' : '复制失败'
+}
+const copyAriaLabel = key => {
+  if (copyState.value.key !== key) return '复制代码'
+  return copyState.value.ok ? '代码已复制' : '复制失败，请重试'
+}
+
+const copyCode = async (code, key) => {
+  if (!code) return
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(code)
+    } else {
+      const textarea = document.createElement('textarea')
+      textarea.value = code
+      textarea.setAttribute('readonly', '')
+      textarea.style.position = 'fixed'
+      textarea.style.opacity = '0'
+      document.body.appendChild(textarea)
+      textarea.select()
+      const copied = document.execCommand('copy')
+      textarea.remove()
+      if (!copied) throw new Error('copy command failed')
+    }
+    copyState.value = { key, ok: true }
+  } catch {
+    copyState.value = { key, ok: false }
+  }
+  clearTimeout(copyTimer)
+  copyTimer = setTimeout(() => {
+    if (copyState.value.key === key) copyState.value = { key: '', ok: false }
+  }, 2500)
+}
 
 const replaceHash = (id) => {
   if (!id) return
@@ -534,6 +595,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (obs) obs.disconnect()
+  clearTimeout(copyTimer)
   window.removeEventListener('hashchange', onHashChange)
 })
 
@@ -612,9 +674,25 @@ const providers = [
   { name: '自定义供应商', desc: '设置里填写 OpenAI 兼容接口地址', models: '按你接入的服务而定' },
 ]
 
+const localDevCode = `# 后端
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+
+# 前端
+cd src && npm install && npm run dev
+
+# PPT 成片（可选）
+celery -A app.celery_app worker --loglevel=info`
+
+const productionCode = `# 构建前端
+cd src && npm run build
+
+# 启动（自动服务静态文件）
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 4`
+
 const steps = [
   { title: '登录工作台', text: '打开首页，用已有账号登录。未登录时发送消息会弹出登录。' },
-  { title: '配置硅基流动密钥', text: '进入「设置 → API Key/接口密钥管理」，提交密钥。系统用 RSA 加密上传。' },
+  { title: '配置 AI 供应商', text: '默认进入「设置 → API Key/接口密钥管理」提交硅基流动密钥；也可在设置里接入自定义供应商。' },
   { title: '先在首页提问', text: '需要查资料时打开联网。按需模式由模型判断；搜索或回答中刷新会自动续上。' },
   { title: '按任务打开工具', text: 'PPT、绘画、虚拟姬、图表、Docker、Nginx、项目都在侧栏工具集，未登录时工具项置灰并提示先登录。能力页管理视觉、知识库、沙箱、Skills/技能和 Agent Host/主机会话。搜索历史用来筛选侧栏对话。工具集的管理员面板仅超级用户可见，admin 也可直接访问 /admin。' },
   { title: '查看结果', text: '对话在首页继续；PPT 和绘画可看历史；Agent 在工作台预览文件。删除都是永久删除。' },
@@ -644,7 +722,7 @@ const stack = [
 const langs = ['Rust', 'Java', 'C/C++', 'PHP', 'Ruby', 'Swift', 'Kotlin', 'C#', 'TypeScript', 'Shell', 'SQL', 'HTML/CSS']
 
 const faqs = [
-  { q: '为什么一提问就让我去设置？', a: ['对话、PPT 和绘画都要先有硅基流动密钥。', '打开「设置 → API Key/接口密钥管理」提交后即可。'] },
+  { q: '为什么一提问就让我去设置？', a: ['对话、PPT 和绘画都要先配置可用的 AI 供应商。', '可在「设置」提交硅基流动密钥，或接入自定义供应商后使用。'] },
   { q: '按需联网会不会每句都搜？', a: ['按需模式由快模型判断。空消息和打招呼会跳过。', '需要稳定检索时把联网改成开启；只要模型时改成关闭。'] },
   { q: '搜索或回答到一半刷新会丢吗？', a: ['不会。首页会恢复当前阶段并自动再请求。', 'PPT 大纲起草和成片导出同样会按本地会话续上。'] },
   { q: 'PPT 一定要指定页数吗？', a: ['默认自动。需要大致篇幅时再选约 8 / 12 / 16 / 20 页。'] },
@@ -759,7 +837,7 @@ const faqs = [
 }
 .aside-group { margin-bottom: 20px; }
 .aside-label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-tertiary, #94a3b8);
   text-transform: uppercase;
@@ -833,7 +911,7 @@ const faqs = [
   background: var(--gradient-primary, linear-gradient(90deg, #14b8a6, #0d9488));
 }
 .hero-kicker {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 1px;
@@ -1002,18 +1080,48 @@ const faqs = [
   padding-left: 18px;
 }
 .content-card li { margin-bottom: 3px; }
-.content-card pre {
+.code-block {
+  position: relative;
+  margin: 10px 0;
+}
+.code-block pre {
   background: var(--bg-secondary, #f8fafc);
   border: 1px solid var(--border-color, #e2e8f0);
   border-radius: 8px;
-  padding: 12px 16px;
-  margin: 10px 0;
+  padding: 12px 68px 12px 16px;
+  margin: 0;
   overflow-x: auto;
 }
-.content-card code {
+.code-block code {
   font-size: 12px;
   color: var(--primary, #14b8a6);
   font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.copy-code-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 4px 9px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 6px;
+  background: var(--bg-primary, #fff);
+  color: var(--text-secondary, #64748b);
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.copy-code-btn:hover {
+  border-color: var(--primary, #14b8a6);
+  color: var(--primary, #14b8a6);
+}
+.copy-code-btn.copied {
+  border-color: var(--success, #16a34a);
+  color: var(--success, #16a34a);
+}
+.copy-code-btn.failed {
+  border-color: var(--danger, #dc2626);
+  color: var(--danger, #dc2626);
 }
 .two-col {
   display: grid;
@@ -1049,7 +1157,7 @@ const faqs = [
   color: var(--text-tertiary, #94a3b8);
 }
 .provider-tag {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--primary, #14b8a6);
   background: var(--bg-secondary, #f0fdfa);
   padding: 3px 10px;
@@ -1131,7 +1239,7 @@ const faqs = [
 }
 .layer-badge {
   display: inline-block;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -1178,7 +1286,7 @@ const faqs = [
   margin-bottom: 4px;
 }
 .icon-card-desc {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-tertiary, #94a3b8);
   line-height: 1.5;
 }
@@ -1198,7 +1306,7 @@ const faqs = [
 }
 .stack-row:not(:last-child) { border-bottom: 1px solid var(--border-color, #e2e8f0); }
 .stack-layer {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--primary, #14b8a6);
   background: var(--bg-secondary, #f0fdfa);

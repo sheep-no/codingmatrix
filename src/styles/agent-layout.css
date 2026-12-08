@@ -218,7 +218,7 @@
   .mobile-session-title small {
     flex-shrink: 0;
     color: var(--primary);
-    font-size: 10px;
+    font-size: 12px;
   }
 
   .agent-center > .agent-workspace {
@@ -465,7 +465,7 @@
   color: var(--primary);
 }
 .stage-status-tag {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 6px;
@@ -540,7 +540,7 @@
   color: var(--text-primary);
 }
 .thinking-model {
-  font-size: 10px;
+  font-size: 12px;
   padding: 1px 6px;
   border-radius: 4px;
   background: color-mix(in srgb, var(--primary), transparent 88%);
@@ -548,7 +548,7 @@
   font-weight: 500;
 }
 .thinking-time {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary);
   margin-left: auto;
 }
@@ -609,7 +609,7 @@
   color: var(--text-primary);
 }
 .merged-count {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 10px;
@@ -623,7 +623,7 @@
 }
 .merged-clear-btn {
   padding: 4px 10px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   border: 1px solid var(--border-color);
   border-radius: 6px;
@@ -696,7 +696,7 @@
   color: var(--text-primary);
 }
 .thinking-model-badge {
-  font-size: 10px;
+  font-size: 12px;
   padding: 1px 6px;
   border-radius: 4px;
   background: color-mix(in srgb, var(--primary), transparent 88%);
@@ -704,12 +704,12 @@
   font-weight: 500;
 }
 .thinking-phase-tag {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--primary);
   font-weight: 500;
 }
 .thinking-item-time {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary);
   margin-left: auto;
 }
@@ -755,7 +755,7 @@
 .step-item-content { flex: 1; }
 .step-cat { font-size: 12px; font-weight: 600; color: var(--text-primary); }
 .step-desc { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
-.step-item-time { font-size: 10px; color: var(--text-secondary); white-space: nowrap; font-weight: 500; }
+.step-item-time { font-size: 12px; color: var(--text-secondary); white-space: nowrap; font-weight: 500; }
 
 /* Logs merged */
 .logs-container-merged {
@@ -785,7 +785,7 @@
 .log-error { border-left-color: var(--danger); }
 .log-time {
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: 12px;
   white-space: nowrap;
 }
 .log-msg {
@@ -815,7 +815,7 @@
 .decisions-count {
   background: var(--warning);
   color: white;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   padding: 2px 8px;
   border-radius: 10px;
@@ -866,7 +866,7 @@
 }
 .decision-btn.default .option-label::after {
   content: '默认';
-  font-size: 10px;
+  font-size: 12px;
   margin-left: 6px;
   padding: 1px 5px;
   border-radius: 4px;
@@ -1093,7 +1093,7 @@
 }
 
 .complexity-badge {
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 8px;
   border-radius: 4px;
   font-weight: 500;

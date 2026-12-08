@@ -2,8 +2,14 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { createKolorsClient } from './kolors'
 
-function jsonResponse(payload, { ok = true, status = 200 } = {}) {
-  return { ok, status, json: vi.fn().mockResolvedValue(payload), blob: vi.fn() }
+function jsonResponse(payload, { ok = true, status = 200, headers = {} } = {}) {
+  return {
+    ok,
+    status,
+    headers: { get: (name) => headers[name] ?? null },
+    json: vi.fn().mockResolvedValue(payload),
+    blob: vi.fn()
+  }
 }
 
 describe('kolors 客户端契约（FRESCAN-70）', () => {
@@ -41,6 +47,18 @@ describe('kolors 客户端契约（FRESCAN-70）', () => {
     }
 
     await expect(createKolorsClient(client).textToImage('x')).rejects.toThrow('额度不足')
+  })
+
+  it('把内部限流文案转换为可读提示并保留等待时间', async () => {
+    const client = {
+      request: vi.fn().mockResolvedValue(jsonResponse({
+        code: 'RATE_LIMITED',
+        message: '用户限制：50次/60秒'
+      }, { ok: false, status: 429, headers: { 'Retry-After': '60' } }))
+    }
+
+    await expect(createKolorsClient(client).textToImage('x'))
+      .rejects.toThrow('请求过于频繁，请 60 秒后重试')
   })
 
   it('历史分页使用 page_size 参数', async () => {

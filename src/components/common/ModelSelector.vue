@@ -415,7 +415,7 @@ onUnmounted(() => {
 }
 
 .group-count {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-tertiary);
   padding: 1px 6px;
   background: var(--bg-primary);
@@ -463,7 +463,7 @@ onUnmounted(() => {
 }
 
 .model-info .model-id {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-tertiary);
   font-family: monospace;
 }
@@ -485,7 +485,7 @@ onUnmounted(() => {
 }
 
 .meta-item {
-  font-size: 11px;
+  font-size: 12px;
   padding: 1px 6px;
   border-radius: 3px;
   background: var(--bg-secondary);
@@ -505,7 +505,7 @@ onUnmounted(() => {
 }
 
 .meta-tag {
-  font-size: 11px;
+  font-size: 12px;
   padding: 1px 6px;
   border-radius: 3px;
   background: var(--bg-tertiary);
@@ -518,7 +518,7 @@ onUnmounted(() => {
 }
 
 .health-indicator {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   padding: 2px 6px;
   border-radius: 4px;

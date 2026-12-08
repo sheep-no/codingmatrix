@@ -999,12 +999,12 @@
 
   .session-time {
     color: var(--text-secondary);
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .session-count {
     color: var(--text-secondary);
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .code-execution-section {
@@ -1031,7 +1031,7 @@
 
   .toggle-icon {
     margin-left: auto;
-    font-size: 10px;
+    font-size: 12px;
     color: var(--text-secondary);
   }
 
@@ -1259,7 +1259,7 @@
   }
 
   .doc-status {
-    font-size: 11px;
+    font-size: 12px;
     padding: 2px 8px;
     border-radius: 10px;
     text-transform: capitalize;

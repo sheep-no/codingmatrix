@@ -10,8 +10,30 @@
   const emit = defineEmits(['select', 'delete'])
 
   const titleText = computed(() => {
-    const text = props.item.title || props.item.prompt?.slice(0, 30) || ''
-    return text
+    const text = String(props.item.title || props.item.prompt || '').replace(/\s+/g, ' ').trim()
+    if (!text) return '未命名会话'
+
+    const firstSentence = text.match(/^[^。！？!?]+[。！？!?]?/)?.[0] || text
+    const maxLength = 36
+    return firstSentence.length > maxLength
+      ? `${firstSentence.slice(0, maxLength)}…`
+      : firstSentence
+  })
+
+  const timeText = computed(() => {
+    const value = props.item.created_at || props.item.timestamp
+    if (!value) return ''
+
+    const date = new Date(value)
+    if (Number.isNaN(date.getTime())) return ''
+
+    const pad = number => String(number).padStart(2, '0')
+    const now = new Date()
+    const day = `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+    if (date.getFullYear() !== now.getFullYear()) {
+      return `${date.getFullYear()}-${day}`
+    }
+    return `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`
   })
 
   const titleParts = computed(() => {
@@ -50,17 +72,25 @@
 </script>
 
 <template>
-  <li class="history-item" :class="{ active: isActive }" @click="handleClick">
+  <li
+    class="history-item"
+    :class="{ active: isActive }"
+    :title="item.title || item.prompt || '未命名会话'"
+    @click="handleClick"
+  >
     <span class="icon-svg-sm">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
       </svg>
     </span>
-    <span class="item-text">
-      <template v-for="(part, index) in titleParts" :key="`${part.text}-${index}`">
-        <mark v-if="part.highlighted">{{ part.text }}</mark>
-        <template v-else>{{ part.text }}</template>
-      </template>
+    <span class="item-copy">
+      <span class="item-text">
+        <template v-for="(part, index) in titleParts" :key="`${part.text}-${index}`">
+          <mark v-if="part.highlighted">{{ part.text }}</mark>
+          <template v-else>{{ part.text }}</template>
+        </template>
+      </span>
+      <time v-if="timeText" class="item-time" :datetime="item.created_at || item.timestamp">{{ timeText }}</time>
     </span>
     <button
       class="delete-btn"
@@ -79,8 +109,66 @@
 </template>
 
 <style scoped>
-  .history-item {
+  li.history-item {
     position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 100%;
+    box-sizing: border-box;
+    padding: 5px 32px 5px 10px;
+    margin-bottom: 0;
+    overflow: hidden;
+    cursor: pointer;
+  }
+
+  .icon-svg-sm {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.8;
+  }
+
+  .icon-svg-sm svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .item-copy {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .item-text {
+    display: block;
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .item-time {
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.2;
+    opacity: 0.75;
+    white-space: nowrap;
+  }
+
+  mark {
+    padding: 0 2px;
+    border-radius: 3px;
+    background: var(--color-warning-100, #fde68a);
+    color: var(--text-primary);
+    font-weight: 700;
   }
 
   .delete-btn {

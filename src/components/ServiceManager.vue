@@ -82,9 +82,21 @@
     <div class="card">
       <div class="card-header">
         <h3>启动服务监控</h3>
-        <span class="card-subtitle">添加新的服务到监控列表</span>
+        <span class="card-subtitle">监控端口状态，异常时执行重启命令</span>
       </div>
       <div class="card-body">
+        <div id="restart-cmd-security" class="service-form-note" role="note">
+          <strong>用途与风险</strong>
+          <p>
+            服务监控会持续检查目标端口，发现异常时由服务器 shell 执行重启命令。请只填写可信的单条命令。
+          </p>
+          <p>
+            示例：<code>systemctl restart nginx</code>、<code>docker restart my-container</code>、<code>pm2 restart my-app</code>
+          </p>
+          <p>
+            端口范围为 1-65535；重启命令最多 512 个字符，禁止分号、管道符、与号、反引号、美元符、重定向符、反斜杠和换行。
+          </p>
+        </div>
         <div class="form-grid">
           <div class="form-group">
             <label for="service-name">服务名称</label>
@@ -94,7 +106,9 @@
               type="text"
               placeholder="输入服务名称"
               class="form-input"
+              aria-describedby="service-name-hint"
             />
+            <p id="service-name-hint" class="form-hint">用于列表展示，例如 nginx-api</p>
           </div>
           <div class="form-group">
             <label for="port">端口号</label>
@@ -102,9 +116,14 @@
               id="port"
               v-model.number="startForm.port"
               type="number"
-              placeholder="输入端口号"
+              min="1"
+              max="65535"
+              step="1"
+              placeholder="例如 8000"
               class="form-input"
+              aria-describedby="port-hint"
             />
+            <p id="port-hint" class="form-hint">监控目标端口，范围 1-65535</p>
           </div>
           <div class="form-group">
             <label for="restart-cmd">重启命令</label>
@@ -112,13 +131,28 @@
               id="restart-cmd"
               v-model="startForm.restart_cmd"
               type="text"
-              placeholder="输入重启命令"
+              maxlength="512"
+              placeholder="例如 systemctl restart nginx"
               class="form-input"
+              aria-describedby="restart-cmd-hint restart-cmd-security"
             />
+            <p id="restart-cmd-hint" class="form-hint">
+              仅填写单条命令；命令会在端口异常时被实际执行
+            </p>
           </div>
           <div class="form-group">
             <label>&nbsp;</label>
-            <button class="btn btn-primary" @click="startGuard">启动监控</button>
+            <button
+              class="btn btn-primary"
+              :disabled="!canManageServices"
+              :title="canManageServices ? '' : '需要超级管理员权限'"
+              @click="startGuard"
+            >
+              启动监控
+            </button>
+            <p v-if="!canManageServices" class="permission-hint">
+              当前为管理员权限，启动监控仅超级管理员可操作。
+            </p>
           </div>
         </div>
       </div>
@@ -431,7 +465,7 @@
 </template>
 
 <script setup>
-  import { ref, onMounted, onUnmounted } from 'vue'
+  import { ref, computed, onMounted, onUnmounted } from 'vue'
   import { createApiClient } from '@/utils/api/index'
   import { createAdminClient } from '@/utils/api/admin'
   import { useUserStore } from '@/stores/user'
@@ -440,6 +474,7 @@
   const userStore = useUserStore()
   const api = createApiClient(userStore)
   const adminApi = createAdminClient(api)
+  const canManageServices = computed(() => Boolean(userStore.isSuperUser))
 
   // 状态
   const loading = ref(false)
@@ -455,6 +490,21 @@
     port: '',
     restart_cmd: ''
   })
+  const PORT_MIN = 1
+  const PORT_MAX = 65535
+  const RESTART_CMD_MAX_LENGTH = 512
+  const FORBIDDEN_RESTART_CHARS = {
+    ';': '分号',
+    '|': '管道符',
+    '&': '与号',
+    '`': '反引号',
+    $: '美元符',
+    '>': '重定向符 >',
+    '<': '重定向符 <',
+    '\n': '换行',
+    '\r': '回车',
+    '\\': '反斜杠'
+  }
 
   // 熔断配置表单
   const showFuseModal = ref(false)
@@ -506,16 +556,49 @@
 
   // 启动监控
   async function startGuard() {
-    if (!startForm.value.service_name || !startForm.value.port || !startForm.value.restart_cmd) {
-      showMessage('请填写完整信息', 'error')
+    if (!canManageServices.value) {
+      showMessage('启动监控需要超级管理员权限', 'error')
+      return
+    }
+
+    const serviceName = String(startForm.value.service_name || '').trim()
+    const port = Number(startForm.value.port)
+    const restartCmd = String(startForm.value.restart_cmd || '').trim()
+
+    if (!serviceName) {
+      showMessage('请填写服务名称', 'error')
+      return
+    }
+    if (!Number.isInteger(port) || port < PORT_MIN || port > PORT_MAX) {
+      showMessage(`端口号必须是 ${PORT_MIN}-${PORT_MAX} 的整数`, 'error')
+      return
+    }
+    if (!restartCmd) {
+      showMessage('请填写重启命令', 'error')
+      return
+    }
+    if (restartCmd.length > RESTART_CMD_MAX_LENGTH) {
+      showMessage(`重启命令不能超过 ${RESTART_CMD_MAX_LENGTH} 个字符`, 'error')
+      return
+    }
+    if (restartCmd.startsWith('#')) {
+      showMessage('重启命令不能是注释', 'error')
+      return
+    }
+    const forbiddenChars = Object.keys(FORBIDDEN_RESTART_CHARS).filter(char =>
+      restartCmd.includes(char)
+    )
+    if (forbiddenChars.length > 0) {
+      const labels = forbiddenChars.map(char => FORBIDDEN_RESTART_CHARS[char]).join('、')
+      showMessage(`重启命令不能包含：${labels}`, 'error')
       return
     }
 
     try {
       const data = await adminApi.startGuard({
-        service_name: startForm.value.service_name,
-        port: startForm.value.port,
-        restart_cmd: startForm.value.restart_cmd
+        service_name: serviceName,
+        port,
+        restart_cmd: restartCmd
       })
 
       showMessage(data.message, 'success')
@@ -851,6 +934,34 @@
     padding: 20px;
   }
 
+  .service-form-note {
+    margin-bottom: 20px;
+    padding: 14px 16px;
+    border: 1px solid rgba(230, 162, 60, 0.45);
+    border-radius: 8px;
+    background: rgba(230, 162, 60, 0.08);
+    color: #e2e8f0;
+    font-size: 13px;
+    line-height: 1.65;
+  }
+
+  .service-form-note strong {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--warning, #e6a23c);
+  }
+
+  .service-form-note p {
+    margin: 4px 0 0;
+  }
+
+  .service-form-note code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(15, 23, 42, 0.7);
+    color: #bfdbfe;
+  }
+
   .form-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
@@ -890,6 +1001,13 @@
     cursor: not-allowed;
   }
 
+  .form-hint {
+    margin: 0;
+    color: #94a3b8;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
   .btn {
     padding: 10px 20px;
     border: none;
@@ -912,6 +1030,13 @@
   .btn-primary:disabled {
     opacity: 0.6;
     cursor: not-allowed;
+  }
+
+  .permission-hint {
+    margin: 6px 0 0;
+    color: var(--warning, #e6a23c);
+    font-size: 12px;
+    line-height: 1.4;
   }
 
   .btn-secondary {

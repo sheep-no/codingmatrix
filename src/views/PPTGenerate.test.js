@@ -540,6 +540,23 @@ describe('PPTGenerate workflow', () => {
     wrapper.unmount()
   })
 
+  it('warns when the topic exceeds 2000 characters and keeps generation disabled', async () => {
+    const wrapper = mount(PPTGenerate)
+    await flushPromises()
+
+    await wrapper.find('.form-group textarea').setValue('字'.repeat(3150))
+
+    const counter = wrapper.get('.char-count')
+    expect(counter.classes()).toContain('is-over-limit')
+    expect(counter.text()).toContain('3150 / 2000')
+    expect(counter.text()).toContain('超出 1150 字')
+    expect(wrapper.get('.char-warning').text()).toContain('主题最多 2000 字')
+    expect(wrapper.get('.char-warning').text()).toContain('精简 1150 字')
+    expect(wrapper.get('.form-group textarea').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get('.generate-btn').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
   it('tells the user when the generated length differs from the requested pages', async () => {
     createOutline.mockResolvedValue({ id: 'outline-short', version: 1, slide_limit: 4, slides: validSlides })
     const wrapper = mount(PPTGenerate, { attachTo: document.body })
@@ -684,6 +701,91 @@ describe('PPTGenerate workflow', () => {
     expect(api.ppt.getPPTSlides).toHaveBeenCalledWith('hist-count')
     expect(wrapper.find('.history-card-meta').text()).toContain('3 页')
     expect(wrapper.find('.history-card-meta').text()).not.toContain('4 页')
+    wrapper.unmount()
+  })
+
+  it('loads the remaining PPT history pages instead of stopping at 20 records', async () => {
+    const makeRecord = index => ({
+      task_id: `hist-page-${index}`,
+      title: `历史 ${index}`,
+      slide_count: 6,
+      has_file: true,
+      created_at: '2026-09-12T08:00:00'
+    })
+    const firstPage = Array.from({ length: 20 }, (_, index) => makeRecord(index + 1))
+    const secondPage = Array.from({ length: 5 }, (_, index) => makeRecord(index + 21))
+    api.ppt.getHistory
+      .mockResolvedValueOnce({
+        records: firstPage,
+        total: 25,
+        page: 1,
+        page_size: 20,
+        total_pages: 2
+      })
+      .mockResolvedValueOnce({
+        records: secondPage,
+        total: 25,
+        page: 2,
+        page_size: 20,
+        total_pages: 2
+      })
+    const wrapper = mount(PPTGenerate)
+    await flushPromises()
+    await wrapper.find('.header-btn').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('.history-card')).toHaveLength(20)
+    expect(wrapper.get('.history-count').text()).toContain('20 / 25 条')
+    expect(wrapper.get('.history-load-more').text()).toContain('还有 5 条')
+
+    await wrapper.get('.history-load-more-btn').trigger('click')
+    await flushPromises()
+
+    expect(api.ppt.getHistory).toHaveBeenLastCalledWith(2, 20)
+    expect(wrapper.findAll('.history-card')).toHaveLength(25)
+    expect(wrapper.get('.history-list-end').text()).toBe('已显示全部 25 条')
+    wrapper.unmount()
+  })
+
+  it('refreshes history from the panel header and exposes accessible labels', async () => {
+    api.ppt.getHistory
+      .mockResolvedValueOnce({
+        records: [{
+          task_id: 'hist-old',
+          title: '刷新前',
+          slide_count: 3,
+          has_file: true,
+          created_at: '2026-09-12T08:00:00'
+        }],
+        total: 1,
+        page: 1
+      })
+      .mockResolvedValueOnce({
+        records: [{
+          task_id: 'hist-new',
+          title: '刷新后',
+          slide_count: 4,
+          has_file: true,
+          created_at: '2026-09-12T09:00:00'
+        }],
+        total: 1,
+        page: 1
+      })
+    const wrapper = mount(PPTGenerate)
+    await flushPromises()
+    await wrapper.find('.header-btn').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('.history-card-title').text()).toBe('刷新前')
+    const refresh = wrapper.get('.history-refresh-btn')
+    expect(refresh.attributes('aria-label')).toBe('刷新 PPT 生成历史')
+    expect(wrapper.get('.close-btn').attributes('aria-label')).toBe('关闭生成历史')
+
+    await refresh.trigger('click')
+    await flushPromises()
+
+    expect(api.ppt.getHistory).toHaveBeenLastCalledWith(1, 20)
+    expect(wrapper.get('.history-card-title').text()).toBe('刷新后')
     wrapper.unmount()
   })
 

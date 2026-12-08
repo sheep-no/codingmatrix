@@ -603,7 +603,7 @@
     right: 8px;
     top: 50%;
     transform: translateY(-50%);
-    font-size: 10px;
+    font-size: 12px;
     color: var(--text-primary);
     font-weight: 500;
   }

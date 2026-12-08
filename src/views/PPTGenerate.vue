@@ -37,8 +37,21 @@
             placeholder="请输入 PPT 主题，例如：帮我做一个关于 2026 年人工智能发展趋势的技术汇报"
             rows="4"
             :disabled="generating"
+            :aria-invalid="topicOverLimit > 0"
+            :aria-describedby="topicOverLimit > 0 ? 'ppt-topic-count ppt-topic-warning' : 'ppt-topic-count'"
           ></textarea>
-          <div class="char-count">{{ topic.length }} / 2000</div>
+          <div
+            id="ppt-topic-count"
+            class="char-count"
+            :class="{ 'is-over-limit': topicOverLimit > 0 }"
+            :aria-live="topicOverLimit > 0 ? 'polite' : 'off'"
+          >
+            {{ topic.length }} / 2000
+            <span v-if="topicOverLimit > 0">· 超出 {{ topicOverLimit }} 字</span>
+          </div>
+          <p v-if="topicOverLimit > 0" id="ppt-topic-warning" class="char-warning" role="alert">
+            主题最多 2000 字，请精简 {{ topicOverLimit }} 字后再生成
+          </p>
         </div>
 
         <!-- 文件上传区域 -->
@@ -296,10 +309,18 @@
         </div>
 
         <div v-else-if="!generatedSlides.length && !generating && !generatedFileUrl" class="preview-placeholder">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-            <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
-          </svg>
-          <p>{{ uploadedFile ? '将根据上传文件生成大纲，可先审阅再生成' : '输入主题后，系统会生成大纲、排版和配图' }}</p>
+          <div class="preview-placeholder-card">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
+            </svg>
+            <h3>从大纲到成片</h3>
+            <p>{{ uploadedFile ? '将根据上传文件生成大纲，可先审阅再生成' : '输入主题后，系统会生成大纲、排版和配图' }}</p>
+            <ol class="preview-steps">
+              <li><span>1</span>输入主题</li>
+              <li><span>2</span>审阅大纲</li>
+              <li><span>3</span>生成并下载</li>
+            </ol>
+          </div>
         </div>
 
         <div v-else-if="generating && !generatedFileUrl" class="generation-live">
@@ -368,12 +389,34 @@
     <div v-if="showHistoryPanel" class="history-panel-overlay" @click.self="showHistoryPanel = false">
           <div id="ppt-history-panel" class="history-panel" role="dialog" aria-modal="true" aria-label="生成历史">
         <div class="history-panel-header">
-          <h3>生成历史</h3>
-          <button class="close-btn" @click="showHistoryPanel = false">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
-              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-          </button>
+          <div class="history-heading">
+            <h3>生成历史</h3>
+            <span class="history-count">
+              {{ historyList.length }} / {{ historyTotal }} 条
+            </span>
+          </div>
+          <div class="history-header-actions">
+            <button
+              type="button"
+              class="history-refresh-btn"
+              :disabled="loadingHistory || loadingMoreHistory"
+              aria-label="刷新 PPT 生成历史"
+              @click="loadHistory"
+            >
+              {{ loadingHistory ? '刷新中...' : '刷新' }}
+            </button>
+            <button
+              type="button"
+              class="close-btn"
+              title="关闭生成历史"
+              aria-label="关闭生成历史"
+              @click="showHistoryPanel = false"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20">
+                <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+              </svg>
+            </button>
+          </div>
         </div>
         <div v-if="undoDelete" class="history-undo-bar" role="status">
           <span>已删除《{{ undoDelete.title }}》</span>
@@ -403,6 +446,21 @@
                 <button class="history-action-btn delete" type="button" @click="deleteHistory(item)">删除</button>
               </div>
             </div>
+            <div v-if="historyHasMore || historyLoadMoreError" class="history-load-more">
+              <p v-if="historyLoadMoreError" class="history-more-error" role="alert">
+                {{ historyLoadMoreError }}
+              </p>
+              <button
+                type="button"
+                class="history-action-btn history-load-more-btn"
+                :disabled="loadingMoreHistory"
+                @click="loadMoreHistory"
+              >
+                {{ loadingMoreHistory ? '加载中...' : historyLoadMoreError ? '重试加载' : '加载更多' }}
+              </button>
+              <span v-if="historyHasMore">还有 {{ historyRemaining }} 条</span>
+            </div>
+            <p v-else class="history-list-end">已显示全部 {{ historyTotal }} 条</p>
           </div>
         </div>
       </div>
@@ -507,9 +565,16 @@ const fileInputRef = ref(null)
 const showHistoryPanel = ref(false)
 const historyList = ref([])
 const loadingHistory = ref(false)
+const loadingMoreHistory = ref(false)
 const historyError = ref('')
+const historyLoadMoreError = ref('')
+const historyPage = ref(1)
+const historyTotal = ref(0)
 const loadingHistoryId = ref('')
 const undoDelete = ref(null)
+const HISTORY_PAGE_SIZE = 20
+const historyHasMore = computed(() => historyList.value.length < historyTotal.value)
+const historyRemaining = computed(() => Math.max(historyTotal.value - historyList.value.length, 0))
 
 // 增量修改相关状态
 const currentTaskId = ref('')
@@ -565,6 +630,8 @@ async function downloadHistory(taskId) {
 const canGenerate = computed(() => {
   return (topic.value.trim().length > 0 || uploadedFile.value) && topic.value.length <= 2000
 })
+
+const topicOverLimit = computed(() => Math.max(0, topic.value.length - 2000))
 
 // 下拉框为「自动」时，从主题文字里识别用户明确写出的页数，例如「一份 4 页的培训 PPT」。
 const TOPIC_SLIDE_COUNT_PATTERN = /(\d{1,2})\s*页/
@@ -879,17 +946,49 @@ async function toggleHistory() {
 }
 
 async function loadHistory() {
+  if (loadingHistory.value || loadingMoreHistory.value) return
   loadingHistory.value = true
   historyError.value = ''
+  historyLoadMoreError.value = ''
   try {
-    const result = await api.ppt.getHistory(1, 20)
-    historyList.value = (result.records || []).map(item => ({ ...item }))
+    const result = await api.ppt.getHistory(1, HISTORY_PAGE_SIZE)
+    const records = (result.records || []).map(item => ({ ...item }))
+    historyList.value = records
+    historyPage.value = Number(result.page) || 1
+    historyTotal.value = Number.isFinite(Number(result.total))
+      ? Number(result.total)
+      : records.length
     hydrateHistorySlideCounts(historyList.value)
   } catch (e) {
     historyList.value = []
+    historyPage.value = 1
+    historyTotal.value = 0
     historyError.value = e.message || '加载历史失败'
   } finally {
     loadingHistory.value = false
+  }
+}
+
+async function loadMoreHistory() {
+  if (loadingHistory.value || loadingMoreHistory.value || !historyHasMore.value) return
+  loadingMoreHistory.value = true
+  historyLoadMoreError.value = ''
+  try {
+    const nextPage = historyPage.value + 1
+    const result = await api.ppt.getHistory(nextPage, HISTORY_PAGE_SIZE)
+    const records = (result.records || []).map(item => ({ ...item }))
+    const knownIds = new Set(historyList.value.map(item => item.task_id))
+    const appended = records.filter(item => !knownIds.has(item.task_id))
+    historyList.value = [...historyList.value, ...appended]
+    historyPage.value = Number(result.page) || nextPage
+    historyTotal.value = Number.isFinite(Number(result.total))
+      ? Number(result.total)
+      : historyList.value.length
+    hydrateHistorySlideCounts(appended)
+  } catch (e) {
+    historyLoadMoreError.value = e.message || '加载更多失败，请重试'
+  } finally {
+    loadingMoreHistory.value = false
   }
 }
 
@@ -1006,7 +1105,11 @@ async function deleteHistory(item) {
       ElMessage.error('删除失败')
       return
     }
+    const beforeDelete = historyList.value.length
     historyList.value = historyList.value.filter(h => h.task_id !== taskId)
+    if (historyList.value.length < beforeDelete) {
+      historyTotal.value = Math.max(0, historyTotal.value - 1)
+    }
     clearUndoDelete()
     undoDelete.value = {
       trashId: result.trash_id,
@@ -1784,6 +1887,8 @@ onUnmounted(() => {
 }
 
 .char-count { text-align: right; font-size: 12px; color: var(--text-tertiary); }
+.char-count.is-over-limit { color: var(--danger); font-weight: 600; }
+.char-warning { margin: -2px 0 0; text-align: right; font-size: 12px; color: var(--danger); }
 
 .template-grid {
   display: grid;
@@ -1792,6 +1897,7 @@ onUnmounted(() => {
 }
 
 .template-card {
+  position: relative;
   padding: 0;
   min-width: 0;
   color: var(--text-primary);
@@ -1806,6 +1912,24 @@ onUnmounted(() => {
 
 .template-card:hover { border-color: var(--color-primary); transform: translateY(-1px); }
 .template-card.selected { border-color: var(--color-primary); box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.2); }
+.template-card.selected::after {
+  content: '✓';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: var(--color-primary-600);
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
+}
 .template-card:disabled { cursor: default; }
 .template-auto { width: 100%; padding: 10px; }
 .template-description, .template-hint, .template-result { font-size: 12px; line-height: 1.5; overflow-wrap: break-word; }
@@ -1829,7 +1953,9 @@ onUnmounted(() => {
 .template-result { margin-top: 12px; padding: 10px; border: 1px solid var(--border-color); border-radius: 8px; }
 
 .template-preview {
-  height: 44px;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1837,6 +1963,14 @@ onUnmounted(() => {
   border-radius: 6px 6px 0 0;
 }
 
+.template-preview::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.22), transparent 55%);
+}
+
+.template-preview img { width: 100%; height: 100%; object-fit: cover; }
 .template-preview svg { width: 24px; height: 24px; color: rgba(255,255,255,0.9); }
 
 .template-name {
@@ -2239,7 +2373,54 @@ onUnmounted(() => {
   gap: 16px;
 }
 
-.preview-placeholder svg { width: 60px; height: 60px; opacity: 0.5; }
+.preview-placeholder-card {
+  width: min(420px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 32px 28px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-card);
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-card);
+  text-align: center;
+}
+
+.preview-placeholder-card > svg { width: 96px; height: 96px; opacity: 0.6; color: var(--color-primary); }
+.preview-placeholder-card h3 { margin: 0; font-size: 20px; color: var(--text-primary); }
+.preview-placeholder-card p { margin: 0; max-width: 32em; font-size: 14px; line-height: 1.6; color: var(--text-secondary); }
+.preview-steps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.preview-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-primary);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.preview-steps li span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--color-primary-100);
+  color: var(--color-primary-700);
+  font-weight: 700;
+}
 
 .loading-container, .success-container {
   height: 100%;
@@ -2439,6 +2620,43 @@ onUnmounted(() => {
 
 .history-panel-header h3 { margin: 0; font-size: 16px; }
 
+.history-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.history-count {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.history-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.history-refresh-btn {
+  padding: 5px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.history-refresh-btn:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.history-refresh-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .history-undo-bar {
   display: flex;
   align-items: center;
@@ -2487,6 +2705,35 @@ onUnmounted(() => {
 }
 
 .history-list { display: flex; flex-direction: column; gap: 12px; }
+
+.history-load-more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0 16px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.history-load-more-btn {
+  min-width: 120px;
+  padding: 8px 16px;
+}
+
+.history-more-error {
+  margin: 0;
+  color: #ef4444;
+  font-size: 12px;
+}
+
+.history-list-end {
+  margin: 4px 0 0;
+  padding: 12px 0 4px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  text-align: center;
+}
 
 .history-card {
   padding: 14px;

@@ -12,6 +12,17 @@ const CSRF_SKIP_ENDPOINTS = [
 ]
 
 const MAX_REFRESH_RETRIES = 2
+const RATE_LIMIT_EVENT = 'api-rate-limited'
+
+function notifyRateLimited(response, url, enabled = true) {
+  if (!enabled || response?.status !== 429 || typeof window === 'undefined') return
+
+  const retryAfterValue = Number.parseInt(response.headers?.get?.('Retry-After'), 10)
+  const retryAfter = Number.isFinite(retryAfterValue) && retryAfterValue > 0 ? retryAfterValue : null
+  window.dispatchEvent(new CustomEvent(RATE_LIMIT_EVENT, {
+    detail: { retryAfter, url }
+  }))
+}
 
 export function normalizeApiError(error, fallbackMessage = '请求失败') {
   if (error?.name === 'AbortError' || error?.code === 'REQUEST_ABORTED') {
@@ -109,6 +120,7 @@ export function createBaseClient(userStore = null) {
     },
 
     async request(url, options = {}, isRetry = false) {
+      const { notifyRateLimit = true, ...requestOptions } = options
       let token = getValidToken()
       const isRefreshRequest = url.endsWith('/refresh') || url.includes('/refresh')
       const effectiveUserStore = userStore || window.userStore || null
@@ -151,8 +163,8 @@ export function createBaseClient(userStore = null) {
 
       const fullUrl = url.startsWith('http') || url.startsWith('/api/') ? url : `${apiUrl}${url}`
 
-      const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData
-      const headers = { ...(options.headers || {}) }
+      const isFormData = typeof FormData !== 'undefined' && requestOptions.body instanceof FormData
+      const headers = { ...(requestOptions.headers || {}) }
 
       if (!isFormData && !headers['Content-Type']) {
         headers['Content-Type'] = 'application/json'
@@ -170,7 +182,7 @@ export function createBaseClient(userStore = null) {
       }
 
       const fetchOptions = {
-        ...options,
+        ...requestOptions,
         headers,
         credentials: 'include'
       }
@@ -182,6 +194,8 @@ export function createBaseClient(userStore = null) {
         if (error?.name === 'AbortError') throw normalizeApiError(error)
         throw normalizeApiError(error, '网络请求失败')
       }
+
+      notifyRateLimited(response, fullUrl, notifyRateLimit)
 
       if ((response.status === 401 || response.status === 4001) && token && !isRetry) {
         client.state.refreshRetryCount++

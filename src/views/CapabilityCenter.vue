@@ -115,14 +115,21 @@
         <p>{{ permissionMessage() }}</p>
       </div>
       <template v-else>
-       <label class="drop-zone" @dragover.prevent @drop.prevent="dropKnowledgeFile">
-         <span>拖入文档，或点击选择文件</span>
-         <input type="file" accept=".txt,.md,.pdf,.docx,.py,.js,.ts,.json,.yaml,.yml,.csv,.log" @change="uploadKnowledge" />
-       </label>
+      <label class="drop-zone" @dragover.prevent @drop.prevent="dropKnowledgeFile">
+        <span>拖入文档，或点击选择文件</span>
+        <input type="file" accept=".txt,.md,.pdf,.docx,.py,.js,.ts,.json,.yaml,.yml,.csv,.log" @change="uploadKnowledge" />
+      </label>
       <form class="search-form" @submit.prevent="searchKnowledge">
-        <input v-model="knowledgeQuery" aria-label="搜索知识库内容" placeholder="搜索知识库内容" :disabled="knowledgeSearching" />
+        <input
+          v-model="knowledgeQuery"
+          aria-label="搜索知识库内容"
+          aria-describedby="knowledge-search-tip"
+          placeholder="用一句话描述要查的内容，例如：图表编辑器支持 CSV 上传"
+          :disabled="knowledgeSearching"
+        />
         <button type="submit" :disabled="knowledgeSearching">{{ knowledgeSearching ? '检索中...' : '搜索' }}</button>
       </form>
+      <p id="knowledge-search-tip" class="hint">知识库按语义相似度检索，建议用一句话描述要查的内容；单个短词可能匹配不到。</p>
       <p v-if="knowledgeSearching" class="hint" role="status">正在检索知识库...</p>
       <p v-if="knowledgeActionError" class="action-error" role="alert">{{ knowledgeActionError }}</p>
       <div v-if="knowledgeSearchResults.length" class="search-results">
@@ -131,7 +138,9 @@
           {{ item.content || item.text || item.filename }}
         </div>
       </div>
-      <p v-else-if="knowledgeSearched" class="hint" role="status">未找到相关内容，换个关键词试试。</p>
+      <p v-else-if="knowledgeSearched" class="hint" role="status">
+        未找到相关内容。知识库按语义相似度检索，建议换一句更完整的描述再试。
+      </p>
        <LoadingState v-if="panelStates.knowledge.loading" label="正在加载知识库..." />
        <ErrorState v-else-if="panelStates.knowledge.error" :message="panelStates.knowledge.error" @retry="loadKnowledgeDocs(true)" />
       <div v-for="doc in knowledgeDocs" :key="doc.id" class="list-row">
@@ -177,7 +186,51 @@
        <div class="actions">
          <button type="button" class="primary" :disabled="panelStates.sandbox.loading || !sandboxCode.trim()" @click="executeSandboxCode">运行代码</button>
        </div>
-       <pre v-if="sandboxResult && !panelStates.sandbox.error">{{ sandboxResult }}</pre>
+      <div v-if="sandboxResult && !panelStates.sandbox.error" class="sandbox-result" aria-live="polite">
+        <div class="sandbox-result-head">
+          <h3>执行结果</h3>
+          <span class="sandbox-status" :class="{ failed: !sandboxResult.success }">
+            {{ sandboxResult.success ? '执行成功' : '执行失败' }}
+          </span>
+        </div>
+        <dl class="sandbox-metrics">
+          <div>
+            <dt>退出码</dt>
+            <dd>{{ sandboxExitCode }}</dd>
+          </div>
+          <div>
+            <dt>耗时</dt>
+            <dd>{{ sandboxExecutionTime }}</dd>
+          </div>
+          <div>
+            <dt>语言</dt>
+            <dd>{{ sandboxLanguageLabel }}</dd>
+          </div>
+        </dl>
+        <section class="sandbox-output-section">
+          <h4>标准输出</h4>
+          <details
+            v-if="sandboxOutput"
+            class="result-text-block"
+            :open="!sandboxOutputIsLong"
+          >
+            <summary>{{ sandboxOutputIsLong ? '展开 / 收起输出' : '输出内容' }}（{{ sandboxOutput.length }} 字符）</summary>
+            <pre>{{ sandboxOutput }}</pre>
+          </details>
+          <p v-else class="hint">无标准输出</p>
+        </section>
+        <section v-if="sandboxError" class="sandbox-output-section">
+          <h4>错误输出</h4>
+          <details
+            class="result-text-block error-output"
+            :open="!sandboxErrorIsLong"
+          >
+            <summary>{{ sandboxErrorIsLong ? '展开 / 收起错误' : '错误内容' }}（{{ sandboxError.length }} 字符）</summary>
+            <pre>{{ sandboxError }}</pre>
+          </details>
+        </section>
+        <p v-if="!sandboxOutput && !sandboxError" class="hint">本次执行没有输出内容。</p>
+      </div>
       </template>
     </section>
     </div>
@@ -259,8 +312,35 @@ const failedKnowledgeDocs = computed(() =>
 )
 const sandboxLanguage = ref('python')
 const sandboxCode = ref('')
-const sandboxResult = ref('')
+const sandboxResult = ref(null)
 const sandboxTimeout = ref(10)
+const SANDBOX_LANGUAGE_LABELS = { python: 'Python', javascript: 'JavaScript', go: 'Go' }
+const sandboxText = value => {
+  if (value == null) return ''
+  if (typeof value === 'string') return value
+  try {
+    return JSON.stringify(value, null, 2)
+  } catch {
+    return String(value)
+  }
+}
+const sandboxOutput = computed(() => sandboxText(sandboxResult.value?.output))
+const sandboxError = computed(() => sandboxText(sandboxResult.value?.error))
+const isLongSandboxText = text => text.length > 1200 || (text.match(/\n/g)?.length || 0) >= 20
+const sandboxOutputIsLong = computed(() => isLongSandboxText(sandboxOutput.value))
+const sandboxErrorIsLong = computed(() => isLongSandboxText(sandboxError.value))
+const sandboxExitCode = computed(() => {
+  const exitCode = sandboxResult.value?.exit_code
+  return exitCode == null ? '—' : String(exitCode)
+})
+const sandboxExecutionTime = computed(() => {
+  const seconds = Number(sandboxResult.value?.execution_time)
+  return Number.isFinite(seconds) ? `${seconds.toFixed(2)} 秒` : '—'
+})
+const sandboxLanguageLabel = computed(() => {
+  const language = sandboxResult.value?.language || sandboxLanguage.value
+  return SANDBOX_LANGUAGE_LABELS[language] || language
+})
 const skill = ref({ name: '', category: 'other', description: '', content: '' })
 // 与后端 custom_skill_manager._validate_name 保持一致：首字符为字母或汉字。
 const SKILL_NAME_PATTERN = /^\p{L}[\p{L}\p{N}_-]{0,63}$/u
@@ -508,10 +588,19 @@ async function executeSandboxCode() {
   }
   panelStates.sandbox.loading = true
   panelStates.sandbox.error = ''
-  sandboxResult.value = ''
+  sandboxResult.value = null
   try {
     const response = await api.executeCode(sandboxCode.value, sandboxLanguage.value, sandboxTimeout.value)
-    sandboxResult.value = JSON.stringify(response, null, 2)
+    sandboxResult.value = response && typeof response === 'object'
+      ? response
+      : {
+          success: false,
+          output: '',
+          error: sandboxText(response) || '未返回可识别的执行结果',
+          exit_code: null,
+          execution_time: null,
+          language: sandboxLanguage.value
+        }
   } catch (error) {
     panelStates.sandbox.error = error.message || '代码执行失败，请重试。'
   } finally { panelStates.sandbox.loading = false }
@@ -580,7 +669,7 @@ textarea { min-height: 100px; resize: vertical; }
   border-radius: 999px;
   background: rgba(239, 68, 68, 0.12);
   color: var(--status-danger);
-  font-size: 11px;
+  font-size: 12px;
 }
 .list-row.column { align-items: flex-start; flex-direction: column; }
 pre { overflow: auto; overflow-wrap: anywhere; padding: 20px; border-radius: 8px; background: #111827; color: #d1fae5; white-space: pre-wrap; font-size: 13px; line-height: 1.8; }
@@ -590,6 +679,22 @@ pre { overflow: auto; overflow-wrap: anywhere; padding: 20px; border-radius: 8px
 .search-results { margin: 12px 0 20px; }
 .search-results h3 { margin: 0 0 8px; }
 .result-row { padding: 14px 0; border-top: 1px solid var(--control-border); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+.sandbox-result { margin-top: 20px; padding: 18px; border: 1px solid var(--control-border); border-radius: 12px; background: var(--surface-app); }
+.sandbox-result-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sandbox-result h3 { margin: 0; font-size: 16px; }
+.sandbox-status { padding: 3px 10px; border-radius: 999px; background: var(--status-success-bg, rgba(22, 163, 74, 0.12)); color: var(--status-success, #16a34a); font-size: 12px; font-weight: 600; }
+.sandbox-status.failed { background: rgba(220, 38, 38, 0.12); color: var(--status-danger, #dc2626); }
+.sandbox-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 16px 0; }
+.sandbox-metrics div { padding: 10px 12px; border: 1px solid var(--control-border); border-radius: 8px; background: var(--surface-subtle); }
+.sandbox-metrics dt { color: var(--content-muted); font-size: 12px; }
+.sandbox-metrics dd { margin: 4px 0 0; color: var(--content-primary); font-weight: 600; overflow-wrap: anywhere; }
+.sandbox-output-section { margin-top: 16px; }
+.sandbox-output-section h4 { margin: 0 0 8px; font-size: 14px; }
+.result-text-block { border: 1px solid var(--control-border); border-radius: 8px; overflow: hidden; background: var(--surface-subtle); }
+.result-text-block summary { padding: 10px 12px; color: var(--content-secondary); font-size: 13px; cursor: pointer; user-select: none; }
+.result-text-block summary:hover { color: var(--accent-primary); }
+.result-text-block pre { max-height: 320px; margin: 0; border-radius: 0; }
+.result-text-block.error-output summary { color: var(--status-danger); }
 .confirm-backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgb(15 23 42 / 55%); }
 .confirm-dialog { width: min(420px, 100%); padding: 24px; border: 1px solid var(--control-border); border-radius: 12px; background: var(--surface-raised); box-shadow: var(--shadow-xl); }
 .confirm-dialog h3 { margin: 0 0 10px; }
@@ -607,6 +712,7 @@ pre { overflow: auto; overflow-wrap: anywhere; padding: 20px; border-radius: 8px
   .tabs button { padding: 10px; min-height: 44px; }
   .tabs button small { display: none; }
   .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .sandbox-metrics { grid-template-columns: minmax(0, 1fr); }
   .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .actions button { min-width: 0; padding: 10px 6px; }
 }

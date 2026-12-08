@@ -13,11 +13,11 @@
     </div>
     <div class="topbar-right">
       <div v-if="costData && costData.totalTokens > 0" class="topbar-cost">
-        <span class="cost-tokens">{{ formatNumber(costData.totalTokens) }} Token/令牌</span>
+        <span class="cost-tokens">{{ formatNumber(costData.totalTokens) }} tokens</span>
         <span class="cost-divider">|</span>
         <span class="cost-usd">${{ costData.totalCostUsd?.toFixed(4) || '0.0000' }}</span>
         <span v-if="costData.tokensPerSecond" class="cost-divider">|</span>
-        <span v-if="costData.tokensPerSecond" class="cost-speed">{{ costData.tokensPerSecond?.toFixed(0) }} Token/令牌/秒</span>
+        <span v-if="costData.tokensPerSecond" class="cost-speed">{{ costData.tokensPerSecond?.toFixed(0) }} tokens/秒</span>
       </div>
       <button class="topbar-btn" title="导入项目" aria-label="导入项目" @click="$emit('open-upload')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -205,6 +205,6 @@ onBeforeUnmount(() => document.removeEventListener('click', handleClickOutside))
 @media (max-width: 480px) {
   .topbar-left { flex: 1; }
   .topbar-title { width: 100%; font-size: 16px; }
-  .topbar-status { padding: 2px 8px; font-size: 11px; }
+  .topbar-status { padding: 2px 8px; font-size: 12px; }
 }
 </style>

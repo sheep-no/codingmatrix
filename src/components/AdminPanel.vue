@@ -149,32 +149,6 @@
           </button>
         </div>
 
-        <!-- 快速访问 -->
-        <div class="quick-access">
-          <div class="section-title">快速访问</div>
-          <div class="quick-links">
-            <button
-              v-for="item in quickAccessItems"
-              :key="item.id"
-              class="quick-link"
-              :class="{ active: activeMenu === item.id }"
-              @click="handleMenuChange(item.id)"
-            >
-              <svg
-                class="link-icon"
-                :viewBox="item.viewBox"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-              >
-                <path :d="item.path"></path>
-              </svg>
-              <span class="link-text">{{ item.name }}</span>
-              <span class="link-count">{{ item.count }}</span>
-            </button>
-          </div>
-        </div>
-
         <!-- 功能菜单 -->
         <nav class="sidebar-nav">
           <div class="section-title">所有功能</div>
@@ -257,7 +231,7 @@
             </svg>
             <span class="status-time">最后更新：{{ lastUpdate }}</span>
           </div>
-          <div class="stats-summary">
+          <div v-if="activeMenu !== 'monitor'" class="stats-summary">
             <div class="mini-stat">
               <span class="mini-stat-label">CPU</span>
               <span class="mini-stat-value">{{ systemData.cpu?.total_percent?.toFixed(1) }}%</span>
@@ -449,7 +423,7 @@
                       <rect x="4" y="4" width="16" height="16" rx="2"></rect>
                       <rect x="9" y="9" width="6" height="6"></rect>
                     </svg>
-                    <span>CPU 使用率</span>
+                    <span>CPU 使用趋势</span>
                   </div>
                   <div class="panel-value">{{ systemData.cpu?.total_percent?.toFixed(1) }}%</div>
                 </div>
@@ -492,7 +466,7 @@
                     >
                       <circle cx="12" cy="12" r="10"></circle>
                     </svg>
-                    <span>磁盘使用率</span>
+                    <span>磁盘使用趋势</span>
                   </div>
                   <div class="panel-value">{{ systemData.disk?.percent?.toFixed(1) }}%</div>
                 </div>
@@ -651,26 +625,6 @@
     })
   }
 
-  // 快速访问项
-  const quickAccessItems = computed(() => [
-    {
-      id: 'monitor',
-      name: '系统监控',
-      description: '实时系统资源监控',
-      count: '4 项',
-      viewBox: '0 0 24 24',
-      path: 'M3 3v18h18'
-    },
-    {
-      id: 'logs',
-      name: '系统日志',
-      description: '查看运行日志',
-      count: '实时',
-      viewBox: '0 0 24 24',
-      path: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'
-    }
-  ])
-
   // 菜单分组
   const menuGroups = computed(() => {
     const groups = {}
@@ -685,7 +639,7 @@
             name: '系统监控',
             description: 'CPU、内存、磁盘、网络',
             viewBox: '0 0 24 24',
-            path: 'M3 3v18h18'
+            path: 'M4 4h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M8 20h8 M12 16v4'
           }
         ]
       }
@@ -825,12 +779,10 @@
   const visibleMenuGroups = computed(() => {
     const groups = menuGroups.value
     if (searchKeyword.value.trim()) return groups
-    const quickIds = new Set(quickAccessItems.value.map(item => item.id))
     const result = {}
     Object.keys(groups).forEach(key => {
-      const items = groups[key].items.filter(item => !quickIds.has(item.id))
-      if (items.length > 0) {
-        result[key] = { ...groups[key], items }
+      if (groups[key].items.length > 0) {
+        result[key] = groups[key]
       }
     })
     return result
@@ -1848,7 +1800,7 @@
   }
 
   .logo-subtitle {
-    font-size: 10px;
+    font-size: 12px;
     color: var(--admin-text-dim);
     text-transform: uppercase;
     letter-spacing: 1.5px;
@@ -1958,7 +1910,7 @@
 
   .sidebar-header h3 {
     margin: 0;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     color: var(--admin-text-muted);
     text-transform: uppercase;
@@ -1970,7 +1922,7 @@
     background: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 100%);
     color: white;
     border-radius: 12px;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
   }
 
@@ -2053,115 +2005,13 @@
     color: var(--danger);
   }
 
-  /* 快速访问 */
-  .quick-access {
-    padding: 0 16px 14px;
-    border-bottom: 1px solid var(--admin-border-minimal);
-  }
-
   .section-title {
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
     color: var(--admin-text-faint);
     text-transform: uppercase;
     letter-spacing: 1.5px;
     margin-bottom: 10px;
-  }
-
-  .quick-links {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .quick-link {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 12px;
-    background: var(--admin-border-invisible);
-    border: 1px solid var(--admin-border-ghost);
-    border-radius: 8px;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    position: relative;
-    overflow: hidden;
-  }
-
-  .quick-link::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 0;
-    height: 100%;
-    width: 3px;
-    background: linear-gradient(180deg, var(--primary) 0%, var(--primary-hover) 100%);
-    opacity: 0;
-    transition: all 0.3s ease;
-  }
-
-  .quick-link:hover {
-    background: var(--admin-accent-10);
-    border-color: var(--admin-accent-20);
-    transform: translateX(8px);
-    box-shadow: 0 4px 20px var(--admin-accent-15);
-  }
-
-  .quick-link:hover::before {
-    opacity: 1;
-  }
-
-  .quick-link.active {
-    background: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 100%);
-    border-color: transparent;
-    box-shadow: 0 8px 30px var(--admin-accent-40);
-  }
-
-  .quick-link.active::before {
-    opacity: 1;
-    width: 100%;
-    background: var(--admin-text-ghost);
-  }
-
-  .quick-link.active svg,
-  .quick-link.active .link-text,
-  .quick-link.active .link-count {
-    color: white;
-  }
-
-  .link-icon {
-    width: 24px;
-    height: 24px;
-    color: var(--primary);
-    flex-shrink: 0;
-    transition: all 0.3s ease;
-  }
-
-  .quick-link.active .link-icon {
-    color: white;
-  }
-
-  .link-text {
-    flex: 1;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--admin-text-secondary);
-    transition: all 0.3s ease;
-  }
-
-  .link-count {
-    padding: 5px 12px;
-    background: var(--admin-border-faint);
-    color: var(--admin-text-dim);
-    border-radius: 20px;
-    font-size: 11px;
-    font-weight: 700;
-    transition: all 0.3s ease;
-  }
-
-  .quick-link.active .link-count {
-    background: var(--admin-text-hidden);
-    color: white;
   }
 
   /* 导航菜单 */
@@ -2193,7 +2043,7 @@
     align-items: center;
     gap: 8px;
     padding: 6px 0;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
     color: var(--admin-text-faint);
     text-transform: uppercase;
@@ -2288,7 +2138,7 @@
   }
 
   .nav-desc {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--admin-text-faint);
     transition: all 0.2s ease;
     line-height: 1.4;
@@ -2421,7 +2271,7 @@
   }
 
   .mini-stat-label {
-    font-size: 9px;
+    font-size: 12px;
     color: var(--admin-text-dim);
     text-transform: uppercase;
     font-weight: 700;
@@ -2718,7 +2568,7 @@
 
   .card-content h3 {
     margin: 0 0 8px 0;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     color: var(--admin-text-muted);
     text-transform: uppercase;
@@ -2750,7 +2600,7 @@
   }
 
   .metric-label {
-    font-size: 10px;
+    font-size: 12px;
     color: var(--admin-text-dim);
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -2773,14 +2623,14 @@
   }
 
   .card-detail span {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--admin-text-dim);
   }
 
   .status-badge {
     padding: 4px 10px;
     border-radius: 10px;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -2908,7 +2758,7 @@
     padding: 4px 10px;
     border-radius: 10px;
     font-weight: 700;
-    font-size: 10px;
+    font-size: 12px;
     text-transform: uppercase;
     letter-spacing: 0.5px;
   }

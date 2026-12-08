@@ -14,7 +14,9 @@
 
   // 初始化兜底超时：任何依赖挂起都不能让全屏遮罩永久拦截交互。
   const INIT_TIMEOUT_MS = 10000
+  const RATE_LIMIT_NOTIFY_INTERVAL_MS = 3000
   let initializeAttempt = 0
+  let lastRateLimitAt = 0
 
   const handleSessionExpired = (event) => {
     showError(event?.detail?.message || '会话已过期，请重新登录')
@@ -25,6 +27,18 @@
         query: { redirect: current.fullPath, login_required: '1' }
       })
     }
+  }
+
+  const handleRateLimited = (event) => {
+    const now = Date.now()
+    if (now - lastRateLimitAt < RATE_LIMIT_NOTIFY_INTERVAL_MS) return
+    lastRateLimitAt = now
+
+    const retryAfter = Number(event?.detail?.retryAfter)
+    const waitHint = Number.isFinite(retryAfter) && retryAfter > 0
+      ? `，请 ${retryAfter} 秒后重试`
+      : '，请稍后重试'
+    showError(`请求过于频繁${waitHint}`)
   }
 
   const initialize = async (isRetry = false) => {
@@ -60,10 +74,12 @@
   onMounted(() => {
     initialize()
     window.addEventListener('session-expired', handleSessionExpired)
+    window.addEventListener('api-rate-limited', handleRateLimited)
   })
   onBeforeUnmount(() => {
     appLoadingRef.value?.reset()
     window.removeEventListener('session-expired', handleSessionExpired)
+    window.removeEventListener('api-rate-limited', handleRateLimited)
   })
 </script>
 

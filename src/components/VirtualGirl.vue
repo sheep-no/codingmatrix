@@ -307,6 +307,7 @@
   import { useGirlAiCompanion } from '@/composables/useGirlAiCompanion'
   import { useApiKeyStore } from '@/stores/apikey'
   import { useDialogA11y } from '@/composables/useDialogA11y'
+  import { parseServerTimestamp } from '@/utils/time'
 
   const props = defineProps({
     visible: { type: Boolean, default: false }
@@ -642,7 +643,7 @@
           id: record.id,
           role: record.role,
           content: record.content,
-          timestamp: record.created_at ? new Date(record.created_at).getTime() : Date.now()
+          timestamp: parseServerTimestamp(record.created_at)?.getTime() || Date.now()
         }))
 
         return {
@@ -1507,7 +1508,7 @@
   }
 
   .title-status {
-    font-size: 11px;
+    font-size: 12px;
     opacity: 0.9;
     padding: 2px 8px;
     border-radius: 10px;
@@ -1700,7 +1701,7 @@
     color: var(--primary);
     background: var(--primary-100);
     cursor: pointer;
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .memory-candidate + .memory-candidate {
@@ -1827,7 +1828,7 @@
 
   .message-time {
     color: var(--text-tertiary);
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .message-content {

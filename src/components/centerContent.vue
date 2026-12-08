@@ -45,8 +45,7 @@
       </header>
 
       <!-- 消息列表 -->
-      <main
-        id="main-content"
+      <section
         ref="messagesContainer"
         class="messages-container"
         role="log"
@@ -153,10 +152,13 @@
 
               <!-- 思考过程 -->
               <MessageThinking :message="message" :render-markdown="renderMarkdown" />
-              <div v-if="message.model || message.usage" class="message-meta">
+              <div v-if="message.model || message.usage || getAnswerVersionMeta(message)" class="message-meta">
                 <span v-if="message.model" class="chat-model meta-chip">{{ message.model }}</span>
+                <span v-if="getAnswerVersionMeta(message)" class="message-version meta-chip" aria-label="回答版本">
+                  回答 {{ getAnswerVersionMeta(message).index }}/{{ getAnswerVersionMeta(message).total }}
+                </span>
                 <span v-if="message.usage" class="chat-usage meta-chip" aria-label="模型用量">
-                  {{ message.usage.total_tokens ?? ((message.usage.prompt_tokens || 0) + (message.usage.completion_tokens || 0)) }} Token/令牌
+                  {{ message.usage.total_tokens ?? ((message.usage.prompt_tokens || 0) + (message.usage.completion_tokens || 0)) }} tokens
                 </span>
               </div>
               <details v-if="message.toolCalls?.length" class="chat-tool-calls">
@@ -271,7 +273,7 @@
           :style="{ height: `${bottomSpacerHeight}px` }"
           aria-hidden="true"
         ></div>
-      </main>
+      </section>
     </div>
 
     <!-- 空状态 -->
@@ -348,6 +350,30 @@
     hasMoreHistory: { type: Boolean, default: true },
     isLoading: { type: Boolean, default: false }
   })
+
+  const answerVersionMeta = computed(() => {
+    const groups = new Map()
+    const meta = new Map()
+
+    props.conversationHistory.forEach(message => {
+      const prompt = String(message?.prompt || '').trim()
+      if (!prompt) return
+      const group = groups.get(prompt) || []
+      group.push(message)
+      groups.set(prompt, group)
+    })
+
+    groups.forEach(group => {
+      if (group.length < 2) return
+      group.forEach((message, index) => {
+        meta.set(message, { index: index + 1, total: group.length })
+      })
+    })
+
+    return meta
+  })
+
+  const getAnswerVersionMeta = message => answerVersionMeta.value.get(message) || null
 
   const emit = defineEmits([
     'loadMoreHistory',
@@ -1186,7 +1212,7 @@
     background: color-mix(in srgb, var(--bg-secondary) 92%, transparent);
     color: var(--text-secondary);
     font-family: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
-    font-size: 11px;
+    font-size: 12px;
     letter-spacing: 0.02em;
     overflow-wrap: anywhere;
   }
@@ -1201,7 +1227,7 @@
     color: var(--accent-primary);
     background: transparent;
     font-family: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     letter-spacing: 0.08em;
   }
@@ -1264,7 +1290,7 @@
     padding: 2px 5px;
     border: 1px solid var(--border-color);
     border-radius: 4px;
-    font-size: 10px;
+    font-size: 12px;
     color: var(--text-secondary);
   }
 
@@ -1428,7 +1454,7 @@
   .message-count {
     color: var(--text-tertiary);
     font-family: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     letter-spacing: 0.08em;
   }
@@ -1558,7 +1584,7 @@
     background: transparent;
     color: var(--text-tertiary);
     font-family: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
-    font-size: 11px;
+    font-size: 12px;
     letter-spacing: 0.08em;
     animation: fadeIn 0.3s ease;
   }
@@ -1742,21 +1768,21 @@
 
   .message-user .sender-name {
     color: #c45c26;
-    font-size: 11px;
+    font-size: 12px;
     letter-spacing: 0.14em;
     text-transform: uppercase;
   }
 
   .sender-ai {
     color: var(--accent-primary);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     letter-spacing: 0.18em;
     text-transform: uppercase;
   }
 
   .message-time {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--slate-400);
     font-weight: 500;
   }
@@ -2179,7 +2205,7 @@
   .streaming-label {
     color: var(--accent-primary);
     font-family: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     letter-spacing: 0.12em;
   }

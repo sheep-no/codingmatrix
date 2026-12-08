@@ -106,14 +106,25 @@
             </div>
           </div>
           <div class="user-actions">
-            <button class="action-btn edit" title="编辑" @click="openEditUser(user)">
+            <button
+              class="action-btn edit"
+              :aria-label="`编辑用户 ${user.username}`"
+              title="编辑"
+              @click="openEditUser(user)"
+            >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
             </button>
-            <button class="action-btn reset" title="重置密码" @click="openResetPassword(user)">
+            <button
+              class="action-btn reset"
+              :aria-label="`重置用户 ${user.username} 的密码`"
+              title="重置密码"
+              @click="openResetPassword(user)"
+            >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.778 7.778 5.5 5.5 0 017.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
             </button>
             <button
               class="action-btn delete"
+              :aria-label="`删除用户 ${user.username}`"
               title="删除"
               :disabled="user.id === userStore.userId"
               @click="confirmDeleteUser(user)"
@@ -286,6 +297,7 @@ import { ElMessage } from 'element-plus'
 import { api } from '@/utils/api/index'
 import { useUserStore } from '@/stores/user'
 import { useDialogA11y } from '@/composables/useDialogA11y'
+import { parseServerTimestamp } from '@/utils/time'
 
 const userStore = useUserStore()
 
@@ -388,7 +400,9 @@ const getPermissionLabel = level => {
 
 const formatDate = dateStr => {
   if (!dateStr) return '-'
-  return new Date(dateStr).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+  const date = parseServerTimestamp(dateStr)
+  if (!date) return '-'
+  return date.toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
 
 const handleCreateUser = async () => {
@@ -492,7 +506,7 @@ const handleDeleteUser = async () => {
       ElMessage.error('删除用户失败')
     }
   } catch (error) {
-    ElMessage.error('删除用户失败')
+    ElMessage.error(error?.message || '删除用户失败')
   } finally {
     isDeletingUser.value = false
   }
@@ -687,6 +701,10 @@ onMounted(() => { fetchUsers() })
 .action-btn.reset:hover:not(:disabled) { background: var(--warning, #f59e0b); color: white; border-color: var(--warning, #f59e0b); }
 .action-btn.delete:hover:not(:disabled) { background: var(--danger, #ef4444); color: white; border-color: var(--danger, #ef4444); }
 .action-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.action-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
 
 /* ==================== 分页 ==================== */
 .pagination {

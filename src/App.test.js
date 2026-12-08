@@ -82,4 +82,18 @@ describe('App 首屏初始化', () => {
     expect(wrapper.find('.app-loading-overlay').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  it('收到限流事件时按 Retry-After 提示等待时间', async () => {
+    window.__appInitialization = Promise.resolve()
+
+    const wrapper = mountApp()
+    await flushPromises()
+
+    window.dispatchEvent(new CustomEvent('api-rate-limited', {
+      detail: { retryAfter: 60 }
+    }))
+
+    expect(showError).toHaveBeenCalledWith('请求过于频繁，请 60 秒后重试')
+    wrapper.unmount()
+  })
 })

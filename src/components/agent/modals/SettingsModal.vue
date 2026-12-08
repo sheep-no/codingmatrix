@@ -77,7 +77,7 @@ watch(() => props.modelValue, (open) => {
 .settings-modal { max-width: 900px; }
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
 .setting-item { background: var(--bg-tertiary); padding: 10px; border-radius: 8px; }
-.setting-item label { display: block; font-size: 11px; color: var(--text-secondary); margin-bottom: 6px; }
+.setting-item label { display: block; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
 .toggle-item { display: flex; align-items: center; justify-content: space-between; }
 .limit-value { font-size: 16px; font-weight: 700; color: var(--text-primary); }
 .btn { padding: 8px 16px; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 600; }

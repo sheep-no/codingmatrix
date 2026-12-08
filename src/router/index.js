@@ -3,6 +3,12 @@ import { useUserStore } from '../stores/user.js'
 import { TOOL_ROUTE_ALIASES } from '../utils/toolRoutes.js'
 import { rememberLoginRedirect } from '../utils/loginRedirect.js'
 
+// 旧入口迁移到智能体工作台时带上提示，避免用户以为链接失效。
+const legacyAgentRedirect = notice => to => ({
+  path: '/agent',
+  query: { ...to.query, notice }
+})
+
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
@@ -14,15 +20,15 @@ const router = createRouter({
     },
     {
       path: '/project-generate',
-      redirect: '/agent'
+      redirect: legacyAgentRedirect('project-generate')
     },
     {
       path: '/projects',
-      redirect: '/agent'
+      redirect: legacyAgentRedirect('projects')
     },
     {
       path: '/code-review',
-      redirect: '/agent'
+      redirect: legacyAgentRedirect('code-review')
     },
     {
       path: '/workflow',
@@ -39,6 +45,10 @@ const router = createRouter({
       name: 'ppt-generate',
       component: () => import('../views/PPTGenerate.vue'),
       meta: { requiresAuth: true }
+    },
+    {
+      path: '/ppt',
+      redirect: '/ppt-generate'
     },
     {
       path: '/ppt-preview/:id',

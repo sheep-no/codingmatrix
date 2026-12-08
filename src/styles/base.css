@@ -59,6 +59,72 @@ button {
   color: inherit;
 }
 
+/* 禁用态使用中性色，确保文字与背景保持可读对比度。 */
+button:disabled,
+[role='button'][aria-disabled='true'] {
+  background: var(--bg-tertiary) !important;
+  border-color: var(--border-color) !important;
+  color: var(--text-secondary) !important;
+  opacity: 1 !important;
+  box-shadow: none !important;
+  filter: none !important;
+  transform: none !important;
+  cursor: not-allowed !important;
+}
+
+/* 管理台使用独立配色变量，浅色主题下与主站保持同一色温。 */
+.theme-light .admin-panel[class] {
+  --admin-bg-deep: #f8fafc;
+  --admin-bg-main: #ffffff;
+  --admin-bg-card: rgba(255, 255, 255, 0.92);
+  --admin-bg-card-solid: #ffffff;
+  --admin-bg-sidebar: rgba(255, 255, 255, 0.92);
+  --admin-bg-nav: rgba(255, 255, 255, 0.94);
+  --admin-bg-hover: rgba(15, 23, 42, 0.04);
+  --admin-bg-active: rgba(37, 99, 235, 0.09);
+  --admin-bg-input: rgba(248, 250, 252, 0.96);
+  --admin-text-primary: #0f172a;
+  --admin-text-secondary: #475569;
+  --admin-text-muted: #64748b;
+  --admin-text-dim: #64748b;
+  --admin-text-faint: #94a3b8;
+  --admin-text-ghost: #94a3b8;
+  --admin-text-hidden: #cbd5e1;
+  --admin-border-light: rgba(15, 23, 42, 0.12);
+  --admin-border-subtle: rgba(15, 23, 42, 0.09);
+  --admin-border-faint: rgba(15, 23, 42, 0.07);
+  --admin-border-ghost: rgba(15, 23, 42, 0.05);
+  --admin-border-minimal: rgba(15, 23, 42, 0.04);
+  --admin-border-invisible: rgba(15, 23, 42, 0.03);
+  --admin-border-none: rgba(15, 23, 42, 0.02);
+  --admin-accent: #2563eb;
+  --admin-accent-strong: #1d4ed8;
+  --admin-accent-50: rgba(37, 99, 235, 0.5);
+  --admin-accent-40: rgba(37, 99, 235, 0.4);
+  --admin-accent-30: rgba(37, 99, 235, 0.3);
+  --admin-accent-20: rgba(37, 99, 235, 0.2);
+  --admin-accent-15: rgba(37, 99, 235, 0.15);
+  --admin-accent-10: rgba(37, 99, 235, 0.1);
+  --admin-danger: #dc2626;
+  --admin-danger-30: rgba(220, 38, 38, 0.3);
+  --admin-danger-20: rgba(220, 38, 38, 0.2);
+  --admin-danger-15: rgba(220, 38, 38, 0.15);
+  --admin-danger-08: rgba(220, 38, 38, 0.08);
+  --admin-danger-05: rgba(220, 38, 38, 0.05);
+  --admin-success: #059669;
+  --admin-success-20: rgba(5, 150, 105, 0.2);
+  --admin-shadow-sm: rgba(15, 23, 42, 0.08);
+  --admin-shadow-md: rgba(15, 23, 42, 0.1);
+  --admin-shadow-lg: rgba(15, 23, 42, 0.16);
+  background: linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%);
+}
+
+.theme-light .admin-panel[class]::before {
+  background:
+    radial-gradient(circle at 10% 20%, rgba(37, 99, 235, 0.06) 0%, transparent 40%),
+    radial-gradient(circle at 90% 80%, rgba(20, 184, 166, 0.05) 0%, transparent 40%);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -570,7 +636,11 @@ button {
 }
 
 .btn:disabled {
-  opacity: 0.5;
+  background: var(--bg-tertiary);
+  border-color: var(--border-color);
+  color: var(--text-secondary);
+  opacity: 1;
+  box-shadow: none;
   cursor: not-allowed;
   pointer-events: none;
 }

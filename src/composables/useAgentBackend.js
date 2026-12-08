@@ -350,12 +350,54 @@ export function useAgentBackend(projectApi, workspace, files, generation) {
     }
   }
 
+  const fileVersionsKey = (sessionId) => `file_versions_${sessionId || 'local'}`
+
+  const loadFileVersions = (sessionId) => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(fileVersionsKey(sessionId)) || '{}')
+      fileVersions.value = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+    } catch {
+      fileVersions.value = {}
+    }
+    return fileVersions.value
+  }
+
+  // 首次查看文件时写入 v1，让版本历史在用户手动保存前也有可回滚内容。
+  const ensureInitialFileVersions = (sessionId, filePath) => {
+    const next = { ...loadFileVersions(sessionId) }
+    let changed = false
+    const generatedFiles = files.generatedFiles?.value ?? files.generatedFiles ?? []
+    const targets = filePath ? generatedFiles.filter(file => file.path === filePath) : generatedFiles
+    for (const file of targets) {
+      if (!file?.path || file.content === undefined || file.content === null) continue
+      if (Array.isArray(next[file.path]) && next[file.path].length > 0) continue
+      next[file.path] = [{
+        content: file.content,
+        timestamp: new Date().toISOString(),
+        label: 'v1',
+        source: 'generated'
+      }]
+      changed = true
+    }
+    if (changed) {
+      fileVersions.value = next
+      try {
+        localStorage.setItem(fileVersionsKey(sessionId), JSON.stringify(next))
+      } catch (error) {
+        console.error('保存初始版本失败:', error)
+      }
+    }
+    return changed
+  }
+
   const openVersionHistoryWithBackend = async (file, sessionId) => {
     if (!sessionId) {
       ElMessage.warning('请先启动会话以启用快照功能')
       return
     }
     if (file && typeof file === 'object') files.selectedFile = file
+    loadFileVersions(sessionId)
+    ensureInitialFileVersions(sessionId, file?.path)
     await loadSnapshots(sessionId)
     showVersionHistoryModal.value = true
   }
@@ -432,6 +474,7 @@ export function useAgentBackend(projectApi, workspace, files, generation) {
     loadBackendSettings, clearBackendCache, exportPerformanceData,
     saveSettings, loadSettings, copySettingsToClipboard,
     openSettingsWithBackend, openLearningPanel, openVersionHistoryWithBackend,
+    loadFileVersions, ensureInitialFileVersions,
     analyzeRequirementComplexity, stopSession, submitDecision, loadAvailableSkills
   })
 }

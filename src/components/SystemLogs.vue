@@ -75,8 +75,13 @@
         </select>
       </div>
       <div class="filter-group">
-        <label>日志级别：</label>
-        <select v-model="filterLevel" @change="applyFilters">
+        <label>日志级别（筛选）：</label>
+        <select
+          v-model="filterLevel"
+          aria-label="日志级别筛选，仅过滤当前视图"
+          title="仅过滤当前视图，不会修改服务端日志级别"
+          @change="applyFilters"
+        >
           <option value="">全部</option>
           <option value="DEBUG">调试（DEBUG）</option>
           <option value="INFO">信息（INFO）</option>
@@ -921,7 +926,7 @@
   }
 
   .log-level {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     padding: 6px 12px;
     border-radius: 6px;

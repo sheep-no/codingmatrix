@@ -25,11 +25,31 @@
     </template>
     <div class="file-info">
       <span class="file-name" :title="file.name">{{ file.name }}</span>
-      <span v-if="file.uploading" class="upload-status">上传中...</span>
-      <span v-else-if="file.uploadError" class="error-status">上传失败</span>
+      <template v-if="file.uploading">
+        <span class="upload-status">{{ uploadStatusText }}</span>
+        <div
+          v-if="hasUploadProgress"
+          class="upload-progress"
+          role="progressbar"
+          aria-label="文件上传进度"
+          :aria-valuenow="uploadProgressValue"
+          aria-valuemin="0"
+          aria-valuemax="100"
+        >
+          <div class="upload-progress-fill" :style="{ width: `${uploadProgressValue}%` }"></div>
+        </div>
+      </template>
+      <span v-else-if="file.uploadError" class="error-status" :title="file.uploadErrorMessage || '上传失败'">
+        {{ file.uploadErrorMessage || '上传失败' }}
+      </span>
       <span v-else class="file-size">{{ formatFileSize(file.size) }}</span>
     </div>
-    <button class="remove-btn" title="移除文件" @click="$emit('remove')">
+    <button
+      class="remove-btn"
+      :title="file.uploading ? '取消上传' : '移除文件'"
+      :aria-label="file.uploading ? '取消上传' : '移除文件'"
+      @click="$emit('remove')"
+    >
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <line x1="18" y1="6" x2="6" y2="18" />
         <line x1="6" y1="6" x2="18" y2="18" />
@@ -54,6 +74,23 @@
   const thumbnailUrl = computed(() => {
     if (!isImage.value) return ''
     return props.file.thumbnail || props.file.preview || props.file.localUrl || ''
+  })
+
+  const hasUploadProgress = computed(() => Number.isFinite(props.file.uploadProgress))
+  const uploadProgressValue = computed(() => {
+    if (!hasUploadProgress.value) return 0
+    return Math.min(100, Math.max(0, Math.round(props.file.uploadProgress)))
+  })
+  const isProcessingUpload = computed(
+    () => hasUploadProgress.value && uploadProgressValue.value >= 100
+  )
+  const uploadStatusText = computed(() => {
+    const elapsed = Number(props.file.uploadElapsedSeconds) || 0
+    if (isProcessingUpload.value) {
+      return elapsed > 0 ? `处理中 · ${elapsed} 秒` : '处理中'
+    }
+    const progress = hasUploadProgress.value ? ` ${uploadProgressValue.value}%` : '...'
+    return elapsed > 0 ? `上传中${progress} · ${elapsed} 秒` : `上传中${progress}`
   })
 
   function formatFileSize(bytes) {
@@ -112,13 +149,33 @@
   }
 
   .upload-status {
-    font-size: 11px;
+    font-size: 12px;
     color: #3b82f6;
   }
 
+  .upload-progress {
+    width: 100%;
+    height: 3px;
+    margin-top: 2px;
+    overflow: hidden;
+    background: var(--border-color);
+    border-radius: 999px;
+  }
+
+  .upload-progress-fill {
+    height: 100%;
+    background: #3b82f6;
+    border-radius: inherit;
+    transition: width 0.2s ease;
+  }
+
   .error-status {
-    font-size: 11px;
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 12px;
     color: var(--danger);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .file-thumbnail {
@@ -170,8 +227,8 @@
   }
 
   .file-size {
-    font-size: 11px;
-    color: #94a3b8;
+    font-size: 12px;
+    color: var(--text-tertiary);
   }
 
   .remove-btn {

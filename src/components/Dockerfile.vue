@@ -518,6 +518,12 @@
           <div class="preview-header">
             <h3>配置预览</h3>
             <div class="preview-actions">
+              <button class="action-btn" title="本地验证" @click="validateConfig">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+                <span>本地验证</span>
+              </button>
               <button class="action-btn" title="复制配置" @click="copyConfig">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
@@ -535,6 +541,14 @@
               </button>
             </div>
           </div>
+          <p
+            v-if="validationMessage"
+            class="validation-message"
+            :class="{ 'validation-error': validationMessage.startsWith('✗') }"
+            role="status"
+          >
+            {{ validationMessage }}
+          </p>
           <pre class="config-content">{{ generatedConfig }}</pre>
         </div>
       </div>
@@ -1150,13 +1164,43 @@
   })
 
   // 生成完整的 Docker Compose
+  // Compose 服务名只能用字母、数字、点、下划线和短横线，中文展示名需转换为合法 key。
+  const toServiceKey = (name, index) => {
+    const slug = String(name || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+    if (slug) return slug
+    const byType = { web: 'frontend', api: 'backend', database: 'db' }
+    return byType[services.value[index]?.appType] || `service-${index + 1}`
+  }
+
+  const buildServiceKeyMap = () => {
+    const keys = new Map()
+    const used = new Set()
+    services.value.forEach((service, index) => {
+      const base = toServiceKey(service.name, index)
+      let key = base
+      let suffix = 2
+      while (used.has(key)) {
+        key = `${base}-${suffix}`
+        suffix += 1
+      }
+      used.add(key)
+      keys.set(service, key)
+    })
+    return keys
+  }
+
   const generateDockerCompose = () => {
     let compose = `version: "${projectInfo.value.version}"\n\n`
+    const serviceKeys = buildServiceKeyMap()
 
     // 生成服务
     compose += `services:\n`
     services.value.forEach(service => {
-      compose += `  ${service.name || 'service'}:\n`
+      compose += `  ${serviceKeys.get(service)}:\n`
       compose += `    image: ${service.image}`
       if (service.imageTag) {
         compose += `:${service.imageTag}`
@@ -1200,7 +1244,21 @@
 
       if (service.dependsOn && service.dependsOn.length > 0) {
         compose += `    depends_on:\n`
-        compose += `      - ${service.dependsOn.join('\n      - ')}\n`
+        const dependencyKeys = service.dependsOn.map(dep => {
+          const target = services.value.find(item => item.name === dep)
+          return target ? serviceKeys.get(target) : toServiceKey(dep, 0)
+        })
+        compose += `      - ${dependencyKeys.join('\n      - ')}\n`
+      }
+
+      const serviceNetworks = projectInfo.value.networkMode
+        ? ['default']
+        : (service.networks || [])
+      if (serviceNetworks.length > 0) {
+        compose += `    networks:\n`
+        serviceNetworks.forEach(net => {
+          compose += `      - ${net}\n`
+        })
       }
 
       if (service.restart && service.restart !== 'no') {
@@ -1242,20 +1300,6 @@
         })
       }
 
-      // 为每个服务分配网络
-      services.value.forEach(service => {
-        if (projectInfo.value.networkMode) {
-          compose += `  ${service.name}:\n`
-          compose += `    networks:\n`
-          compose += `      - default\n`
-        } else if (service.networks && service.networks.length > 0) {
-          compose += `  ${service.name}:\n`
-          compose += `    networks:\n`
-          service.networks.forEach(net => {
-            compose += `      - ${net}\n`
-          })
-        }
-      })
       compose += `\n`
     }
 
@@ -1369,6 +1413,63 @@
     }
 
     return dockerfile
+  }
+
+  // 页面内校验生成结果，避免用户下载后才发现 compose 结构有问题。
+  const validateConfig = () => {
+    const errors = []
+
+    if (outputMode.value === 'compose') {
+      if (services.value.length === 0) {
+        errors.push('至少需要添加一个服务')
+      }
+      const seenNames = new Set()
+      services.value.forEach((service, index) => {
+        const label = service.name?.trim() || `服务 ${index + 1}`
+        if (!service.image?.trim()) {
+          errors.push(`${label} 缺少镜像`)
+        }
+        if (service.name?.trim()) {
+          if (seenNames.has(service.name.trim())) {
+            errors.push(`服务名重复：${service.name.trim()}`)
+          }
+          seenNames.add(service.name.trim())
+        }
+        const ports = service.ports || []
+        ports.forEach((port, portIndex) => {
+          const host = Number(port.host)
+          const container = Number(port.container)
+          if (!Number.isInteger(host) || host < 1 || host > 65535) {
+            errors.push(`${label} 第 ${portIndex + 1} 个端口映射的主机端口无效`)
+          }
+          if (!Number.isInteger(container) || container < 1 || container > 65535) {
+            errors.push(`${label} 第 ${portIndex + 1} 个端口映射的容器端口无效`)
+          }
+        })
+        const dependencies = service.dependsOn || []
+        dependencies.forEach(dependency => {
+          if (dependency && !services.value.some(item => item.name === dependency)) {
+            errors.push(`${label} 依赖不存在的服务：${dependency}`)
+          }
+        })
+      })
+    } else if (!activeService.value) {
+      errors.push('请先选择一个服务')
+    } else if (!activeService.value.image?.trim()) {
+      errors.push('服务缺少镜像')
+    }
+
+    if (errors.length > 0) {
+      validationMessage.value = `✗ 验证失败：${errors.slice(0, 5).join('；')}`
+      scheduleMessageClear(6000)
+      return false
+    }
+
+    validationMessage.value = outputMode.value === 'compose'
+      ? `✓ 验证通过：共 ${services.value.length} 个服务`
+      : '✓ 验证通过'
+    scheduleMessageClear(3000)
+    return true
   }
 
   // 复制配置
@@ -2383,6 +2484,21 @@
   .preview-actions {
     display: flex;
     gap: 8px;
+  }
+
+  .validation-message {
+    margin: 0 0 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--success, #67c23a);
+    border-radius: 6px;
+    background: rgba(103, 194, 58, 0.1);
+    color: var(--text-primary);
+    font-size: 13px;
+  }
+
+  .validation-message.validation-error {
+    border-color: var(--danger, #f56c6c);
+    background: rgba(245, 108, 108, 0.1);
   }
 
   .action-btn {

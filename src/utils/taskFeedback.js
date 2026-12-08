@@ -140,7 +140,8 @@ function agentFeedback(input, context) {
 
   return {
     status: normalizeStatus(sourceStatus),
-    stage: getPhaseLabel(phase) || input.step || context.stage || '',
+    // 完成事件会显式给出最终阶段；不能让后端残留的 validating phase 覆盖它。
+    stage: input.stage || getPhaseLabel(phase) || input.step || context.stage || '',
     // overall_progress 是跨阶段的整体进度，优先于阶段内的 percentage，
     // 避免进度条在阶段切换时从 67% 退回 0%。
     progress: normalizeProgress(input.overall_progress ?? input.percentage ?? input.progress ?? context.progress),

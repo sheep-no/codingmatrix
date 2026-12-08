@@ -28,4 +28,16 @@ describe('AgentSidebar accessibility', () => {
     expect(wrapper.emitted('delete-session')).toEqual([['session-1']])
     expect(wrapper.find('.session-delete').attributes('aria-label')).toBe('永久删除项目')
   })
+
+  it('shows six skills first and expands to the full list', async () => {
+    const userSkills = Array.from({ length: 8 }, (_, index) => ({ name: `skill-${index + 1}` }))
+    const wrapper = mount(AgentSidebar, { props: { ...baseProps, userSkills } })
+
+    expect(wrapper.findAll('.skill-item')).toHaveLength(6)
+    expect(wrapper.get('.skills-toggle').text()).toBe('查看全部 (8)')
+
+    await wrapper.get('.skills-toggle').trigger('click')
+    expect(wrapper.findAll('.skill-item')).toHaveLength(8)
+    expect(wrapper.get('.skills-toggle').text()).toBe('收起')
+  })
 })

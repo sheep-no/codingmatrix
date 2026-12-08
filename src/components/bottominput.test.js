@@ -3,11 +3,12 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/utils/api/index', () => ({
-  api: { getRequirementAssociations: vi.fn(), get: vi.fn() }
+  api: { getRequirementAssociations: vi.fn(), get: vi.fn(), uploadFile: vi.fn() }
 }))
 
 import Bottominput from './bottominput.vue'
 import { api } from '@/utils/api/index'
+import { toasts } from '@/composables/useToast'
 
 function mountInput() {
   return shallowMount(Bottominput, {
@@ -88,6 +89,35 @@ describe('bottominput 编辑态隔离', () => {
   })
 })
 
+describe('bottominput 移动端输入提示', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('触屏布局不再提示 Enter 快捷键', async () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({
+      matches: true,
+      media: '(pointer: coarse), (max-width: 768px)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    })))
+    const wrapper = mountInput()
+    const state = wrapper.vm.$.setupState
+    state.userStore.isLoggedIn = true
+    await flushPromises()
+
+    const placeholder = wrapper.get('textarea.chat-input').attributes('placeholder')
+    expect(placeholder).toBe('输入消息，点击发送...')
+    expect(placeholder).not.toContain('Enter')
+
+    wrapper.unmount()
+  })
+})
+
 describe('bottominput 发送前校验', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -151,6 +181,146 @@ describe('bottominput 发送前校验', () => {
     expect(state.inputMessage).toBe('带失败附件')
     expect(state.attachedFiles).toHaveLength(1)
 
+    wrapper.unmount()
+  })
+
+  it('空白消息提示请输入内容且不触发 send', async () => {
+    const wrapper = mountInput()
+    const state = wrapper.vm.$.setupState
+    state.userStore.isLoggedIn = true
+    state.inputMessage = '   '
+
+    await state.sendMessage()
+
+    expect(wrapper.emitted('send')).toBeUndefined()
+    expect(toasts.value.some(toast => toast.type === 'warning' && toast.message === '请输入内容')).toBe(true)
+
+    wrapper.unmount()
+  })
+})
+
+describe('bottominput 附件上传反馈', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    api.uploadFile.mockReset()
+    toasts.value.splice(0)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('上传失败时结束加载状态并显示具体错误', async () => {
+    api.uploadFile.mockRejectedValue(new Error('文件大小超过限制 (10MB)'))
+    const wrapper = mountInput()
+    const state = wrapper.vm.$.setupState
+
+    await state.processFile(new File(['x'], 'large.txt', { type: 'text/plain' }))
+
+    expect(state.attachedFiles[0]).toMatchObject({
+      name: 'large.txt',
+      uploading: false,
+      uploadError: true,
+      uploadErrorMessage: '文件过大（上限 10 MB）：large.txt'
+    })
+    expect(toasts.value.some(toast => toast.type === 'error' && toast.message.includes('文件过大'))).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('极小图片仍可上传，同时提示最小尺寸建议', async () => {
+    api.uploadFile.mockResolvedValue({
+      id: 9,
+      file_path: '/tmp/tiny.png',
+      download_url: '/api/v1/files/9/download'
+    })
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({
+      width: 1,
+      height: 1,
+      close: vi.fn()
+    }))
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() })
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/webp;base64,tiny')
+    const originalCreateObjectUrl = URL.createObjectURL
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: vi.fn(() => 'blob:tiny')
+    })
+
+    const wrapper = mountInput()
+    const state = wrapper.vm.$.setupState
+
+    await state.processFile(new File(['x'], 'tiny.png', { type: 'image/png' }))
+
+    expect(state.attachedFiles[0].uploading).toBe(false)
+    expect(state.attachedFiles[0].imageWarning).toContain('图片尺寸过小（1×1）')
+    expect(toasts.value.some(toast => toast.type === 'warning' && toast.message.includes('tiny.png'))).toBe(true)
+
+    if (originalCreateObjectUrl) {
+      Object.defineProperty(URL, 'createObjectURL', {
+        configurable: true,
+        value: originalCreateObjectUrl
+      })
+    } else {
+      delete URL.createObjectURL
+    }
+    wrapper.unmount()
+  })
+
+  it('中文和 emoji 文件名使用 ASCII 安全名上传，展示名保留原文', async () => {
+    api.uploadFile.mockResolvedValue({
+      id: 10,
+      file_path: '/tmp/safe.txt',
+      download_url: '/api/v1/files/10/download'
+    })
+    const wrapper = mountInput()
+    const state = wrapper.vm.$.setupState
+
+    await state.processFile(new File(['x'], 'qa中文名.txt', { type: 'text/plain' }))
+    await state.processFile(new File(['x'], 'qa🎉.txt', { type: 'text/plain' }))
+
+    expect(api.uploadFile).toHaveBeenCalledTimes(2)
+    for (const [uploadFile] of api.uploadFile.mock.calls) {
+      expect(uploadFile.name).toMatch(/^upload-[A-Za-z0-9-]+\.txt$/)
+    }
+    expect(state.attachedFiles.map(file => file.name)).toEqual(['qa中文名.txt', 'qa🎉.txt'])
+    expect(state.attachedFiles.every(file => file.uploading === false && !file.uploadError)).toBe(true)
+
+    wrapper.unmount()
+  })
+
+  it('上传大文件时传递进度并允许取消', async () => {
+    let resolveUpload
+    let uploadOptions
+    api.uploadFile.mockImplementation((file, conversationId, options) => {
+      uploadOptions = options
+      options.onProgress({ percent: 42 })
+      return new Promise((resolve, reject) => {
+        resolveUpload = resolve
+        options.signal.addEventListener('abort', () => {
+          const error = new Error('上传已取消')
+          error.name = 'AbortError'
+          error.isCanceled = true
+          reject(error)
+        }, { once: true })
+      })
+    })
+    const wrapper = mountInput()
+    const state = wrapper.vm.$.setupState
+    const uploadTask = state.processFile(new File(['x'], 'large.bin', { type: 'application/octet-stream' }))
+    await flushPromises()
+
+    expect(uploadOptions.signal).toBeInstanceOf(AbortSignal)
+    expect(state.attachedFiles[0]).toMatchObject({ uploading: true, uploadProgress: 42 })
+
+    state.removeFile(0)
+    await uploadTask
+
+    expect(uploadOptions.signal.aborted).toBe(true)
+    expect(state.attachedFiles).toHaveLength(0)
+    expect(toasts.value.some(toast => toast.type === 'error')).toBe(false)
+
+    resolveUpload?.({ id: 11, file_path: '/tmp/large.bin' })
     wrapper.unmount()
   })
 })

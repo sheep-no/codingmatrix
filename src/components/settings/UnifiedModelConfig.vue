@@ -555,7 +555,7 @@ onMounted(() => {
 .context-badge {
   padding: 2px 8px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -623,7 +623,7 @@ onMounted(() => {
   padding: 2px 6px;
   background: var(--bg-tertiary);
   border-radius: 3px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-tertiary);
 }
 

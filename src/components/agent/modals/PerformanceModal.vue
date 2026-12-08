@@ -35,7 +35,7 @@ defineEmits(['update:modelValue'])
 .perf-modal { max-width: 900px; }
 .perf-stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
 .perf-stat-card { background: var(--bg-tertiary); padding: 12px; border-radius: 8px; }
-.perf-stat-label { font-size: 11px; color: var(--text-secondary); }
+.perf-stat-label { font-size: 12px; color: var(--text-secondary); }
 .perf-stat-value { font-size: 18px; font-weight: 700; margin-top: 4px; }
 .perf-error { color: var(--danger); }
 .perf-success { color: var(--success); }

@@ -3,12 +3,16 @@
     <!-- Progress bar -->
     <div v-if="stages && stages.length > 0" class="progress-bar-section">
       <div class="progress-meta">
-        <span class="progress-label">项目执行 <small>{{ stages.filter(stage => stage.status === 'completed').length }} / {{ stages.length }} 个阶段完成</small></span>
-        <span class="progress-value">{{ Math.round(overallProgress) }}%</span>
+        <span class="progress-label">
+          项目执行
+          <small v-if="allStagesCompleted">已完成 · 共 {{ stages.length }} 个阶段</small>
+          <small v-else>{{ completedStageCount }} / {{ stages.length }} 个阶段完成</small>
+        </span>
+        <span class="progress-value">{{ allStagesCompleted ? '已完成' : `${displayProgress}%` }}</span>
         <span v-if="eta" class="progress-eta">{{ eta }}</span>
       </div>
-      <div class="progress-track" role="progressbar" aria-label="项目执行进度" :aria-valuenow="Math.round(overallProgress)" aria-valuemin="0" aria-valuemax="100">
-        <div class="progress-fill" :style="{ width: `${overallProgress}%` }"></div>
+      <div class="progress-track" role="progressbar" aria-label="项目执行进度" :aria-valuenow="displayProgress" aria-valuemin="0" aria-valuemax="100">
+        <div class="progress-fill" :style="{ width: `${displayProgress}%` }"></div>
       </div>
     </div>
 
@@ -425,6 +429,11 @@ const validationStatusText = computed(() => {
   return '全部通过'
 })
 
+const completedStageCount = computed(() => (props.stages || []).filter(stage => stage.status === 'completed').length)
+const allStagesCompleted = computed(() => (props.stages?.length || 0) > 0 && completedStageCount.value === props.stages.length)
+// 阶段未全部完成时不显示 100%，避免百分比与「N / M」并存时自相矛盾。
+const displayProgress = computed(() => allStagesCompleted.value ? 100 : Math.min(99, Math.round(props.overallProgress)))
+
 const validationStatusClass = computed(() => {
   const result = props.validationResults
   if (!result) return ''
@@ -545,7 +554,7 @@ watch(
   color: var(--text-primary);
 }
 .activity-count {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-tertiary);
 }
 .activity-card {
@@ -577,7 +586,7 @@ watch(
   margin-bottom: 6px;
 }
 .activity-kind {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.06em;
   padding: 1px 6px;
@@ -601,9 +610,9 @@ watch(
   font-size: 12px;
 }
 .file-path { font-size: 13px; font-weight: 600; color: var(--text-primary); }
-.file-stat { font-size: 11px; color: var(--text-tertiary); }
+.file-stat { font-size: 12px; color: var(--text-tertiary); }
 .tool-name { font-size: 13px; font-weight: 650; color: var(--text-primary); }
-.tool-status { font-size: 11px; color: var(--text-tertiary); }
+.tool-status { font-size: 12px; color: var(--text-tertiary); }
 .tool-status.status-running { color: var(--primary); }
 .tool-status.status-done { color: var(--success); }
 .tool-params, .tool-result {
@@ -720,9 +729,9 @@ watch(
 .status-running .timeline-body { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 5%, var(--bg-primary)); }
 .stage-name { font-size: 14px; font-weight: 500; color: var(--text-primary); }
 .stage-right { display: flex; align-items: center; gap: 8px; }
-.stage-progress { font-size: 11px; color: var(--primary); font-weight: 600; }
+.stage-progress { font-size: 12px; color: var(--primary); font-weight: 600; }
 .stage-status-tag {
-  font-size: 10px;
+  font-size: 12px;
   padding: 2px 6px;
   border-radius: 4px;
   font-weight: 500;
@@ -771,9 +780,9 @@ watch(
   align-items: center;
   margin-bottom: 4px;
 }
-.thinking-agent { font-size: 11px; font-weight: 600; color: var(--primary); }
-.thinking-model { font-size: 10px; color: var(--text-tertiary); background: var(--bg-secondary); padding: 1px 4px; border-radius: 3px; }
-.thinking-time { font-size: 10px; color: var(--text-tertiary); margin-left: auto; }
+.thinking-agent { font-size: 12px; font-weight: 600; color: var(--primary); }
+.thinking-model { font-size: 12px; color: var(--text-tertiary); background: var(--bg-secondary); padding: 1px 4px; border-radius: 3px; }
+.thinking-time { font-size: 12px; color: var(--text-tertiary); margin-left: auto; }
 .thinking-body { font-size: 13px; color: var(--text-secondary); line-height: 1.7; white-space: pre-wrap; }
 
 /* Decisions */
@@ -793,7 +802,7 @@ watch(
   color: var(--text-primary);
 }
 .decisions-count {
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 8px;
   background: var(--warning);
   color: white;
@@ -826,7 +835,7 @@ watch(
 .decision-btn:hover { border-color: var(--primary); }
 .decision-btn.active { border-color: var(--primary); background: color-mix(in srgb, var(--primary), transparent 90%); }
 .option-label { display: block; font-size: 12px; font-weight: 500; color: var(--text-primary); }
-.option-desc { font-size: 11px; color: var(--text-tertiary); }
+.option-desc { font-size: 12px; color: var(--text-tertiary); }
 .decision-actions {
   display: flex;
   gap: 8px;
@@ -875,7 +884,7 @@ watch(
 .logs-dot-bg { background: var(--warning); }
 .merged-title { font-size: 13px; font-weight: 500; color: var(--text-primary); }
 .merged-count {
-  font-size: 10px;
+  font-size: 12px;
   padding: 1px 6px;
   background: var(--bg-tertiary);
   color: var(--text-tertiary);
@@ -886,7 +895,7 @@ watch(
   padding: 2px 8px;
   border: 1px solid var(--border-color);
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 12px;
   background: transparent;
   color: var(--text-tertiary);
   cursor: pointer;
@@ -932,13 +941,13 @@ watch(
   margin-bottom: 2px;
   flex-wrap: wrap;
 }
-.thinking-agent-name { font-size: 11px; font-weight: 600; color: var(--primary); }
-.thinking-model-badge { font-size: 10px; padding: 1px 4px; background: var(--bg-tertiary); border-radius: 3px; color: var(--text-tertiary); }
-.thinking-phase-tag { font-size: 10px; padding: 1px 4px; background: color-mix(in srgb, var(--success), transparent 90%); border-radius: 3px; color: var(--success); }
-.thinking-streaming-indicator { font-size: 10px; padding: 1px 6px; background: color-mix(in srgb, var(--primary), transparent 90%); border-radius: 3px; color: var(--primary); display: inline-flex; align-items: center; gap: 4px; }
+.thinking-agent-name { font-size: 12px; font-weight: 600; color: var(--primary); }
+.thinking-model-badge { font-size: 12px; padding: 1px 4px; background: var(--bg-tertiary); border-radius: 3px; color: var(--text-tertiary); }
+.thinking-phase-tag { font-size: 12px; padding: 1px 4px; background: color-mix(in srgb, var(--success), transparent 90%); border-radius: 3px; color: var(--success); }
+.thinking-streaming-indicator { font-size: 12px; padding: 1px 6px; background: color-mix(in srgb, var(--primary), transparent 90%); border-radius: 3px; color: var(--primary); display: inline-flex; align-items: center; gap: 4px; }
 .thinking-streaming-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--primary); animation: thinking-blink 1s ease-in-out infinite; }
 @keyframes thinking-blink { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }
-.thinking-item-time { font-size: 10px; color: var(--text-tertiary); margin-left: auto; }
+.thinking-item-time { font-size: 12px; color: var(--text-tertiary); margin-left: auto; }
 .thinking-item-message { font-size: 13px; color: var(--text-secondary); line-height: 1.7; white-space: pre-wrap; }
 
 /* Steps list */
@@ -958,7 +967,7 @@ watch(
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   background: color-mix(in srgb, var(--success), transparent 90%);
   color: var(--success);
@@ -966,9 +975,9 @@ watch(
   flex-shrink: 0;
 }
 .step-item-content { flex: 1; min-width: 0; }
-.step-cat { font-size: 10px; color: var(--text-tertiary); margin-bottom: 1px; }
+.step-cat { font-size: 12px; color: var(--text-tertiary); margin-bottom: 1px; }
 .step-desc { font-size: 13px; color: var(--text-secondary); line-height: 1.7; }
-.step-item-time { font-size: 10px; color: var(--text-tertiary); white-space: nowrap; }
+.step-item-time { font-size: 12px; color: var(--text-tertiary); white-space: nowrap; }
 
 /* Logs */
 .logs-container-merged {
@@ -982,14 +991,14 @@ watch(
   align-items: center;
   padding: 4px 8px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .log-info { background: color-mix(in srgb, var(--primary), transparent 95%); }
 .log-success { background: color-mix(in srgb, var(--success), transparent 95%); }
 .log-warning { background: color-mix(in srgb, var(--warning), transparent 95%); }
 .log-error { background: color-mix(in srgb, var(--danger), transparent 95%); }
 .log-level-badge {
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 600;
   padding: 1px 4px;
   border-radius: 3px;
@@ -1000,7 +1009,7 @@ watch(
 .log-success .log-level-badge { background: color-mix(in srgb, var(--success), transparent 80%); color: var(--success); }
 .log-warning .log-level-badge { background: color-mix(in srgb, var(--warning), transparent 80%); color: var(--warning); }
 .log-error .log-level-badge { background: color-mix(in srgb, var(--danger), transparent 80%); color: var(--danger); }
-.log-time { font-size: 10px; color: var(--text-tertiary); white-space: nowrap; }
+.log-time { font-size: 12px; color: var(--text-tertiary); white-space: nowrap; }
 .log-msg { color: var(--text-secondary); flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 
 /* Info sections */
@@ -1036,7 +1045,7 @@ watch(
   border-radius: 8px;
 }
 .stat-value { font-size: 18px; font-weight: 700; }
-.stat-label { font-size: 10px; color: var(--text-tertiary); margin-top: 2px; }
+.stat-label { font-size: 12px; color: var(--text-tertiary); margin-top: 2px; }
 .stat-passed .stat-value { color: var(--success); }
 .stat-failed .stat-value { color: var(--danger); }
 .stat-skipped .stat-value { color: var(--warning); }
@@ -1076,7 +1085,7 @@ watch(
 .check-failed .check-icon { color: var(--danger); }
 .check-skipped .check-icon { color: var(--text-tertiary); }
 .check-name { color: var(--text-primary); }
-.check-message { color: var(--text-tertiary); font-size: 11px; }
+.check-message { color: var(--text-tertiary); font-size: 12px; }
 .issues-summary { margin-top: 8px; font-size: 12px; color: var(--danger); text-align: center; }
 
 /* Empty state */
@@ -1094,20 +1103,42 @@ watch(
   margin: auto;
 }
 .empty-icon { margin-bottom: 20px; color: var(--primary); padding: 16px; border: 1px solid var(--border-color); border-radius: 20px; background: var(--bg-primary); }
-.empty-eyebrow { font-size: 11px; letter-spacing: 0.12em; color: var(--text-secondary); }
+.empty-eyebrow { font-size: 12px; letter-spacing: 0.12em; color: var(--text-secondary); }
 .empty-title { font-size: clamp(22px, 2.4vw, 30px); font-weight: 600; letter-spacing: -0.04em; margin: 12px 0; color: var(--text-primary); }
 .empty-text { font-size: 14px; line-height: 1.8; margin: 0; color: var(--text-secondary); }
 .empty-guide { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; width: 100%; list-style: none; padding: 24px 0 0; margin: 28px 0 0; border-top: 1px solid var(--border-color); text-align: left; }
 .empty-guide li { display: flex; flex-direction: column; gap: 8px; }
-.empty-guide li > span { font-size: 11px; color: var(--primary); font-variant-numeric: tabular-nums; }
+.empty-guide li > span { font-size: 12px; color: var(--primary); font-variant-numeric: tabular-nums; }
 .empty-guide strong { font-size: 13px; color: var(--text-primary); font-weight: 500; }
 .empty-guide small { font-size: 12px; color: var(--text-secondary); }
 @media (max-width: 600px) {
   .empty-guide { grid-template-columns: 1fr; }
 }
 @media (max-width: 480px) {
-  .empty-state { padding: 28px 12px; }
-  .empty-guide { gap: 12px; }
+  .empty-state { padding: 10px; justify-content: flex-start; }
+  .empty-icon { margin-bottom: 6px; padding: 8px; }
+  .empty-icon svg { width: 36px; height: 36px; }
+  .empty-title { margin: 4px 0; font-size: 20px; }
+  .empty-text { font-size: 13px; line-height: 1.5; }
+  .empty-guide {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+    margin-top: 10px;
+    padding: 8px 0 4px;
+  }
+  .empty-guide li {
+    min-width: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: var(--surface-subtle);
+  }
+  .empty-guide strong { font-size: 12px; line-height: 1.3; }
+  .empty-guide small { display: none; }
   .stage-header { flex-wrap: wrap; }
   .thinking-header { flex-wrap: wrap; }
   .progress-eta { flex-basis: 100%; }

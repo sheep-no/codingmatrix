@@ -38,13 +38,17 @@
       </div>
     </div>
 
+    <div v-if="!canManageSystem" class="permission-banner" role="note">
+      当前为管理员权限，配置项为只读，保存配置和备份管理仅超级管理员可操作。
+    </div>
+
     <!-- 加载状态 -->
     <div v-if="loading" class="loading-state">
       <div class="spinner"></div>
       <span>加载配置中...</span>
     </div>
 
-    <div v-else class="config-content">
+    <div v-else class="config-content" :class="{ 'read-only-mode': !canManageSystem }">
       <!-- Docker 资源配置 -->
       <div class="config-section">
         <h3 class="section-title">
@@ -72,6 +76,7 @@
                 type="text"
                 placeholder="例如 512m、1g"
                 class="config-input"
+                :disabled="!canManageSystem"
               />
               <span class="input-hint">容器最大可用内存</span>
             </div>
@@ -85,6 +90,7 @@
                 type="text"
                 placeholder="例如 256m、512m"
                 class="config-input"
+                :disabled="!canManageSystem"
               />
               <span class="input-hint">容器启动时预留内存</span>
             </div>
@@ -93,7 +99,11 @@
           <div class="config-item">
             <label>系统镜像</label>
             <div class="input-group">
-              <select v-model="configs.docker_image" class="config-select">
+              <select
+                v-model="configs.docker_image"
+                class="config-select"
+                :disabled="!canManageSystem"
+              >
                 <option value="alpha">alpha</option>
                 <option value="ubuntu">ubuntu</option>
               </select>
@@ -110,6 +120,7 @@
                 min="1"
                 max="20"
                 class="config-input"
+                :disabled="!canManageSystem"
               />
               <span class="input-hint">同时运行的容器上限</span>
             </div>
@@ -150,6 +161,7 @@
               <input
                 v-model="feature.enabled"
                 type="checkbox"
+                :disabled="!canManageSystem"
                 @change="handleFeatureToggle(key, feature.enabled)"
               />
               <span class="slider"></span>
@@ -187,6 +199,7 @@
                 min="1"
                 max="20"
                 class="config-input"
+                :disabled="!canManageSystem"
               />
               <span class="input-hint">基础连接数（2核CPU建议3-5）</span>
             </div>
@@ -201,6 +214,7 @@
                 min="0"
                 max="50"
                 class="config-input"
+                :disabled="!canManageSystem"
               />
               <span class="input-hint">高峰期额外连接数</span>
             </div>
@@ -215,6 +229,7 @@
                 min="5"
                 max="60"
                 class="config-input"
+                :disabled="!canManageSystem"
               />
               <span class="input-hint">等待连接的最大时间</span>
             </div>
@@ -266,6 +281,7 @@
               <select
                 v-model="logConfig.log_level"
                 class="config-select"
+                :disabled="!canManageSystem"
                 @change="handleLogLevelChange"
               >
                 <option value="DEBUG">调试（DEBUG，最详细）</option>
@@ -287,6 +303,7 @@
                 min="1"
                 max="90"
                 class="config-input"
+                :disabled="!canManageSystem"
               />
               <span class="input-hint">超过天数的日志文件将被清理</span>
             </div>
@@ -299,6 +316,7 @@
                 <input
                   v-model="logConfig.log_to_file"
                   type="checkbox"
+                  :disabled="!canManageSystem"
                   @change="handleLogToFileChange"
                 />
                 <span class="slider"></span>
@@ -310,10 +328,18 @@
 
         <div class="log-level-presets">
           <span class="preset-label">快速设置：</span>
-          <button class="preset-btn" @click="setLogLevel('DEBUG')">调试</button>
-          <button class="preset-btn" @click="setLogLevel('INFO')">信息</button>
-          <button class="preset-btn" @click="setLogLevel('WARNING')">警告</button>
-          <button class="preset-btn" @click="setLogLevel('ERROR')">错误</button>
+          <button class="preset-btn" :disabled="!canManageSystem" @click="setLogLevel('DEBUG')">
+            调试
+          </button>
+          <button class="preset-btn" :disabled="!canManageSystem" @click="setLogLevel('INFO')">
+            信息
+          </button>
+          <button class="preset-btn" :disabled="!canManageSystem" @click="setLogLevel('WARNING')">
+            警告
+          </button>
+          <button class="preset-btn" :disabled="!canManageSystem" @click="setLogLevel('ERROR')">
+            错误
+          </button>
         </div>
       </div>
 
@@ -341,6 +367,7 @@
             <input
               v-model="rateLimitConfig.enabled"
               type="checkbox"
+              :disabled="!canManageSystem"
               @change="handleRateLimitToggle"
             />
             <span class="slider"></span>
@@ -358,6 +385,7 @@
                 min="1"
                 max="10000"
                 class="config-input"
+                :disabled="!canManageSystem"
               />
               <input
                 v-model.number="rateLimitConfig.global_window"
@@ -366,8 +394,15 @@
                 max="3600"
                 class="config-input-small"
                 placeholder="窗口（秒）"
+                :disabled="!canManageSystem"
               />
-              <button class="config-btn" @click="updateGlobalRateLimit">更新</button>
+              <button
+                class="config-btn"
+                :disabled="!canManageSystem"
+                @click="updateGlobalRateLimit"
+              >
+                更新
+              </button>
             </div>
           </div>
 
@@ -380,6 +415,7 @@
                 min="1"
                 max="1000"
                 class="config-input"
+                :disabled="!canManageSystem"
               />
               <input
                 v-model.number="rateLimitConfig.ip_window"
@@ -388,8 +424,11 @@
                 max="3600"
                 class="config-input-small"
                 placeholder="窗口（秒）"
+                :disabled="!canManageSystem"
               />
-              <button class="config-btn" @click="updateIpRateLimit">更新</button>
+              <button class="config-btn" :disabled="!canManageSystem" @click="updateIpRateLimit">
+                更新
+              </button>
             </div>
           </div>
 
@@ -402,6 +441,7 @@
                 min="1"
                 max="500"
                 class="config-input"
+                :disabled="!canManageSystem"
               />
               <input
                 v-model.number="rateLimitConfig.user_window"
@@ -410,8 +450,11 @@
                 max="3600"
                 class="config-input-small"
                 placeholder="窗口（秒）"
+                :disabled="!canManageSystem"
               />
-              <button class="config-btn" @click="updateUserRateLimit">更新</button>
+              <button class="config-btn" :disabled="!canManageSystem" @click="updateUserRateLimit">
+                更新
+              </button>
             </div>
           </div>
         </div>
@@ -758,7 +801,12 @@
         </h3>
 
         <div class="backup-actions">
-          <button class="backup-btn primary" :disabled="backingUp" @click="createBackup">
+          <button
+            class="backup-btn primary"
+            :disabled="backingUp || !canManageSystem"
+            :title="canManageSystem ? '' : '需要超级管理员权限'"
+            @click="createBackup"
+          >
             <svg
               v-if="backingUp"
               class="spin"
@@ -773,7 +821,12 @@
             </svg>
             <span>{{ backingUp ? '备份中...' : '创建备份' }}</span>
           </button>
-          <button class="backup-btn" @click="showBackupList = !showBackupList">
+          <button
+            class="backup-btn"
+            :disabled="!canManageSystem"
+            :title="canManageSystem ? '' : '需要超级管理员权限'"
+            @click="showBackupList = !showBackupList"
+          >
             <svg
               width="16"
               height="16"
@@ -873,7 +926,12 @@
 
       <!-- 保存按钮 -->
       <div class="action-bar">
-        <button class="save-btn" :disabled="saving" @click="saveConfig">
+        <button
+          class="save-btn"
+          :disabled="saving || !canManageSystem"
+          :title="canManageSystem ? '' : '需要超级管理员权限'"
+          @click="saveConfig"
+        >
           <svg
             v-if="saving"
             class="spin"
@@ -900,12 +958,20 @@
   import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
   import { api } from '../utils/api/index'
   import { createAdminClient } from '../utils/api/admin'
+  import { useUserStore } from '@/stores/user'
 
   const loading = ref(false)
   const saving = ref(false)
   const saveMessage = ref('')
   const saveMessageType = ref('success')
   const adminApi = createAdminClient(api)
+  const userStore = useUserStore()
+  const canManageSystem = computed(() => Boolean(userStore.isSuperUser))
+  const ensureCanManage = action => {
+    if (canManageSystem.value) return true
+    showMessage(`${action}需要超级管理员权限`, 'error')
+    return false
+  }
 
   const configs = reactive({
     docker_max_memory: '512m',
@@ -1005,6 +1071,7 @@
   }
 
   const setLogLevel = async level => {
+    if (!ensureCanManage('修改日志级别')) return
     try {
       const result = await adminApi.updateGlobalLogLevel(level)
       if (result && result.status === 'success') {
@@ -1023,6 +1090,10 @@
 
   const handleLogToFileChange = async () => {
     const enabled = logConfig.log_to_file
+    if (!ensureCanManage('修改日志输出配置')) {
+      logConfig.log_to_file = !enabled
+      return
+    }
     try {
       const result = await adminApi.updateAdminConfigByKey('log_to_file', enabled ? 'true' : 'false')
       if (!result || result.status !== 'success') throw new Error('保存日志输出配置失败')
@@ -1058,6 +1129,7 @@
   }
 
   const updateGlobalRateLimit = async () => {
+    if (!ensureCanManage('更新全局限流')) return
     try {
       const result = await adminApi.updateGlobalRateLimit(
         rateLimitConfig.global_limit,
@@ -1075,6 +1147,7 @@
   }
 
   const updateIpRateLimit = async () => {
+    if (!ensureCanManage('更新 IP 限流')) return
     try {
       const result = await adminApi.updateIpRateLimit(
         rateLimitConfig.ip_limit,
@@ -1092,6 +1165,7 @@
   }
 
   const updateUserRateLimit = async () => {
+    if (!ensureCanManage('更新用户限流')) return
     try {
       const result = await adminApi.updateUserRateLimit(
         rateLimitConfig.user_limit,
@@ -1109,6 +1183,10 @@
   }
 
   const handleRateLimitToggle = async () => {
+    if (!ensureCanManage('切换限流状态')) {
+      rateLimitConfig.enabled = !rateLimitConfig.enabled
+      return
+    }
     try {
       const result = await adminApi.toggleRateLimit(rateLimitConfig.enabled)
       if (result && result.status === 'success') {
@@ -1236,6 +1314,10 @@
   }
 
   const saveConfig = async () => {
+    if (!canManageSystem.value) {
+      showMessage('保存配置需要超级管理员权限', 'error')
+      return
+    }
     saving.value = true
     saveMessage.value = ''
 
@@ -1279,6 +1361,10 @@
   }
 
   const handleFeatureToggle = async (feature, enabled) => {
+    if (!ensureCanManage('修改功能开关')) {
+      featureSwitches[feature].enabled = !enabled
+      return
+    }
     try {
       const result = await adminApi.updateAdminConfigByKey(
         featureKeys[feature],
@@ -1331,6 +1417,10 @@
   }
 
   const createBackup = async () => {
+    if (!canManageSystem.value) {
+      showBackupMessage('创建备份需要超级管理员权限', 'error')
+      return
+    }
     backingUp.value = true
     try {
       const result = await adminApi.createBackup()
@@ -1342,7 +1432,7 @@
       }
     } catch (error) {
       console.error('创建备份失败:', error)
-      showBackupMessage('创建备份失败', 'error')
+      showBackupMessage('创建备份失败：' + (error.message || '未知错误'), 'error')
     } finally {
       backingUp.value = false
     }
@@ -1356,6 +1446,7 @@
       }
     } catch (error) {
       console.error('加载备份列表失败:', error)
+      showBackupMessage('加载备份列表失败：' + (error.message || '未知错误'), 'error')
     }
   }
 
@@ -1445,6 +1536,16 @@
     max-width: 1200px;
   }
 
+  .permission-banner {
+    margin-bottom: 16px;
+    padding: 10px 14px;
+    border: 1px solid var(--warning, #e6a23c);
+    border-radius: 6px;
+    background: rgba(230, 162, 60, 0.1);
+    color: var(--text-primary);
+    font-size: 13px;
+  }
+
   .section-header {
     display: flex;
     justify-content: space-between;
@@ -1473,7 +1574,7 @@
   .header-desc {
     margin: 4px 0 0;
     font-size: 14px;
-    color: #94a3b8;
+    color: var(--text-tertiary);
   }
 
   .action-btn {
@@ -1499,7 +1600,7 @@
     justify-content: center;
     padding: 60px;
     gap: 16px;
-    color: #94a3b8;
+    color: var(--text-tertiary);
   }
 
   .spinner {
@@ -1590,6 +1691,15 @@
     box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
   }
 
+  .config-input:disabled,
+  .config-select:disabled,
+  .config-input-small:disabled {
+    background: var(--bg-tertiary);
+    color: var(--text-tertiary);
+    cursor: not-allowed;
+    opacity: 0.7;
+  }
+
   .input-hint {
     font-size: 12px;
     color: var(--text-tertiary);
@@ -1641,6 +1751,11 @@
     opacity: 0;
     width: 0;
     height: 0;
+  }
+
+  .switch input:disabled + .slider {
+    cursor: not-allowed;
+    opacity: 0.5;
   }
 
   .slider {
@@ -1842,10 +1957,16 @@
     transition: all 0.2s;
   }
 
-  .preset-btn:hover {
+  .preset-btn:hover:not(:disabled) {
     background: var(--bg-tertiary);
     border-color: var(--primary);
     color: var(--primary);
+  }
+
+  .preset-btn:disabled,
+  .config-btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
   }
 
   .memory-details {
@@ -1894,7 +2015,7 @@
   }
 
   .memory-label {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--text-tertiary);
     text-transform: uppercase;
   }
@@ -2168,7 +2289,7 @@
     transition: all 0.2s;
   }
 
-  .config-btn:hover {
+  .config-btn:hover:not(:disabled) {
     background: #5a67d8;
   }
 
@@ -2213,7 +2334,7 @@
   }
 
   .stat-item .stat-label {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--text-tertiary);
     text-transform: uppercase;
   }
@@ -2289,7 +2410,7 @@
   }
 
   .detail-label {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--text-tertiary);
     text-transform: uppercase;
   }

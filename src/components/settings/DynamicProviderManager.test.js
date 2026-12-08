@@ -43,8 +43,16 @@ async function fillAndSubmit(wrapper) {
 describe('自定义供应商添加后同步模型', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    providerStore.providers = []
     providerStore.listProviders.mockResolvedValue([])
     apiKeyStore.fetchPublicKey.mockResolvedValue('public-key-pem')
+  })
+
+  it('供应商名称占位符使用中性示例', async () => {
+    const wrapper = mount(DynamicProviderManager)
+    await flushPromises()
+
+    expect(wrapper.get('#provider-name').attributes('placeholder')).toBe('例如：公司内网网关')
   })
 
   it('添加成功后自动同步模型并提示结果', async () => {
@@ -135,6 +143,20 @@ describe('自定义供应商添加后同步模型', () => {
     await wrapper.find('#provider-base_url').setValue('https://api.example.com/v1')
     expect(wrapper.find('#provider-base_url-error').exists()).toBe(false)
     expect(wrapper.find('.submit-btn').element.disabled).toBe(false)
+  })
+
+  it('供应商名称重复时就地提示并阻止提交', async () => {
+    providerStore.providers = [{ id: 'p-1', name: 'qa-dup' }]
+
+    const wrapper = mount(DynamicProviderManager)
+    await flushPromises()
+    await wrapper.find('#provider-name').setValue(' qa-dup ')
+    await wrapper.find('#provider-base_url').setValue('https://api.example.com/v1')
+    await wrapper.find('#provider-api_key').setValue('sk-test-123456')
+
+    expect(wrapper.find('#provider-name-error').text()).toBe('名称已存在，请换一个名称')
+    expect(wrapper.find('.submit-btn').element.disabled).toBe(true)
+    expect(providerStore.addProvider).not.toHaveBeenCalled()
   })
 
   it('删除确认框使用中文按钮文案', async () => {

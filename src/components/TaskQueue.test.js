@@ -186,4 +186,62 @@ describe('TaskQueue 统计与列表口径', () => {
     expect(wrapper.get('.icon-btn').attributes('aria-label')).toBe('关闭任务队列')
     wrapper.unmount()
   })
+
+  it('按任务类型、状态和关键词筛选列表', async () => {
+    apiMock.request.mockResolvedValue(jsonResponse({
+      total: 3,
+      tasks: [
+        task({ task_id: 'ppt-success-001', task_type: 'ppt_generation', status: 'success' }),
+        task({
+          task_id: 'code-failed-002',
+          task_type: 'code_generate',
+          status: 'failed',
+          title: '接口验证'
+        }),
+        task({ task_id: 'code-success-003', task_type: 'code_generate', status: 'success' })
+      ]
+    }))
+    const wrapper = mountQueue()
+    await flushPromises()
+
+    const selects = wrapper.findAll('.task-filter-select')
+    await selects[0].setValue('code_generate')
+    expect(wrapper.findAll('.task-item')).toHaveLength(2)
+
+    await selects[1].setValue('failed')
+    expect(wrapper.findAll('.task-item')).toHaveLength(1)
+    expect(wrapper.get('.task-title').text()).toContain('接口验证')
+
+    await wrapper.get('.task-search-input').setValue('ppt')
+    expect(wrapper.get('.empty-state').text()).toContain('没有匹配的任务')
+
+    await wrapper.get('.empty-state .retry-btn').trigger('click')
+    expect(wrapper.findAll('.task-item')).toHaveLength(3)
+    expect(selects[0].element.value).toBe('')
+    expect(selects[1].element.value).toBe('')
+    wrapper.unmount()
+  })
+
+  it('任务超过 10 条时分页显示并可切换页码', async () => {
+    apiMock.request.mockResolvedValue(jsonResponse({
+      total: 12,
+      tasks: Array.from({ length: 12 }, (_, index) =>
+        task({ task_id: `paged-task-${index + 1}`, title: `分页任务 ${index + 1}` })
+      )
+    }))
+    const wrapper = mountQueue()
+    await flushPromises()
+
+    expect(wrapper.findAll('.task-item')).toHaveLength(10)
+    expect(wrapper.get('.pagination-info').text()).toBe('第 1 / 2 页')
+
+    const buttons = wrapper.findAll('.pagination-btn')
+    expect(buttons[0].attributes('disabled')).toBeDefined()
+    await buttons[1].trigger('click')
+
+    expect(wrapper.findAll('.task-item')).toHaveLength(2)
+    expect(wrapper.get('.pagination-info').text()).toBe('第 2 / 2 页')
+    expect(buttons[1].attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
 })

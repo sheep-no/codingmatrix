@@ -56,6 +56,46 @@
         </div>
       </div>
 
+      <!-- 筛选与搜索 -->
+      <div class="task-filters" role="search" aria-label="任务筛选">
+        <select
+          v-model="taskTypeFilter"
+          class="task-filter-select"
+          aria-label="按任务类型筛选"
+        >
+          <option value="">全部类型</option>
+          <option v-for="type in taskTypeOptions" :key="type.value" :value="type.value">
+            {{ type.label }}
+          </option>
+        </select>
+        <select
+          v-model="taskStatusFilter"
+          class="task-filter-select"
+          aria-label="按任务状态筛选"
+        >
+          <option value="">全部状态</option>
+          <option v-for="status in taskStatusOptions" :key="status.value" :value="status.value">
+            {{ status.label }}
+          </option>
+        </select>
+        <input
+          v-model="taskSearch"
+          class="task-search-input"
+          type="search"
+          placeholder="搜索任务 ID 或标题"
+          aria-label="搜索任务 ID 或标题"
+        />
+        <button
+          v-if="hasActiveFilters"
+          type="button"
+          class="filter-reset-btn"
+          @click="resetFilters"
+        >
+          清除筛选
+        </button>
+        <p class="filter-summary">{{ filterSummary }}</p>
+      </div>
+
       <!-- 任务列表 -->
       <div class="task-list-section">
         <div v-if="loading" class="loading-state">
@@ -68,7 +108,7 @@
           <button type="button" class="retry-btn" @click="loadTasks">重试</button>
         </div>
 
-        <div v-else-if="tasks.length === 0" class="empty-state">
+        <div v-else-if="filteredTasks.length === 0" class="empty-state">
           <svg
             width="64"
             height="64"
@@ -79,11 +119,24 @@
           >
             <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
           </svg>
-          <p>暂无任务</p>
+          <p>{{ tasks.length === 0 ? '暂无任务' : '没有匹配的任务' }}</p>
+          <button
+            v-if="tasks.length > 0 && hasActiveFilters"
+            type="button"
+            class="retry-btn"
+            @click="resetFilters"
+          >
+            清除筛选
+          </button>
         </div>
 
         <div v-else class="task-list">
-          <div v-for="task in tasks" :key="task.task_id" class="task-item" :class="displayStatus(task)">
+          <div
+            v-for="task in pagedTasks"
+            :key="task.task_id"
+            class="task-item"
+            :class="displayStatus(task)"
+          >
             <div class="task-header">
               <div class="task-info">
                 <span class="task-title">{{ getTaskTitle(task) }}</span>
@@ -151,6 +204,30 @@
         </div>
       </div>
 
+      <div
+        v-if="!loading && !loadError && totalPages > 1"
+        class="pagination-bar"
+        aria-label="任务列表分页"
+      >
+        <button
+          type="button"
+          class="pagination-btn"
+          :disabled="currentPage === 1"
+          @click="currentPage -= 1"
+        >
+          上一页
+        </button>
+        <span class="pagination-info">第 {{ currentPage }} / {{ totalPages }} 页</span>
+        <button
+          type="button"
+          class="pagination-btn"
+          :disabled="currentPage === totalPages"
+          @click="currentPage += 1"
+        >
+          下一页
+        </button>
+      </div>
+
       <!-- 自动刷新开关 -->
       <div class="auto-refresh-section">
         <label class="switch-label">
@@ -186,6 +263,11 @@
   const loadError = ref('')
   const autoRefresh = ref(true)
   const refreshInterval = ref(10)
+  const taskTypeFilter = ref('')
+  const taskStatusFilter = ref('')
+  const taskSearch = ref('')
+  const currentPage = ref(1)
+  const pageSize = 10
   let refreshTimer = null
 
   // 后端任务词表用 success，历史/兼容值可能为 completed，统一归一化后再统计
@@ -250,6 +332,75 @@
   }
 
   const getTaskTypeLabel = type => TASK_TYPE_LABELS[type] || '异步任务'
+
+  const taskTypeOptions = computed(() => {
+    const seen = new Map()
+    for (const task of tasks.value) {
+      if (!seen.has(task.task_type)) {
+        seen.set(task.task_type, getTaskTypeLabel(task.task_type))
+      }
+    }
+    return Array.from(seen, ([value, label]) => ({ value, label })).sort((a, b) =>
+      a.label.localeCompare(b.label, 'zh-CN')
+    )
+  })
+
+  const taskStatusOptions = [
+    { value: 'pending', label: '等待中' },
+    { value: 'running', label: '运行中' },
+    { value: 'success', label: '已完成' },
+    { value: 'failed', label: '失败' },
+    { value: 'timeout', label: '等待超时' },
+    { value: 'cancelled', label: '已取消' }
+  ]
+
+  const filteredTasks = computed(() => {
+    const keyword = taskSearch.value.trim().toLowerCase()
+    return tasks.value.filter(task => {
+      if (taskTypeFilter.value && task.task_type !== taskTypeFilter.value) return false
+      if (taskStatusFilter.value && displayStatus(task) !== taskStatusFilter.value) return false
+      if (keyword) {
+        const haystack = `${task.task_id || ''} ${task.title || ''}`.toLowerCase()
+        if (!haystack.includes(keyword)) return false
+      }
+      return true
+    })
+  })
+
+  const totalPages = computed(() =>
+    Math.max(1, Math.ceil(filteredTasks.value.length / pageSize))
+  )
+
+  const pagedTasks = computed(() => {
+    const start = (currentPage.value - 1) * pageSize
+    return filteredTasks.value.slice(start, start + pageSize)
+  })
+
+  const hasActiveFilters = computed(
+    () => Boolean(taskTypeFilter.value || taskStatusFilter.value || taskSearch.value.trim())
+  )
+
+  const filterSummary = computed(() => {
+    const loaded = tasks.value.length
+    const total = Number(totalTasks.value) || loaded
+    const suffix = total > loaded ? `，服务端共 ${total} 条` : ''
+    return `显示 ${filteredTasks.value.length} / ${loaded} 条${suffix}`
+  })
+
+  const resetFilters = () => {
+    taskTypeFilter.value = ''
+    taskStatusFilter.value = ''
+    taskSearch.value = ''
+    currentPage.value = 1
+  }
+
+  watch([taskTypeFilter, taskStatusFilter, taskSearch], () => {
+    currentPage.value = 1
+  })
+
+  watch(totalPages, value => {
+    if (currentPage.value > value) currentPage.value = value
+  })
 
   const getTaskTitle = task => {
     const typeLabel = getTaskTypeLabel(task.task_type)
@@ -526,6 +677,56 @@
   }
 
   .status-label {
+    font-size: 12px;
+    color: var(--text-tertiary);
+  }
+
+  .task-filters {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1.4fr auto;
+    gap: 8px;
+    padding: 12px 20px;
+    background: var(--bg-primary);
+    border-bottom: 1px solid var(--border-color);
+    flex-shrink: 0;
+  }
+
+  .task-filter-select,
+  .task-search-input {
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--control-border);
+    border-radius: 8px;
+    background: var(--surface-raised);
+    color: var(--text-primary);
+    font-size: 13px;
+    outline: none;
+  }
+
+  .task-filter-select:focus,
+  .task-search-input:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 18%, transparent);
+  }
+
+  .filter-reset-btn {
+    padding: 8px 12px;
+    border: 1px solid var(--control-border);
+    border-radius: 8px;
+    background: var(--surface-raised);
+    color: var(--text-secondary);
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  .filter-reset-btn:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+
+  .filter-summary {
+    grid-column: 1 / -1;
+    margin: 0;
     font-size: 12px;
     color: var(--text-tertiary);
   }
@@ -819,6 +1020,37 @@
     border-top: 1px solid var(--border-color);
   }
 
+  .pagination-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 10px 20px;
+    background: var(--bg-primary);
+    border-top: 1px solid var(--border-color);
+    flex-shrink: 0;
+  }
+
+  .pagination-btn {
+    padding: 6px 12px;
+    border: 1px solid var(--control-border);
+    border-radius: 8px;
+    background: var(--surface-raised);
+    color: var(--text-primary);
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .pagination-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .pagination-info {
+    font-size: 12px;
+    color: var(--text-tertiary);
+  }
+
   .switch-label {
     display: flex;
     align-items: center;
@@ -842,5 +1074,13 @@
     color: var(--text-tertiary);
   }
 
-  /* watch 函数缺失，需要导入 */
+  @media (max-width: 600px) {
+    .task-filters {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .task-search-input {
+      grid-column: 1 / -1;
+    }
+  }
 </style>

@@ -434,6 +434,18 @@ const doCreateNewSession = () => {
   }
   return session.createNewSession(buildSessionSnapshot())
 }
+let routeSessionReady = false
+const syncSessionQuery = (id) => {
+  if (!router?.currentRoute?.value || typeof router.replace !== 'function') return
+  const query = { ...router.currentRoute.value.query }
+  if (id) query.session = String(id)
+  else delete query.session
+  if ((router.currentRoute.value.query.session || '') === (query.session || '')) return
+  router.replace({ path: '/agent', query })
+}
+watch(() => session.currentSessionId, (id) => {
+  if (routeSessionReady) syncSessionQuery(id)
+}, { flush: 'post' })
 let sessionSwitchRequest = 0
 const doSwitchSession = async (id) => {
   if (generation.isGenerating) {
@@ -637,11 +649,13 @@ const selectFile = async (file) => {
       const hydrated = { ...target, content: response?.content ?? '', mimeType: response?.mime_type }
       if (index >= 0) files.generatedFiles.splice(index, 1, hydrated)
       files.selectedFile = hydrated
+      backend.ensureInitialFileVersions(session.currentSessionId, target.path)
     } catch (error) {
       workspace.addLog('warning', `读取文件内容失败：${error.message}`)
     }
     return
   }
+  if (target?.path) backend.ensureInitialFileVersions(session.currentSessionId, target.path)
   return resolved
 }
 
@@ -672,6 +686,18 @@ watch([() => files.generatedFiles?.length, () => session.currentSessionId, () =>
 }, { deep: true })
 
 onMounted(() => {
+  const currentRoute = router?.currentRoute?.value
+  const notice = currentRoute?.query?.notice
+  if (notice) {
+    const noticeText = {
+      projects: '「项目」入口已合并到智能体工作台，这里可以查看和管理项目。',
+      'project-generate': '「项目生成」入口已合并到智能体工作台，直接描述需求即可开始。',
+      'code-review': '「代码审查」入口已合并到智能体工作台，可在会话中发起审查任务。'
+    }[notice]
+    if (noticeText) ElMessage.info(noticeText)
+    const { notice: _notice, ...restQuery } = currentRoute.query
+    router.replace({ path: currentRoute.path, query: restQuery })
+  }
   window.addEventListener('keydown', handlePageKeydown)
   apiKeyStore.loadFromStorage()
   // 冷启动时本地缓存可能为空，主动同步一次 Key 状态，避免发送守卫误判。
@@ -682,7 +708,15 @@ onMounted(() => {
     ElMessage.error('加载供应商列表失败')
   })
   session.loadSessionHistory()
-  loadRemoteSessions().then(restorePersistedSession)
+  loadRemoteSessions().then(async () => {
+    await restorePersistedSession()
+    const requestedSession = String(currentRoute?.query?.session || '')
+    if (requestedSession && requestedSession !== session.currentSessionId) {
+      await doSwitchSession(requestedSession)
+    }
+    routeSessionReady = true
+    syncSessionQuery(session.currentSessionId)
+  })
   backend.loadSettings()
   session.startAutoSave(
     () => (files.generatedFiles?.length || 0) > 0 || workspace.logs.length > 0,

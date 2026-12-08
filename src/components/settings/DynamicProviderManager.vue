@@ -14,7 +14,16 @@
       <div class="form-grid">
         <div class="form-group">
           <label for="provider-name">供应商名称</label>
-          <input id="provider-name" v-model="form.name" type="text" placeholder="例如：Claude 代理" class="form-input" />
+          <input
+            id="provider-name"
+            v-model="form.name"
+            type="text"
+            placeholder="例如：公司内网网关"
+            class="form-input"
+            :aria-invalid="Boolean(nameError)"
+            :aria-describedby="nameError ? 'provider-name-error' : undefined"
+          />
+          <p v-if="nameError" id="provider-name-error" class="field-error" role="alert">{{ nameError }}</p>
         </div>
         <div class="form-group">
           <label for="provider-base_url">接口地址</label>
@@ -42,7 +51,7 @@
         </div>
       </div>
       <button
-        :disabled="submitting || !form.name || !form.base_url || !form.api_key || Boolean(baseUrlError)"
+        :disabled="submitting || !form.name || !form.base_url || !form.api_key || Boolean(baseUrlError) || Boolean(nameError)"
         class="submit-btn"
         @click="submitForm"
       >
@@ -182,6 +191,12 @@ function validateBaseUrl(value) {
 }
 
 const baseUrlError = computed(() => validateBaseUrl(form.base_url.trim()))
+const nameError = computed(() => {
+  const name = form.name.trim().toLowerCase()
+  if (!name) return ''
+  const exists = providers.value.some(provider => String(provider.name || '').trim().toLowerCase() === name)
+  return exists ? '名称已存在，请换一个名称' : ''
+})
 
 async function loadProviders() {
   loadError.value = ''
@@ -202,6 +217,10 @@ async function submitForm() {
   }
   if (baseUrlError.value) {
     ElMessage.warning(baseUrlError.value)
+    return
+  }
+  if (nameError.value) {
+    ElMessage.warning(nameError.value)
     return
   }
   submitting.value = true

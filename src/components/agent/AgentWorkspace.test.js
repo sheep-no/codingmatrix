@@ -103,3 +103,37 @@ describe('AgentWorkspace validation results', () => {
     expect(status.text()).toBe('静态校验通过 · 测试未运行')
   })
 })
+
+describe('AgentWorkspace 项目进度', () => {
+  const mountWorkspace = (stages, overallProgress) => mount(AgentWorkspace, {
+    props: {
+      ...baseProps,
+      stages,
+      overallProgress
+    }
+  })
+
+  it('does not show 100% before every stage completes', () => {
+    const wrapper = mountWorkspace([
+      { id: '1', name: '需求分析', status: 'completed' },
+      { id: '2', name: '项目验证', status: 'running', progress: 80 }
+    ], 100)
+
+    expect(wrapper.get('.progress-label').text()).toContain('1 / 2 个阶段完成')
+    expect(wrapper.get('.progress-value').text()).toBe('99%')
+    expect(wrapper.get('.progress-track').attributes('aria-valuenow')).toBe('99')
+    wrapper.unmount()
+  })
+
+  it('shows a single completed state when all stages finish', () => {
+    const wrapper = mountWorkspace([
+      { id: '1', name: '需求分析', status: 'completed' },
+      { id: '2', name: '项目验证', status: 'completed' }
+    ], 100)
+
+    expect(wrapper.get('.progress-label').text()).toContain('已完成 · 共 2 个阶段')
+    expect(wrapper.get('.progress-value').text()).toBe('已完成')
+    expect(wrapper.get('.progress-value').text()).not.toContain('100%')
+    wrapper.unmount()
+  })
+})

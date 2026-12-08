@@ -26,6 +26,7 @@ describe('chat resize scrolling', () => {
       }
     })
     container = wrapper.get('.messages-container').element
+    expect(container.tagName).toBe('SECTION')
     height = 18000
     top = height - 500
     writes = []
@@ -151,8 +152,29 @@ describe('chat source rendering', () => {
     expect(wrapper.get('.message-ai .sender-ai').text()).toBe('CodingMatrix')
     expect(wrapper.get('.user-text').text()).toContain('解释闭包')
     expect(wrapper.get('.message-meta').text()).toContain('demo-model')
-    expect(wrapper.get('.message-meta').text()).toContain('42 Token/令牌')
+    expect(wrapper.get('.message-meta').text()).toContain('42 tokens')
     wrapper.unmount()
+  })
+
+  it('marks repeated answers to the same prompt as versions', () => {
+    vi.stubGlobal('indexedDB', { open: () => ({}) })
+    const wrapper = mount(CenterContent, {
+      props: {
+        conversationId: 'versions',
+        conversationHistory: [
+          { id: 11, prompt: '解释闭包', response: '第一版回答' },
+          { id: 12, prompt: '解释闭包', response: '第二版回答' }
+        ]
+      },
+      global: { stubs: { MessageList: { template: '<div><slot v-for="message in messages" :key="message.id" :message="message" /></div>', props: ['messages'] } } }
+    })
+
+    expect(wrapper.findAll('.message-version').map(node => node.text())).toEqual([
+      '回答 1/2',
+      '回答 2/2'
+    ])
+    wrapper.unmount()
+    vi.unstubAllGlobals()
   })
 })
 

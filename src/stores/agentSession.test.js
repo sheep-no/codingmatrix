@@ -109,9 +109,10 @@ describe('agent session store', () => {
     const store = useAgentSessionStore()
 
     // 模板区已下线，空态占位文案不应再引导用户去点击不存在的“快速模板”
-    expect(store.getPlaceholder(false)).toContain('描述你想要生成的项目')
+    expect(store.getPlaceholder(false)).toContain('描述项目')
+    expect(store.getPlaceholder(false)).toContain('待办清单网页')
     expect(store.getPlaceholder(false)).not.toContain('快速模板')
-    expect(store.getPlaceholder(true)).toContain('描述你需要修改或新增的内容')
+    expect(store.getPlaceholder(true)).toContain('描述修改内容')
   })
 
   it('keeps overall progress monotonic when new stages appear', () => {

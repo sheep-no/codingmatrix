@@ -576,7 +576,7 @@ onMounted(loadAll)
 }
 
 .health-badge {
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 6px;
   border-radius: 4px;
   font-weight: 500;
@@ -614,7 +614,7 @@ onMounted(loadAll)
 }
 
 .metric-label {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-tertiary);
 }
 
@@ -626,7 +626,7 @@ onMounted(loadAll)
 
 .metric-hint {
   margin-left: 2px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 400;
   color: var(--text-tertiary);
 }
@@ -677,7 +677,7 @@ onMounted(loadAll)
 .model-card-name { font-size: 15px; font-weight: 600; color: var(--text-primary); }
 .default-badge {
   padding: 2px 8px; background: var(--primary); color: white;
-  border-radius: 4px; font-size: 11px; font-weight: 600;
+  border-radius: 4px; font-size: 12px; font-weight: 600;
 }
 .model-card-id { font-size: 12px; color: var(--text-tertiary); margin-bottom: 8px; font-family: monospace; }
 .model-card-desc { font-size: 13px; color: var(--text-secondary); margin-bottom: 12px; }
@@ -686,14 +686,14 @@ onMounted(loadAll)
   padding: 2px 8px;
   background: var(--success-bg, rgba(16, 185, 129, 0.1));
   color: var(--success);
-  border-radius: 4px; font-size: 11px;
+  border-radius: 4px; font-size: 12px;
 }
 .model-card-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
 .tag-chip {
   padding: 2px 8px;
   background: var(--bg-tertiary);
   color: var(--text-tertiary);
-  border-radius: 4px; font-size: 11px;
+  border-radius: 4px; font-size: 12px;
 }
 
 .model-card-health {
@@ -727,7 +727,7 @@ onMounted(loadAll)
 
 .health-indicator {
   display: inline-block;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   padding: 2px 6px;
   border-radius: 4px;
@@ -775,7 +775,7 @@ onMounted(loadAll)
 .ctx-value { font-family: monospace; font-weight: 600; }
 
 .source-tag {
-  display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px;
+  display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px;
 }
 .source-tag.config {
   background: var(--warning-bg);

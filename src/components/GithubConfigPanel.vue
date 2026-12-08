@@ -189,13 +189,12 @@ const persistConfig = async ({ notify = true } = {}) => {
 }
 
 const onUseGithubChange = async () => {
-  const previous = githubStore.useGithub
+  // 勾选后立即展开表单，让用户填写用户名和 Token，而不是在空表单状态下弹回。
   if (useGithub.value && !githubUsername.value) {
-    ElMessage.warning('请先填写 GitHub 用户名')
-    useGithub.value = false
-    githubStore.setUseGithub(false)
+    githubStore.setUseGithub(true)
     return
   }
+  const previous = githubStore.useGithub
   const ok = await persistConfig({ notify: false })
   if (!ok) {
     useGithub.value = previous

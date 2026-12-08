@@ -1531,7 +1531,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
   }
 
@@ -1629,7 +1629,7 @@
     color: var(--color-primary-300);
     padding: 1px 4px;
     border-radius: 3px;
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .thinking-log-content strong {
@@ -1647,7 +1647,7 @@
   .log-time {
     color: var(--text-tertiary);
     min-width: 70px;
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .log-icon {
@@ -1731,7 +1731,7 @@
   .project-count {
     background: var(--border-color);
     color: var(--text-tertiary);
-    font-size: 11px;
+    font-size: 12px;
     padding: 2px 8px;
     border-radius: 10px;
   }
@@ -2317,7 +2317,7 @@
   }
 
   .knowledge-score {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--primary);
   }
 
@@ -2339,7 +2339,7 @@
   }
 
   .knowledge-category-tag {
-    font-size: 11px;
+    font-size: 12px;
     background: var(--border-color);
     color: var(--text-tertiary);
     padding: 2px 8px;
@@ -2410,14 +2410,14 @@
   }
 
   .conversation-time {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--text-tertiary);
     margin-top: 4px;
   }
 
   /* thinking model 标签 */
   .thinking-model {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: normal;
     color: var(--text-tertiary);
     margin-left: 4px;

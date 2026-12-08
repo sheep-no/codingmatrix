@@ -75,6 +75,27 @@ describe('message parts', () => {
     objectUrlSpy.mockRestore()
   })
 
+  it('shows upload percentage, elapsed time and a cancel action', () => {
+    const wrapper = mount(FilePreview, {
+      props: {
+        file: {
+          name: 'large.zip',
+          type: 'application/zip',
+          size: 12 * 1024 * 1024,
+          uploading: true,
+          uploadProgress: 42,
+          uploadElapsedSeconds: 7
+        }
+      }
+    })
+
+    expect(wrapper.text()).toContain('上传中 42% · 7 秒')
+    const progress = wrapper.get('[role="progressbar"]')
+    expect(progress.attributes('aria-valuenow')).toBe('42')
+    expect(wrapper.get('.upload-progress-fill').attributes('style')).toContain('width: 42%')
+    expect(wrapper.get('.remove-btn').attributes('title')).toBe('取消上传')
+  })
+
   it('renders grouped thinking with the supplied markdown renderer', () => {
     const renderMarkdown = vi.fn(content => `<p>${content}</p>`)
     const wrapper = mount(MessageThinking, {

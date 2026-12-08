@@ -3,6 +3,15 @@
  * 用户管理路由前缀: /api/v2/Controller
  * 服务/配置路由前缀: /api/v2
  */
+export async function responseErrorDetail(response, fallback) {
+  try {
+    const data = await response.json()
+    return data?.detail || data?.message || fallback
+  } catch {
+    return fallback
+  }
+}
+
 export function createAdminClient(client) {
   return {
     // ========== 用户管理 ==========
@@ -41,7 +50,8 @@ export function createAdminClient(client) {
     async deleteUser(userId) {
       const response = await client.delete(`/api/v2/Controller/delete_user/${userId}`)
       if (response.ok) {
-        return await response.json()
+        // DELETE returns 204 with an empty body, so there is nothing to parse.
+        return response.status === 204 ? true : await response.json()
       } else {
         const error = await response.json()
         throw new Error(error.detail || 'Delete user failed')
@@ -323,9 +333,10 @@ export function createAdminClient(client) {
         if (response.ok) {
           return await response.json()
         }
-        return { success: false }
+        throw new Error(await responseErrorDetail(response, `保存配置失败（${response.status}）`))
       } catch (error) {
-        return { success: false }
+        if (error instanceof Error && error.message) throw error
+        throw new Error('保存配置失败')
       }
     },
 
@@ -335,9 +346,10 @@ export function createAdminClient(client) {
         if (response.ok) {
           return await response.json()
         }
-        return { success: false }
+        throw new Error(await responseErrorDetail(response, `批量配置保存失败（${response.status}）`))
       } catch (error) {
-        return { success: false }
+        if (error instanceof Error && error.message) throw error
+        throw new Error('批量配置保存失败')
       }
     },
 
@@ -426,9 +438,10 @@ export function createAdminClient(client) {
         if (response.ok) {
           return await response.json()
         }
-        return { success: false }
+        throw new Error(await responseErrorDetail(response, `备份创建失败（${response.status}）`))
       } catch (error) {
-        return { success: false }
+        if (error instanceof Error && error.message) throw error
+        throw new Error('备份创建失败')
       }
     },
 
@@ -438,9 +451,10 @@ export function createAdminClient(client) {
         if (response.ok) {
           return await response.json()
         }
-        return { backups: [] }
+        throw new Error(await responseErrorDetail(response, `备份列表加载失败（${response.status}）`))
       } catch (error) {
-        return { backups: [] }
+        if (error instanceof Error && error.message) throw error
+        throw new Error('备份列表加载失败')
       }
     },
 

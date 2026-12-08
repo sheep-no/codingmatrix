@@ -92,20 +92,25 @@
       <div v-if="userSkills.length === 0 && workspaceSkills.length === 0" class="session-empty">
         暂无可用 Skills/技能。可在能力中心上传自定义技能。
       </div>
-      <div v-for="skill in userSkills" :key="`user-${skill.name}`" class="skill-item">
+      <div v-for="skill in visibleSkills" :key="`${skill.source}-${skill.name}`" class="skill-item">
         <span class="skill-name">{{ skill.name }}</span>
-        <span class="skill-source">个人</span>
+        <span class="skill-source">{{ skill.source }}</span>
       </div>
-      <div v-for="skill in workspaceSkills" :key="skill.name" class="skill-item">
-        <span class="skill-name">{{ skill.name }}</span>
-        <span class="skill-source">工作区</span>
-      </div>
+      <button
+        v-if="allSkills.length > SKILL_PREVIEW_LIMIT"
+        type="button"
+        class="skills-toggle"
+        :aria-expanded="showAllSkills"
+        @click="showAllSkills = !showAllSkills"
+      >
+        {{ showAllSkills ? '收起' : `查看全部 (${allSkills.length})` }}
+      </button>
     </div>
   </div>
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 const props = defineProps({
   sessionId: { type: String, default: '' },
@@ -120,6 +125,18 @@ const props = defineProps({
 })
 
 defineEmits(['new-session', 'switch-session', 'delete-session', 'update:searchQuery', 'toggle-category', 'select-file'])
+
+const SKILL_PREVIEW_LIMIT = 6
+const showAllSkills = ref(false)
+
+const allSkills = computed(() => [
+  ...props.userSkills.map(skill => ({ name: skill.name, source: '个人' })),
+  ...props.workspaceSkills.map(skill => ({ name: skill.name, source: '工作区' }))
+])
+
+const visibleSkills = computed(() =>
+  showAllSkills.value ? allSkills.value : allSkills.value.slice(0, SKILL_PREVIEW_LIMIT)
+)
 
 const flatTreeItems = computed(() => {
   const items = []
@@ -224,7 +241,7 @@ function getFileName(filePath) {
 }
 .section-btn:hover { background: var(--surface-subtle); color: var(--accent-primary); }
 .file-count {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--content-muted);
   background: var(--surface-subtle);
   padding: 2px 6px;
@@ -234,6 +251,19 @@ function getFileName(filePath) {
 .skill-item { display: flex; justify-content: space-between; gap: 8px; padding: 7px 16px; font-size: 12px; }
 .skill-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
 .skill-source { flex: 0 0 auto; color: var(--text-tertiary); }
+.skills-toggle {
+  display: block;
+  width: calc(100% - 24px);
+  margin: 4px 12px 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.skills-toggle:hover { background: var(--surface-subtle); color: var(--text-primary); }
 
 /* 会话列表 */
 .session-list {
@@ -272,11 +302,11 @@ function getFileName(filePath) {
   text-overflow: ellipsis;
 }
 .session-meta {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-tertiary);
 }
 .session-time {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-tertiary);
   white-space: nowrap;
 }
@@ -347,8 +377,8 @@ function getFileName(filePath) {
 .category-header:hover { background: var(--surface-subtle); }
 .category-icon { font-size: 12px; }
 .category-name { flex: 1; }
-.category-count { font-size: 11px; color: var(--text-tertiary); }
-.expand-icon { font-size: 10px; color: var(--text-tertiary); }
+.category-count { font-size: 12px; color: var(--text-tertiary); }
+.expand-icon { font-size: 12px; color: var(--text-tertiary); }
 .file-item {
   display: flex;
   align-items: center;

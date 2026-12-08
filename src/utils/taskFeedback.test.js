@@ -28,6 +28,19 @@ describe('normalizeTaskFeedback', () => {
     expect(feedback).toMatchObject({ status, stage, progress })
   })
 
+  it('keeps the explicit completion stage over a stale backend phase', () => {
+    const feedback = normalizeTaskFeedback('agent', {
+      type: 'done',
+      status: 'completed',
+      phase: 'validating',
+      stage: '项目生成完成，静态校验通过；运行时测试未执行',
+      percentage: 100
+    })
+
+    expect(feedback.stage).toBe('项目生成完成，静态校验通过；运行时测试未执行')
+    expect(feedback.status).toBe('completed')
+  })
+
   it('calculates workflow progress from terminal node states', () => {
     const feedback = normalizeTaskFeedback('workflow', { status: 'running' }, {
       nodes: [

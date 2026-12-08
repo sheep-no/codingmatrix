@@ -78,6 +78,8 @@ describe('首页工作台响应式导航', () => {
     wrapper = mountHomeWorkspace()
 
     expect(wrapper.get('.main-content').attributes('role')).toBe('main')
+    expect(wrapper.get('.main-content').attributes('id')).toBe('main-content')
+    expect(wrapper.get('.main-content').attributes('tabindex')).toBe('-1')
     expect(wrapper.get('.bottom-wrapper').attributes('aria-label')).toBe('消息输入区')
     expect(wrapper.get('.mobile-home-menu').attributes('aria-label')).toBe('打开主导航')
     expect(wrapper.get('.mobile-home-login').text()).toBe('登录')

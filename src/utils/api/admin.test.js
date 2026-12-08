@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createAdminClient } from './admin'
+import { createAdminClient, responseErrorDetail } from './admin'
 
 function response(body, ok = true, status = 200) {
   return {
@@ -98,5 +98,32 @@ describe('admin API contract', () => {
     expect(client.post).toHaveBeenCalledWith('/api/v2/Controller/7/reset-password', {
       new_password: 'Secret123!'
     })
+  })
+
+  it('treats a 204 delete response as success without parsing an empty body', async () => {
+    const client = {
+      delete: vi.fn().mockResolvedValue({
+        ok: true,
+        status: 204,
+        json: vi.fn().mockRejectedValue(new SyntaxError('Unexpected end of JSON input'))
+      })
+    }
+    const adminApi = createAdminClient(client)
+
+    await expect(adminApi.deleteUser(5)).resolves.toBe(true)
+    expect(client.delete).toHaveBeenCalledWith('/api/v2/Controller/delete_user/5')
+  })
+
+  it('extracts backend error messages instead of hiding them behind a generic failure', async () => {
+    const response = {
+      json: vi.fn().mockResolvedValue({
+        code: 'INTERNAL_ERROR',
+        message: 'nginx 命令未安装或不在 PATH 中'
+      })
+    }
+
+    await expect(responseErrorDetail(response, 'fallback')).resolves.toBe(
+      'nginx 命令未安装或不在 PATH 中'
+    )
   })
 })

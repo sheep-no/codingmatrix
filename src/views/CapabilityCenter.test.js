@@ -218,12 +218,18 @@ describe('CapabilityCenter', () => {
     const wrapper = mountCapabilityCenter()
 
     await openTab(wrapper, '知识库')
-    await wrapper.get('input[aria-label="搜索知识库内容"]').setValue('MonkeyCode')
+    const input = wrapper.get('input[aria-label="搜索知识库内容"]')
+    expect(input.attributes('aria-describedby')).toBe('knowledge-search-tip')
+    expect(input.attributes('placeholder')).toContain('用一句话描述要查的内容')
+
+    await input.setValue('MonkeyCode')
     await wrapper.get('.search-form').trigger('submit')
     await flushPromises()
 
     expect(apiMock.aicloud.searchKnowledge).toHaveBeenCalledWith('MonkeyCode')
     expect(wrapper.text()).toContain('未找到相关内容')
+    expect(wrapper.get('#knowledge-search-tip').text()).toContain('语义相似度')
+    expect(wrapper.text()).toContain('建议换一句更完整的描述')
     wrapper.unmount()
   })
 
@@ -361,6 +367,80 @@ describe('CapabilityCenter', () => {
     await flushPromises()
 
     expect(apiMock.executeCode).toHaveBeenCalledWith("print('ok')", 'python', 20)
+    wrapper.unmount()
+  })
+
+  it('renders sandbox results as labeled sections instead of raw JSON', async () => {
+    apiMock.executeCode.mockResolvedValue({
+      success: true,
+      output: '2\nqa\n',
+      error: '',
+      exit_code: 0,
+      execution_time: 0.24,
+      language: 'python'
+    })
+    const wrapper = mountCapabilityCenter()
+
+    await openTab(wrapper, '代码沙箱')
+    await wrapper.get('textarea[aria-label="要执行的代码"]').setValue("print('qa')")
+    await wrapper.get('.actions button').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('.sandbox-status').text()).toBe('执行成功')
+    expect(wrapper.findAll('.sandbox-metrics dd').map(item => item.text())).toEqual([
+      '0',
+      '0.24 秒',
+      'Python'
+    ])
+    expect(wrapper.get('.result-text-block pre').element.textContent).toBe('2\nqa\n')
+    expect(wrapper.get('.result-text-block').element.open).toBe(true)
+    expect(wrapper.text()).not.toContain('"exit_code"')
+    wrapper.unmount()
+  })
+
+  it('shows timeout errors and exit code in the sandbox result sections', async () => {
+    apiMock.executeCode.mockResolvedValue({
+      success: false,
+      output: '',
+      error: '执行超时（超过 5 秒）',
+      exit_code: -1,
+      execution_time: 5.02,
+      language: 'python'
+    })
+    const wrapper = mountCapabilityCenter()
+
+    await openTab(wrapper, '代码沙箱')
+    await wrapper.get('textarea[aria-label="要执行的代码"]').setValue('while True: pass')
+    await wrapper.get('select[aria-label="执行超时时间"]').setValue('5')
+    await wrapper.get('.actions button').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('.sandbox-status').text()).toBe('执行失败')
+    expect(wrapper.findAll('.sandbox-metrics dd')[0].text()).toBe('-1')
+    expect(wrapper.text()).toContain('无标准输出')
+    expect(wrapper.get('.error-output pre').text()).toContain('执行超时')
+    wrapper.unmount()
+  })
+
+  it('collapses long sandbox output by default', async () => {
+    apiMock.executeCode.mockResolvedValue({
+      success: true,
+      output: 'line\n'.repeat(300),
+      error: '',
+      exit_code: 0,
+      execution_time: 0.1,
+      language: 'python'
+    })
+    const wrapper = mountCapabilityCenter()
+
+    await openTab(wrapper, '代码沙箱')
+    await wrapper.get('textarea[aria-label="要执行的代码"]').setValue("print('many')")
+    await wrapper.get('.actions button').trigger('click')
+    await flushPromises()
+
+    const details = wrapper.get('.result-text-block')
+    expect(details.element.open).toBe(false)
+    expect(details.get('summary').text()).toContain('展开 / 收起输出')
     wrapper.unmount()
   })
 

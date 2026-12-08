@@ -294,6 +294,13 @@
         >
           <span>导出项目</span>
         </button>
+        <label
+          class="toolbar-check"
+          title="将表格数据写入项目文件，便于换设备或分享；文件体积会变大"
+        >
+          <input v-model="includeProjectData" type="checkbox" :disabled="!hasEmbeddableData" />
+          <span>内嵌数据</span>
+        </label>
         <button class="toolbar-btn" aria-label="导入项目配置" @click="projectFileInput?.click()">
           <input ref="projectFileInput" type="file" accept="application/json,.json" style="display: none" @change="handleProjectImport" />
           <span>导入项目</span>
@@ -355,6 +362,7 @@ const selectedDataSourceIndex = ref(null)
 const selectedChartIndex = ref(null)
 const charts = ref([])
 const chartRefs = ref([])
+const includeProjectData = ref(false)
 let chartIdCounter = 0
 let dataSourceIdCounter = 0
 let chartInstances = {}
@@ -442,6 +450,10 @@ const canRedo = computed(() => historyIndex.value >= 0 && historyIndex.value < h
 const availableFields = computed(() => selectedChart.value?.fields || currentDataSource.value?.fields || [])
 
 const sourceNeedsRelink = computed(() => Boolean(currentDataSource.value?.needsRelink))
+
+const hasEmbeddableData = computed(() => dataSources.value.some(source =>
+  !source.needsRelink && Array.isArray(source.data) && source.data.length > 0
+))
 
 const statusText = computed(() => {
   if (dataSources.value.length === 0) return '请先导入数据'
@@ -531,16 +543,25 @@ const downloadJson = (payload, fileName) => {
   URL.revokeObjectURL(url)
 }
 
+const showError = message => {
+  ElMessage.error({
+    message: String(message || '操作失败'),
+    duration: 5000,
+    showClose: true
+  })
+}
+
 const exportProject = () => {
   if (dataSources.value.length === 0) return
-  const state = createSerializableState({ includeData: false })
+  const embedData = includeProjectData.value && hasEmbeddableData.value
+  const state = createSerializableState({ includeData: embedData })
   downloadJson({
     type: 'chart-editor-project',
     version: PROJECT_VERSION,
     exportedAt: Date.now(),
     ...state
   }, 'chart-editor-project.json')
-  ElMessage.success('项目配置已导出')
+  ElMessage.success(embedData ? '项目配置与内嵌数据已导出' : '项目配置已导出')
 }
 
 const handleProjectImport = e => {
@@ -549,7 +570,7 @@ const handleProjectImport = e => {
   if (!file) return
 
   const reader = new FileReader()
-  reader.onerror = () => ElMessage.error('项目配置读取失败')
+  reader.onerror = () => showError('项目配置读取失败')
   reader.onload = event => {
     try {
       const project = JSON.parse(decodeTextBuffer(event.target.result))
@@ -562,16 +583,24 @@ const handleProjectImport = e => {
         throw new Error('项目配置格式不兼容')
       }
 
+      const hasEmbeddedData = project.dataSources.some(source =>
+        Array.isArray(source.data) && source.data.length > 0
+      )
       flushPendingHistory()
       applySerializableState({
         ...project,
-        dataSources: project.dataSources.map(source => ({ ...source, data: [], needsRelink: true }))
+        dataSources: project.dataSources.map(source => {
+          const data = Array.isArray(source.data) ? source.data : []
+          return { ...source, data, needsRelink: data.length === 0 }
+        })
       })
       resetHistory()
       saveDraft()
-      ElMessage.success('项目配置已导入，请重新上传原始数据文件（刷新后文件内容不会保留）')
+      ElMessage.success(hasEmbeddedData
+        ? '项目配置与内嵌数据已导入，刷新后需重新上传原始文件'
+        : '项目配置已导入，请重新上传原始数据文件（刷新后文件内容不会保留）')
     } catch (error) {
-      ElMessage.error(error instanceof SyntaxError ? '项目配置 JSON 解析失败' : error.message)
+      showError(error instanceof SyntaxError ? '项目配置 JSON 解析失败' : error.message)
     }
   }
   reader.readAsArrayBuffer(file)
@@ -580,20 +609,20 @@ const handleProjectImport = e => {
 const processFile = async file => {
   const ext = file.name.split('.').pop().toLowerCase()
   if (!SUPPORTED_FILE_TYPES.has(ext)) {
-    ElMessage.error(`不支持的文件格式：.${ext}`)
+    showError(`不支持的文件格式：.${ext}`)
     return
   }
   if (file.size === 0) {
-    ElMessage.error(`${file.name} 是空文件，请选择包含数据的文件`)
+    showError(`${file.name} 是空文件，请选择包含数据的文件`)
     return
   }
   if (file.size > MAX_FILE_SIZE) {
-    ElMessage.error(`${file.name} 超过 2 MB，请精简后重试`)
+    showError(`${file.name} 超过 2 MB，请精简后重试`)
     return
   }
 
   const reader = new FileReader()
-  reader.onerror = () => ElMessage.error(`无法读取 ${file.name}`)
+  reader.onerror = () => showError(`无法读取 ${file.name}`)
 
   if (ext === 'json') {
     reader.onload = e => {
@@ -601,7 +630,7 @@ const processFile = async file => {
         const data = JSON.parse(decodeTextBuffer(e.target.result))
         addDataSource(file.name, Array.isArray(data) ? data : [data])
       } catch (error) {
-        ElMessage.error(error instanceof SyntaxError ? 'JSON 解析失败' : error.message)
+        showError(error instanceof SyntaxError ? 'JSON 解析失败' : error.message)
       }
     }
     reader.readAsArrayBuffer(file)
@@ -616,7 +645,7 @@ const processFile = async file => {
         const data = XLSX.utils.sheet_to_json(ws)
         addDataSource(file.name, data)
       } catch (error) {
-        ElMessage.error(error.message || '文件解析失败')
+        showError(error.message || '文件解析失败')
       }
     }
     reader.readAsArrayBuffer(file)
@@ -751,7 +780,7 @@ const removeChart = index => {
 const clearAllCharts = async () => {
   if (charts.value.length === 0) return
   try {
-    await ElMessageBox.confirm(`确定要清空全部 ${charts.value.length} 个图表吗？`, '清空图表', {
+    await ElMessageBox.confirm(`确定要清空全部 ${charts.value.length} 个图表吗？数据源将保留。`, '清空图表', {
       confirmButtonText: '清空',
       cancelButtonText: '取消',
       type: 'warning'
@@ -1402,7 +1431,7 @@ onBeforeUnmount(() => {
 
 .data-item-info { display: flex; flex-direction: column; }
 .data-name { font-size: 13px; font-weight: 500; color: var(--text-primary); }
-.data-meta { font-size: 11px; color: var(--text-tertiary); }
+.data-meta { font-size: 12px; color: var(--text-tertiary); }
 
 .data-remove {
   display: flex;
@@ -1771,13 +1800,37 @@ onBeforeUnmount(() => {
   margin-left: 4px;
   background: rgba(255, 255, 255, 0.2);
   border-radius: 4px;
-  font-size: 10px;
+  font-size: 12px;
   font-family: ui-monospace, SFMono-Regular, monospace;
   line-height: 1;
 }
 
 .toolbar-btn:not(.toolbar-btn-primary) .toolbar-kbd {
   background: var(--bg-tertiary);
+}
+
+.toolbar-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.toolbar-check input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--color-primary-500);
+  cursor: pointer;
+}
+
+.toolbar-check input:disabled,
+.toolbar-check input:disabled + span {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 /* 暗色模式 */
