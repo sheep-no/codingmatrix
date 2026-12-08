@@ -4,7 +4,7 @@ const MAX_REDIRECT_LENGTH = 2048
 export function normalizeLoginRedirect(value) {
   if (typeof value !== 'string') return ''
   const target = value.trim()
-  if (!target.startsWith('/') || target.startsWith('//') || target.startsWith('/\\')) {
+  if (!target.startsWith('/') || target.startsWith('//') || target.includes('\\')) {
     return ''
   }
   if (target.length > MAX_REDIRECT_LENGTH) return ''
