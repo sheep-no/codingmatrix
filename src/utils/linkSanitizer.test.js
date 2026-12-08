@@ -30,6 +30,11 @@ describe('neutralizePlaceholderLinks', () => {
     expect(neutralizePlaceholderLinks(input)).toBe(input)
   })
 
+  it('leaves image syntax untouched so the image renderer can downgrade it', () => {
+    const input = '![追踪像素](https://example.com/pixel.gif)'
+    expect(neutralizePlaceholderLinks(input)).toBe(input)
+  })
+
   it('handles empty input', () => {
     expect(neutralizePlaceholderLinks('')).toBe('')
     expect(neutralizePlaceholderLinks(null)).toBe('')
