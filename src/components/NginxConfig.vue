@@ -2208,7 +2208,7 @@
 
   .radio-label input[type='radio']:checked + .radio-custom {
     border-color: var(--color-primary);
-    background: linear-gradient(135deg, var(--color-primary) 0%, var(--teal-400) 100%);
+    background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-400) 100%);
   }
 
   .radio-label input[type='radio']:checked + .radio-custom::after {

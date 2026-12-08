@@ -1094,19 +1094,19 @@ watch(
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 48px 24px;
+  padding: 32px 24px;
   color: var(--text-tertiary);
   flex: 1;
   text-align: center;
-  max-width: 640px;
+  max-width: 560px;
   width: 100%;
   margin: auto;
 }
 .empty-icon { margin-bottom: 20px; color: var(--primary); padding: 16px; border: 1px solid var(--border-color); border-radius: 20px; background: var(--bg-primary); }
 .empty-eyebrow { font-size: 12px; letter-spacing: 0.12em; color: var(--text-secondary); }
-.empty-title { font-size: clamp(22px, 2.4vw, 30px); font-weight: 600; letter-spacing: -0.04em; margin: 12px 0; color: var(--text-primary); }
-.empty-text { font-size: 14px; line-height: 1.8; margin: 0; color: var(--text-secondary); }
-.empty-guide { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; width: 100%; list-style: none; padding: 24px 0 0; margin: 28px 0 0; border-top: 1px solid var(--border-color); text-align: left; }
+.empty-title { font-size: clamp(20px, 2.2vw, 28px); line-height: 36px; font-weight: 600; letter-spacing: -0.03em; margin: 12px 0; color: var(--text-primary); }
+.empty-text { font-size: 14px; line-height: 22px; margin: 0; color: var(--text-secondary); }
+.empty-guide { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; width: 100%; list-style: none; padding: 20px 0 0; margin: 24px 0 0; border-top: 1px solid var(--border-color); text-align: left; }
 .empty-guide li { display: flex; flex-direction: column; gap: 8px; }
 .empty-guide li > span { font-size: 12px; color: var(--primary); font-variant-numeric: tabular-nums; }
 .empty-guide strong { font-size: 13px; color: var(--text-primary); font-weight: 500; }

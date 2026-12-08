@@ -447,7 +447,7 @@
     align-items: center;
     margin-bottom: 24px;
     padding: 20px 24px;
-    background: linear-gradient(135deg, var(--primary) 0%, #14b8a6 100%);
+    background: linear-gradient(135deg, var(--primary) 0%, var(--color-primary-400) 100%);
     border-radius: 16px;
     box-shadow: 0 8px 24px rgba(13, 148, 136, 0.3);
     transition: all 0.3s ease;
@@ -843,7 +843,7 @@
 
   .retry-btn {
     padding: 12px 28px;
-    background: linear-gradient(135deg, var(--primary) 0%, #14b8a6 100%);
+    background: linear-gradient(135deg, var(--primary) 0%, var(--color-primary-400) 100%);
     color: white;
     border: none;
     border-radius: 25px;

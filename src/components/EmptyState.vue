@@ -174,25 +174,26 @@
     max-width: 14ch;
     color: var(--text-primary);
     font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
-    font-size: clamp(36px, 6vw, 64px);
+    font-size: clamp(32px, 4.4vw, 40px);
     font-weight: 700;
-    line-height: 1.08;
-    letter-spacing: -0.04em;
+    line-height: 1.2;
+    letter-spacing: -0.03em;
   }
 
   .idle-lead {
-    margin: 18px 0 32px;
+    margin: 16px 0 32px;
     max-width: 42em;
     color: var(--text-secondary);
-    font-size: clamp(15px, 1.7vw, 18px);
-    line-height: 1.7;
+    font-size: 14px;
+    line-height: 22px;
     text-wrap: pretty;
   }
 
   .idle-prompts {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 14px;
+    grid-auto-rows: 1fr;
+    gap: 16px;
   }
 
   .idle-card {
@@ -200,10 +201,10 @@
     grid-template-columns: auto 1fr;
     gap: 14px;
     min-height: var(--control-min-size);
-    padding: 18px 18px 16px;
+    height: 100%;
+    padding: 16px;
     border: 1px solid var(--control-border);
-    border-left: 4px solid var(--card-accent);
-    border-radius: 18px;
+    border-radius: 12px;
     background: color-mix(in srgb, var(--bg-secondary) 88%, transparent);
     color: inherit;
     text-align: left;
@@ -228,9 +229,9 @@
   .idle-card-index {
     color: var(--card-accent);
     font-family: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.12em;
     padding-top: 4px;
   }
 
@@ -243,14 +244,14 @@
 
   .idle-card-title {
     color: var(--text-primary);
-    font-size: 16px;
-    font-weight: 700;
+    font-size: 14px;
+    font-weight: 600;
   }
 
   .idle-card-copy {
     color: var(--text-secondary);
-    font-size: 13px;
-    line-height: 1.5;
+    font-size: 12px;
+    line-height: 18px;
   }
 
   .idle-hint {

@@ -882,7 +882,7 @@
   }
 
   .stat-icon.learned {
-    background: linear-gradient(135deg, #0d9488 0%, #14b8a6 100%);
+    background: linear-gradient(135deg, var(--color-primary-600) 0%, var(--color-primary-500) 100%);
   }
 
   .stat-icon.enabled {

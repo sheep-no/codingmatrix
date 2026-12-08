@@ -39,15 +39,21 @@
   --color-slate-900: #0f172a;
 
   /* 功能色 */
-  --color-success-500: #10b981;
-  --color-success-600: #059669;
-  --color-warning-500: #f59e0b;
-  --color-warning-600: #d97706;
-  --color-danger-500: #ef4444;
-  --color-danger-600: #dc2626;
+  --color-success-50: #f0fdf4;
+  --color-success-500: #16a34a;
+  --color-success-600: #15803d;
+  --color-warning-50: #fffbeb;
+  --color-warning-500: #d97706;
+  --color-warning-600: #b45309;
+  --color-danger-50: #fef2f2;
+  --color-danger-500: #dc2626;
+  --color-danger-600: #b91c1c;
+  --color-info-50: #eff6ff;
+  --color-info-500: #2563eb;
+  --color-info-600: #1d4ed8;
 
   /* 功能色背景 */
-  --success-bg: #ecfdf5;
+  --success-bg: #f0fdf4;
   --warning-bg: #fffbeb;
   --danger-bg: #fef2f2;
   --danger-100: #fee2e2;
@@ -73,6 +79,8 @@
   --warning-hover: var(--color-warning-600);
   --danger: var(--color-danger-500);
   --danger-hover: var(--color-danger-600);
+  --info: var(--color-info-500);
+  --info-hover: var(--color-info-600);
 
   /* 渐变 */
   --gradient-primary: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%);
@@ -135,15 +143,21 @@
   --color-slate-900: #0f172a;
 
   /* 功能色 */
-  --color-success-500: #10b981;
-  --color-success-600: #059669;
-  --color-warning-500: #f59e0b;
-  --color-warning-600: #d97706;
-  --color-danger-500: #ef4444;
-  --color-danger-600: #dc2626;
+  --color-success-50: #f0fdf4;
+  --color-success-500: #16a34a;
+  --color-success-600: #15803d;
+  --color-warning-50: #fffbeb;
+  --color-warning-500: #d97706;
+  --color-warning-600: #b45309;
+  --color-danger-50: #fef2f2;
+  --color-danger-500: #dc2626;
+  --color-danger-600: #b91c1c;
+  --color-info-50: #eff6ff;
+  --color-info-500: #2563eb;
+  --color-info-600: #1d4ed8;
 
   /* 功能色背景 */
-  --success-bg: #ecfdf5;
+  --success-bg: #f0fdf4;
   --warning-bg: #fffbeb;
   --danger-bg: #fef2f2;
   --danger-100: #fee2e2;
@@ -169,6 +183,8 @@
   --warning-hover: var(--color-warning-600);
   --danger: var(--color-danger-500);
   --danger-hover: var(--color-danger-600);
+  --info: var(--color-info-500);
+  --info-hover: var(--color-info-600);
 
   /* 渐变 */
   --gradient-primary: linear-gradient(135deg, #0d9488 0%, #14b8a6 100%);
@@ -237,6 +253,8 @@
   --color-warning-600: #f59e0b;
   --color-danger-500: #f87171;
   --color-danger-600: #ef4444;
+  --color-info-500: #60a5fa;
+  --color-info-600: #3b82f6;
 
   /* 功能色背景 */
   --success-bg: #064e3b;
@@ -265,6 +283,8 @@
   --warning-hover: var(--color-warning-600);
   --danger: var(--color-danger-500);
   --danger-hover: var(--color-danger-600);
+  --info: var(--color-info-500);
+  --info-hover: var(--color-info-600);
 
   /* 渐变 */
   --gradient-primary: linear-gradient(135deg, #0d9488 0%, #14b8a6 100%);
@@ -336,18 +356,24 @@ html:not(.theme-light):not(.theme-default):not(.theme-dark):not(.theme-auto) {
   --color-teal-700: var(--color-primary-700);
 
   /* 功能色 */
-  --color-success-500: #10b981;
-  --color-success-600: #059669;
+  --color-success-50: #f0fdf4;
+  --color-success-500: #16a34a;
+  --color-success-600: #15803d;
   --color-success-700: #047857;
-  --color-warning-500: #f59e0b;
-  --color-warning-600: #d97706;
+  --color-warning-50: #fffbeb;
+  --color-warning-500: #d97706;
+  --color-warning-600: #b45309;
   --color-warning-700: #b45309;
-  --color-danger-500: #ef4444;
-  --color-danger-600: #dc2626;
+  --color-danger-50: #fef2f2;
+  --color-danger-500: #dc2626;
+  --color-danger-600: #b91c1c;
   --color-danger-700: #b91c1c;
+  --color-info-50: #eff6ff;
+  --color-info-500: #2563eb;
+  --color-info-600: #1d4ed8;
 
   /* 功能色背景 */
-  --success-bg: #ecfdf5;
+  --success-bg: #f0fdf4;
   --warning-bg: #fffbeb;
   --danger-bg: #fef2f2;
   --danger-100: #fee2e2;
@@ -392,6 +418,8 @@ html:not(.theme-light):not(.theme-default):not(.theme-dark):not(.theme-auto) {
   --warning-hover: var(--color-warning-600);
   --danger: var(--color-danger-500);
   --danger-hover: var(--color-danger-600);
+  --info: var(--color-info-500);
+  --info-hover: var(--color-info-600);
 
 }
 
@@ -416,7 +444,7 @@ html:not(.theme-light):not(.theme-default):not(.theme-dark):not(.theme-auto) {
   --status-success: var(--success);
   --status-warning: var(--warning);
   --status-danger: var(--danger);
-  --status-info: var(--accent-primary);
+  --status-info: var(--info);
   --control-border: var(--border-color);
   --control-border-focus: var(--accent-primary);
   --control-min-size: 40px;
@@ -433,12 +461,9 @@ html:not(.theme-light):not(.theme-default):not(.theme-dark):not(.theme-auto) {
   --spacing-2: 8px;
   --spacing-3: 12px;
   --spacing-4: 16px;
-  --spacing-5: 20px;
   --spacing-6: 24px;
   --spacing-8: 32px;
-  --spacing-10: 40px;
   --spacing-12: 48px;
-  --spacing-16: 64px;
 
   /* 圆角 */
   --radius-xs: 4px;
@@ -461,6 +486,20 @@ html:not(.theme-light):not(.theme-default):not(.theme-dark):not(.theme-auto) {
   --text-xl: 16px;
   --text-2xl: 20px;
   --text-3xl: 24px;
+
+  /* 字体阶梯：字号 / 行高 */
+  --font-display-size: 40px;
+  --font-display-line: 48px;
+  --font-h1-size: 28px;
+  --font-h1-line: 36px;
+  --font-h2-size: 20px;
+  --font-h2-line: 28px;
+  --font-body-size: 14px;
+  --font-body-line: 22px;
+  --font-small-size: 12px;
+  --font-small-line: 18px;
+  --font-caption-size: 11px;
+  --font-caption-line: 16px;
 
   /* ========================================
      阴影系统
@@ -500,7 +539,7 @@ html:not(.theme-light):not(.theme-default):not(.theme-dark):not(.theme-auto) {
      ======================================== */
   --sidebar-width: 280px;
   --sidebar-collapsed-width: 76px;
-  --max-content-width: 900px;
+  --max-content-width: 1200px;
   --header-height: 60px;
 
 }

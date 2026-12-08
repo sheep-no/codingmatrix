@@ -9,14 +9,19 @@
         返回
       </button>
       <div class="header-title">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-          <polyline points="14 2 14 8 20 8"/>
-          <line x1="16" y1="13" x2="8" y2="13"/>
-          <line x1="16" y1="17" x2="8" y2="17"/>
-          <polyline points="10 9 9 9 8 9"/>
-        </svg>
-        <span>PPT 预览</span>
+        <span class="title-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="16" y1="13" x2="8" y2="13"/>
+            <line x1="16" y1="17" x2="8" y2="17"/>
+            <polyline points="10 9 9 9 8 9"/>
+          </svg>
+        </span>
+        <span class="title-text">
+          <span class="title-name">PPT 预览</span>
+          <span class="title-sub">核对页面结构并下载成品</span>
+        </span>
       </div>
       <div class="header-actions">
         <!-- 下载按钮 -->
@@ -774,12 +779,13 @@ onBeforeUnmount(() => {
 .page-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 16px 24px;
-  background: var(--bg-secondary);
+  justify-content: flex-start;
+  min-height: 64px;
+  padding: 12px 24px;
+  background: var(--surface-app);
   border-bottom: 1px solid var(--border-color);
   flex-wrap: nowrap;
-  gap: 12px;
+  gap: 16px;
 }
 
 .back-btn {
@@ -800,14 +806,44 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 18px;
-  font-weight: 600;
   color: var(--text-primary);
+  min-width: 0;
 }
 
-.header-title svg {
+.title-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: var(--bg-tertiary);
+  color: var(--accent-primary);
+}
+
+.title-icon svg {
   width: 24px;
   height: 24px;
+}
+
+.title-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.title-name {
+  font-size: var(--font-h2-size);
+  line-height: var(--font-h2-line);
+  font-weight: 600;
+}
+
+.title-sub {
+  color: var(--text-tertiary);
+  font-size: var(--font-small-size);
+  line-height: var(--font-small-line);
 }
 
 .header-actions {
@@ -816,6 +852,7 @@ onBeforeUnmount(() => {
   gap: 12px;
   flex-wrap: nowrap;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .header-actions .btn {
@@ -999,6 +1036,8 @@ onBeforeUnmount(() => {
     flex-wrap: wrap;
     gap: 12px;
   }
+
+  .title-sub { display: none; }
 
   .quality-report-heading,
   .quality-report-meta {

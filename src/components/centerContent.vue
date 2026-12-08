@@ -1964,7 +1964,7 @@
     flex: 0 0 auto;
     min-height: 32px;
     padding: 0 12px;
-    border: 1px solid var(--primary, #14b8a6);
+    border: 1px solid var(--primary, var(--accent-primary));
     border-radius: 6px;
     background: transparent;
     color: var(--primary, #0f766e);
@@ -2050,7 +2050,7 @@
     border-radius: 4px;
     font-family: 'JetBrains Mono', 'Fira Code', monospace;
     font-size: 13px;
-    color: var(--primary, #14b8a6);
+    color: var(--primary, var(--accent-primary));
     border: 1px solid var(--border-color, #e2e8f0);
   }
 
@@ -2096,7 +2096,7 @@
   /* 复制按钮 */
   .markdown-body :deep(pre .copy-button),
   .code-block-header .copy-button {
-    background: var(--primary, #14b8a6);
+    background: var(--primary, var(--accent-primary));
     color: white;
     border: none;
     border-radius: 6px;
@@ -2113,7 +2113,7 @@
 
   .markdown-body :deep(pre .copy-button:hover),
   .code-block-header .copy-button:hover {
-    background: var(--primary-hover, #0d9488);
+    background: var(--primary-hover, var(--accent-primary));
     transform: translateY(-1px);
   }
 

@@ -1267,16 +1267,16 @@ onBeforeUnmount(() => {
 
 .title-block h2 {
   margin: 0;
-  font-size: 18px;
-  font-weight: 700;
+  font-size: var(--font-h2-size);
+  line-height: var(--font-h2-line);
+  font-weight: 600;
   color: var(--text-primary);
-  line-height: 1.2;
 }
 
 .subtitle {
-  font-size: 12px;
+  font-size: var(--font-small-size);
   color: var(--text-tertiary);
-  line-height: 1.2;
+  line-height: var(--font-small-line);
 }
 
 .header-stats {

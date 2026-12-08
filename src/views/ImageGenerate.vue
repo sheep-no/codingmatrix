@@ -8,10 +8,15 @@
         返回
       </button>
       <div class="header-title">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
-        </svg>
-        <h1>AI 绘画</h1>
+        <span class="title-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
+          </svg>
+        </span>
+        <span class="title-text">
+          <h1>AI 绘画</h1>
+          <span>描述画面、选择风格，生成你的作品</span>
+        </span>
       </div>
       <div class="header-actions">
         <span class="header-hint">基于 Kolors/可图 模型</span>
@@ -94,6 +99,7 @@
                 </span>
               </div>
               <span class="style-name">{{ s.name }}</span>
+              <span class="style-desc">{{ s.desc }}</span>
             </button>
           </div>
         </div>
@@ -251,7 +257,13 @@
           </div>
           <div class="history-grid">
             <div v-for="item in history" :key="item.id" class="history-item">
-              <div v-if="item.loading" class="history-loading" role="status" aria-label="历史图片加载中">
+              <div
+                v-if="item.loading"
+                class="history-loading"
+                role="status"
+                aria-label="历史图片加载中"
+                :style="{ '--history-hue': item.hue }"
+              >
                 <span class="history-skeleton" aria-hidden="true"></span>
               </div>
               <button
@@ -442,14 +454,14 @@
   })
 
   const styles = [
-    { value: 'realistic', name: '写实', color: 'linear-gradient(135deg, #0d9488, #14b8a6)', icon: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0' },
-    { value: 'anime', name: '动漫', color: 'linear-gradient(135deg, #ec4899, #ef4444)', icon: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z' },
-    { value: 'digital_art', name: '数字艺术', color: 'linear-gradient(135deg, #3b82f6, #06b6d4)', icon: 'M4 5h16v11H4zM8 20h8M12 16v4' },
-    { value: 'oil_painting', name: '油画', color: 'linear-gradient(135deg, #f472b6, #fbbf24)', icon: 'M14 4l6 6-9 9H5v-6zM13 5l6 6' },
-    { value: 'watercolor', name: '水彩', color: 'linear-gradient(135deg, #6ee7b7, #fda4af)', icon: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z' },
-    { value: 'sketch', name: '素描', color: 'linear-gradient(135deg, #94a3b8, #3b82f6)', icon: 'M4 20l4-1 11-11-3-3L5 16zM14 5l3 3' },
-    { value: 'cyberpunk', name: '赛博朋克', color: 'linear-gradient(135deg, #e11d48, #7c3aed)', icon: 'M13 2L4 14h6l-1 8 9-12h-6z' },
-    { value: 'fantasy', name: '奇幻', color: 'linear-gradient(135deg, #06b6d4, #10b981)', icon: 'M4 20L18 6M6 4l1 3 3 1-3 1-1 3-1-3-3-1 3-1z' }
+    { value: 'realistic', name: '写实', desc: '真实光影质感' },
+    { value: 'anime', name: '动漫', desc: '二次元插画感' },
+    { value: 'digital_art', name: '数字艺术', desc: '数字绘画风格' },
+    { value: 'oil_painting', name: '油画', desc: '厚重笔触肌理' },
+    { value: 'watercolor', name: '水彩', desc: '轻盈水色晕染' },
+    { value: 'sketch', name: '素描', desc: '黑白线稿速写' },
+    { value: 'cyberpunk', name: '赛博朋克', desc: '霓虹未来都市' },
+    { value: 'fantasy', name: '奇幻', desc: '史诗幻想场景' }
   ]
 
   const canGenerate = computed(() => {
@@ -795,11 +807,17 @@
   function createHistoryItem(item, index) {
     const reference = (item.image_urls && item.image_urls[0]) || ''
     const isResource = isGeneratedResource(reference)
+    const prompt = typeof item.prompt === 'string' ? item.prompt : ''
+    let hue = 210
+    for (let i = 0; i < prompt.length; i += 1) {
+      hue = (hue * 31 + prompt.charCodeAt(i)) % 360
+    }
     return {
       id: item.image_id || item.id,
       url: isResource ? '' : reference,
       ref: isResource ? filenameOf(reference) : null,
-      prompt: typeof item.prompt === 'string' ? item.prompt : '',
+      prompt,
+      hue,
       failed: !reference,
       loading: Boolean(reference) && isResource,
       priority: index < HISTORY_EAGER_COUNT
@@ -1015,11 +1033,12 @@
   .page-header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 16px 24px;
-    background: var(--bg-secondary);
+    justify-content: flex-start;
+    gap: 16px;
+    min-height: 64px;
+    padding: 12px 24px;
+    background: var(--surface-app);
     border-bottom: 1px solid var(--border-color);
-    backdrop-filter: blur(20px);
     flex-wrap: nowrap;
   }
 
@@ -1039,9 +1058,30 @@
   .back-btn:hover { background: var(--hover-bg); color: var(--text-primary); }
   .back-btn svg { width: 16px; height: 16px; }
 
-  .header-title { display: flex; align-items: center; gap: 12px; font-size: 18px; font-weight: 600; white-space: nowrap; }
-  .header-title svg { width: 28px; height: 28px; color: var(--teal-hover); }
-  .header-hint { font-size: 13px; color: var(--text-tertiary); }
+  .header-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .title-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    border-radius: 12px;
+    background: var(--bg-tertiary);
+    color: var(--accent-primary);
+  }
+  .title-icon svg { width: 24px; height: 24px; }
+  .title-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .title-text h1 {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: var(--font-h2-size);
+    line-height: var(--font-h2-line);
+    font-weight: 600;
+  }
+  .title-text span { color: var(--text-tertiary); font-size: var(--font-small-size); line-height: var(--font-small-line); }
+  .header-hint { font-size: var(--font-small-size); color: var(--text-tertiary); white-space: nowrap; }
+  .header-actions { margin-left: auto; }
 
   .page-content {
     flex: 1;
@@ -1096,7 +1136,7 @@
   }
 
   .mode-tab:hover { background: var(--hover-bg); }
-  .mode-tab.active { background: var(--primary-100); border-color: var(--teal-hover); color: var(--teal-hover); }
+  .mode-tab.active { background: var(--primary-100); border-color: var(--accent-primary); color: var(--accent-primary); }
 
   .form-section { display: flex; flex-direction: column; gap: 12px; }
 
@@ -1116,7 +1156,7 @@
     resize: vertical;
   }
 
-  .form-textarea:focus { outline: none; border-color: var(--teal-hover); }
+  .form-textarea:focus { outline: none; border-color: var(--accent-primary); }
   .form-textarea:disabled { opacity: 0.5; }
 
   .char-count { font-size: 12px; color: var(--text-tertiary); text-align: right; }
@@ -1132,7 +1172,7 @@
     transition: all 0.2s;
   }
 
-  .upload-area:hover { border-color: var(--teal-hover); background: var(--primary-50); }
+  .upload-area:hover { border-color: var(--accent-primary); background: var(--primary-50); }
 
   .upload-preview { max-width: 100%; max-height: 200px; border-radius: 8px; }
 
@@ -1146,6 +1186,9 @@
   .style-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 
   .style-card {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
     min-width: 0;
     background: transparent;
     font-family: inherit;
@@ -1170,7 +1213,7 @@
     justify-content: center;
     aspect-ratio: 4 / 3;
     border-radius: 6px;
-    margin-bottom: 6px;
+    margin-bottom: 8px;
     overflow: hidden;
   }
   .style-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -1189,7 +1232,8 @@
     color: var(--primary-600);
   }
   .style-selected-mark svg { width: 11px; height: 11px; }
-  .style-name { font-size: 12px; color: var(--text-secondary); }
+  .style-name { color: var(--text-primary); font-size: var(--font-body-size); line-height: 20px; font-weight: 600; }
+  .style-desc { color: var(--text-tertiary); font-size: var(--font-caption-size); line-height: var(--font-caption-line); }
 
   .form-select {
     width: 100%;
@@ -1201,7 +1245,7 @@
     font-size: 14px;
   }
 
-  .form-select:focus { outline: none; border-color: var(--teal-hover); }
+  .form-select:focus { outline: none; border-color: var(--accent-primary); }
 
   .advanced-group {
     display: flex;
@@ -1219,7 +1263,7 @@
 
   .slider-item input[type="range"] {
     width: 100%;
-    accent-color: var(--teal-hover);
+    accent-color: var(--accent-primary);
   }
 
   .btn-random {
@@ -1328,7 +1372,7 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    background: var(--teal-hover);
+    background: var(--accent-primary);
     animation: loading 1.4s infinite;
   }
 
@@ -1446,12 +1490,19 @@
   }
 
   .history-loading {
+    position: relative;
     width: 100%;
     height: 100%;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--bg-secondary);
+    background:
+      linear-gradient(
+        135deg,
+        hsl(var(--history-hue, 210) 58% 62% / 0.32),
+        hsl(calc(var(--history-hue, 210) + 48) 52% 74% / 0.18)
+      ),
+      var(--bg-secondary);
   }
 
   .history-skeleton {
@@ -1459,9 +1510,9 @@
     height: 100%;
     background: linear-gradient(
       100deg,
-      var(--bg-tertiary) 30%,
-      color-mix(in srgb, var(--bg-tertiary) 45%, var(--bg-primary)) 50%,
-      var(--bg-tertiary) 70%
+      transparent 30%,
+      color-mix(in srgb, var(--bg-primary) 38%, transparent) 50%,
+      transparent 70%
     );
     background-size: 220% 100%;
     animation: historySkeleton 1.5s ease-in-out infinite;
@@ -1482,7 +1533,17 @@
     cursor: pointer;
   }
 
-  .history-item img { width: 100%; height: 100%; object-fit: cover; }
+  .history-item img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    animation: historyFade 200ms ease-out;
+  }
+
+  @keyframes historyFade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
 
   .history-overlay {
     position: absolute;
@@ -1532,7 +1593,7 @@
     width: 16px;
     height: 16px;
     flex-shrink: 0;
-    color: var(--teal-hover);
+    color: var(--accent-primary);
   }
 
   .btn-clear-reference {
@@ -1572,6 +1633,10 @@
     .config-panel { padding: 20px 16px; border-right: 0; border-bottom: 1px solid var(--border-color); overflow: visible; gap: 20px; }
     .config-scroll { overflow: visible; min-height: auto; }
     .result-panel { padding: 24px 16px; overflow: visible; }
+  }
+  @media (max-width: 480px) {
+    .page-header { flex-wrap: nowrap; }
+    .title-text span { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
     .loading-dots span { animation: none; }

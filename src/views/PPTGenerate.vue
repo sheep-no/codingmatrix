@@ -8,14 +8,19 @@
         返回
       </button>
       <div class="header-title">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-          <polyline points="14 2 14 8 20 8"/>
-          <line x1="16" y1="13" x2="8" y2="13"/>
-          <line x1="16" y1="17" x2="8" y2="17"/>
-          <polyline points="10 9 9 9 8 9"/>
-        </svg>
-        <span>AI PPT 生成</span>
+        <span class="title-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="16" y1="13" x2="8" y2="13"/>
+            <line x1="16" y1="17" x2="8" y2="17"/>
+            <polyline points="10 9 9 9 8 9"/>
+          </svg>
+        </span>
+        <span class="title-text">
+          <span class="title-name">AI PPT 生成</span>
+          <span class="title-sub">输入主题，生成大纲与可下载演示稿</span>
+        </span>
       </div>
       <div class="header-actions">
          <button class="header-btn" type="button" title="生成历史" :aria-expanded="showHistoryPanel" aria-controls="ppt-history-panel" @click="toggleHistory">
@@ -122,9 +127,11 @@
                     <line x1="8" y1="16" x2="12" y2="16"/>
                   </svg>
                 </div>
-                <div class="template-name">{{ tpl.name }}</div>
-                <p class="template-description">{{ tpl.description || '模板描述暂缺' }}</p>
-                <p v-if="tpl.scenarios?.length" class="template-description template-scene">场景：{{ tpl.scenarios.map(scenarioLabel).join('、') }}</p>
+                <div class="template-copy">
+                  <div class="template-name">{{ tpl.name }}</div>
+                  <p class="template-description">{{ tpl.description || '模板描述暂缺' }}</p>
+                  <p v-if="tpl.scenarios?.length" class="template-description template-scene">场景：{{ tpl.scenarios.map(scenarioLabel).join('、') }}</p>
+                </div>
               </button>
             </div>
             <p v-if="templateListError" class="template-hint" role="status">模板注册表暂不可用，当前显示备用配色。
@@ -1769,8 +1776,9 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 16px 24px;
-  background: var(--bg-secondary);
+  min-height: 64px;
+  padding: 12px 24px;
+  background: var(--surface-app);
   border-bottom: 1px solid var(--border-color);
 }
 
@@ -1797,13 +1805,43 @@ onUnmounted(() => {
 .header-title {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 18px;
-  font-weight: 600;
+  gap: 12px;
   min-width: 0;
 }
 
-.header-title svg { width: 20px; height: 20px; }
+.title-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: var(--bg-tertiary);
+  color: var(--accent-primary);
+}
+
+.title-icon svg { width: 24px; height: 24px; }
+
+.title-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.title-name {
+  font-size: var(--font-h2-size);
+  line-height: var(--font-h2-line);
+  font-weight: 600;
+}
+
+.title-sub {
+  color: var(--text-tertiary);
+  font-size: var(--font-small-size);
+  line-height: var(--font-small-line);
+}
+
 .header-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .header-hint { font-size: 13px; color: var(--text-secondary); }
 
@@ -1893,19 +1931,27 @@ onUnmounted(() => {
 .template-grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 10px;
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .template-card {
   position: relative;
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: stretch;
+  height: auto;
+  min-height: 76px;
   padding: 0;
   min-width: 0;
   color: var(--text-primary);
   background: var(--bg-tertiary);
   font: inherit;
-  border: 2px solid var(--border-color);
-  border-radius: 8px;
-  overflow: visible;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  overflow: hidden;
   cursor: pointer;
   transition: all 0.2s;
 }
@@ -1931,14 +1977,14 @@ onUnmounted(() => {
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
 }
 .template-card:disabled { cursor: default; }
-.template-auto { width: 100%; padding: 10px; }
+.template-auto { display: flex; width: 100%; padding: 10px 12px; }
 .template-description, .template-hint, .template-result { font-size: 12px; line-height: 1.5; overflow-wrap: break-word; }
 .template-description {
-  margin: 6px 8px 8px;
+  margin: 2px 0 0;
   text-align: left;
   overflow-wrap: break-word;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -1955,12 +2001,14 @@ onUnmounted(() => {
 .template-preview {
   position: relative;
   width: 100%;
+  height: auto;
+  align-self: center;
   aspect-ratio: 16 / 9;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border-radius: 6px 6px 0 0;
+  border-radius: 0;
 }
 
 .template-preview::before {
@@ -1973,12 +2021,21 @@ onUnmounted(() => {
 .template-preview img { width: 100%; height: 100%; object-fit: cover; }
 .template-preview svg { width: 24px; height: 24px; color: rgba(255,255,255,0.9); }
 
+.template-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding: 8px 12px;
+}
+
 .template-name {
-  padding: 6px 8px;
-  font-size: 12px;
-  font-weight: 500;
-  text-align: center;
-  background: var(--bg-tertiary);
+  padding: 0;
+  font-size: var(--font-body-size);
+  line-height: 20px;
+  font-weight: 600;
+  text-align: left;
+  background: transparent;
 }
 
 .advanced-options {
@@ -2810,6 +2867,8 @@ button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-
   .template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 480px) {
+  .page-header { flex-wrap: nowrap; gap: 12px; }
+  .title-sub { display: none; }
   .template-grid { grid-template-columns: 1fr; }
   .workflow-heading { align-items: flex-start; flex-direction: column; }
   .workflow-heading-actions, .outline-slide-actions { flex-wrap: wrap; }

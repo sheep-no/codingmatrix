@@ -1249,6 +1249,22 @@
   @media (max-width: 480px) {
     .bottom-input-container {
       max-width: 100%;
+      overflow: visible;
+    }
+
+    .config-panel {
+      position: absolute;
+      right: 8px;
+      bottom: calc(100% + 8px);
+      left: 8px;
+      z-index: 20;
+      max-height: 60dvh;
+      padding: 12px;
+      overflow-y: auto;
+      border: 1px solid var(--control-border);
+      border-radius: 12px;
+      background: var(--bg-primary);
+      box-shadow: var(--shadow-overlay);
     }
 
     .config-row {

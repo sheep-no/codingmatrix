@@ -425,7 +425,6 @@
                     </svg>
                     <span>CPU 使用趋势</span>
                   </div>
-                  <div class="panel-value">{{ systemData.cpu?.total_percent?.toFixed(1) }}%</div>
                 </div>
                 <div ref="cpuChartRef" class="chart-container"></div>
               </div>
@@ -447,7 +446,6 @@
                     </svg>
                     <span>内存使用分布</span>
                   </div>
-                  <div class="panel-value">{{ systemData.memory?.percent?.toFixed(1) }}%</div>
                 </div>
                 <div ref="memoryChartRef" class="chart-container"></div>
               </div>
@@ -468,7 +466,6 @@
                     </svg>
                     <span>磁盘使用趋势</span>
                   </div>
-                  <div class="panel-value">{{ systemData.disk?.percent?.toFixed(1) }}%</div>
                 </div>
                 <div ref="diskChartRef" class="chart-container"></div>
               </div>

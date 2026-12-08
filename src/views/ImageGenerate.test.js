@@ -48,9 +48,11 @@ describe('ImageGenerate interaction', () => {
 
   it('selects styles using native buttons and keeps advanced options collapsed', async () => {
     expect(wrapper.get('details').attributes('open')).toBeUndefined()
-    const anime = wrapper.findAll('.style-card').find(button => button.text() === '动漫')
+    const anime = wrapper.findAll('.style-card').find(button => button.get('.style-name').text() === '动漫')
     expect(wrapper.findAll('.style-card')).toHaveLength(8)
     expect(wrapper.findAll('.style-preview > img')).toHaveLength(8)
+    expect(wrapper.findAll('.style-desc')).toHaveLength(8)
+    expect(wrapper.get('.style-desc').text()).toBe('真实光影质感')
     await anime.trigger('click')
     expect(anime.element.tagName).toBe('BUTTON')
     expect(anime.attributes('aria-pressed')).toBe('true')
@@ -148,7 +150,7 @@ describe('ImageGenerate interaction', () => {
     await flushPromises()
     expect(wrapper.get('#image-prompt').element.value).toBe('海边的灯塔')
     expect(wrapper.get('.generated-image').attributes('src')).toBe('/saved.png')
-    const anime = wrapper.findAll('.style-card').find(button => button.text() === '动漫')
+    const anime = wrapper.findAll('.style-card').find(button => button.get('.style-name').text() === '动漫')
     expect(anime.attributes('aria-pressed')).toBe('true')
   })
 
@@ -431,6 +433,7 @@ describe('ImageGenerate interaction', () => {
 
     expect(wrapper.findAll('.history-item')).toHaveLength(1)
     expect(wrapper.get('.history-loading').exists()).toBe(true)
+    expect(wrapper.get('.history-loading').attributes('style')).toContain('--history-hue')
     expect(wrapper.find('.history-item img').exists()).toBe(false)
 
     resolveBlob(new Blob(['fixture'], { type: 'image/png' }))

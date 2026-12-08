@@ -599,7 +599,7 @@
     justify-content: space-between;
     align-items: center;
     padding: 16px 20px;
-    background: linear-gradient(135deg, var(--primary) 0%, #14b8a6 100%);
+    background: linear-gradient(135deg, var(--primary) 0%, var(--color-primary-400) 100%);
     color: white;
   }
 
