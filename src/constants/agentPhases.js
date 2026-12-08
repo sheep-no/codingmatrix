@@ -7,6 +7,8 @@
 export const AGENT_PHASE_LABELS = Object.freeze({
   initializing: '初始化',
   analyzing: '分析需求',
+  generating: '正在生成代码',
+  validating: '项目验证',
   evaluation: '评估项目',
   running_tests: '运行测试',
   analyzing_complexity: '分析项目复杂度',

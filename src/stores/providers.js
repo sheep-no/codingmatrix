@@ -103,6 +103,11 @@ export const useProviderStore = defineStore('providers', () => {
         throw new Error(await getResponseError(resp, '同步模型失败'))
       }
       const result = await resp.json()
+      const provider = providers.value.find(x => x.id === id)
+      if (provider) {
+        provider.sync_error = result.error || ''
+        saveToStorage()
+      }
       if (result.count > 0 && !result.error) {
         await listProviders()
       }

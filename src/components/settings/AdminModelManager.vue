@@ -15,6 +15,10 @@
     <!-- 模型健康状态概览 -->
     <div class="health-overview">
       <h3 class="subsection-title">模型健康状态</h3>
+      <p class="health-legend">
+        健康分 ≥80 为健康，50–79 为降级，低于 50 或连续失败 3 次为熔断。
+        样本少于 5 次时 P95 以平均延迟估算；调用次数为 0 表示该模型尚未产生实际调用。
+      </p>
       <div class="health-grid">
         <div v-for="model in modelsWithHealth" :key="model.id" :class="['health-card', getHealthStatus(model)]">
           <div class="health-card-header">
@@ -26,7 +30,7 @@
           <div class="health-metrics">
             <div class="metric">
               <span class="metric-label">成功率</span>
-              <span class="metric-value">{{ formatPercent(model.health_score) }}%</span>
+              <span class="metric-value">{{ formatSuccessRate(model.success_rate) }}</span>
             </div>
             <div class="metric">
               <span class="metric-label">延迟</span>
@@ -35,6 +39,13 @@
             <div class="metric">
               <span class="metric-label">调用次数</span>
               <span class="metric-value">{{ model.total_calls || 0 }}</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">P95 延迟</span>
+              <span class="metric-value">
+                {{ formatLatency(model.p95_latency) }}ms
+                <small v-if="model.p95_is_estimated" class="metric-hint">估算</small>
+              </span>
             </div>
           </div>
         </div>
@@ -82,11 +93,19 @@
         <div class="model-card-tags">
           <span v-for="tag in model.tags" :key="tag" class="tag-chip">{{ tag }}</span>
         </div>
-        <div v-if="model.health_score !== undefined" class="model-card-health">
+        <div v-if="model.health_score !== undefined && model.total_calls" class="model-card-health">
           <div :class="['health-indicator', getHealthClass(model.health_score)]">
             {{ model.health_score }}%
           </div>
         </div>
+        <button
+          v-if="!model.is_default && model.model_type === 'chat'"
+          class="set-default-btn"
+          :disabled="switchingDefault === model.id"
+          @click.stop="confirmSwitchDefault(model)"
+        >
+          {{ switchingDefault === model.id ? '切换中...' : '设为默认' }}
+        </button>
       </div>
     </div>
 
@@ -197,6 +216,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { api } from '@/utils/api/index'
+import { buildModelsWithHealth } from '@/utils/modelHealth'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const models = ref([])
@@ -209,18 +229,14 @@ const sortOrder = ref('asc')
 const loading = ref(false)
 const loadingContext = ref(false)
 const modelHealthData = ref({})
+const switchingDefault = ref('')
 
 const currentDefault = computed(() => {
   return models.value.find(m => m.is_default) || {}
 })
 
 const modelsWithHealth = computed(() => {
-  return models.value.map(m => ({
-    ...m,
-    health_score: modelHealthData.value[m.id]?.health_score,
-    avg_latency: modelHealthData.value[m.id]?.avg_latency_ms,
-    total_calls: modelHealthData.value[m.id]?.total_requests
-  }))
+  return buildModelsWithHealth(models.value, modelHealthData.value)
 })
 
 const filteredModels = computed(() => {
@@ -302,6 +318,10 @@ function loadAll() {
 
 async function confirmSwitchDefault(model) {
   if (model.is_default) return
+  if (model.model_type && model.model_type !== 'chat') {
+    ElMessage.warning('只有对话模型可以设为聊天默认模型')
+    return
+  }
   try {
     await ElMessageBox.confirm(
       `确定将默认模型切换为「${model.name}」？此操作影响所有用户。`,
@@ -312,11 +332,12 @@ async function confirmSwitchDefault(model) {
     return
   }
 
+  switchingDefault.value = model.id
   try {
     const resp = await api.post('/api/v2/models/default', { model_id: model.id })
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({}))
-      ElMessage.error('切换失败：' + (err.detail || resp.statusText))
+      ElMessage.error('切换失败：' + (err.message || err.detail || resp.statusText))
       return
     }
     const data = await resp.json()
@@ -326,6 +347,8 @@ async function confirmSwitchDefault(model) {
     }
   } catch (e) {
     ElMessage.error('切换失败：' + e.message)
+  } finally {
+    switchingDefault.value = ''
   }
 }
 
@@ -336,9 +359,9 @@ function formatTokens(val) {
   return String(val)
 }
 
-function formatPercent(val) {
+function formatSuccessRate(val) {
   if (val === undefined || val === null) return '-'
-  return Math.round(val)
+  return `${Math.round(val * 100)}%`
 }
 
 function formatLatency(val) {
@@ -347,6 +370,7 @@ function formatLatency(val) {
 }
 
 function getHealthStatus(model) {
+  if (!model.total_calls) return 'unknown'
   if (model.health_score === undefined) return 'unknown'
   if (model.health_score >= 80) return 'healthy'
   if (model.health_score >= 50) return 'degraded'
@@ -509,6 +533,13 @@ onMounted(loadAll)
   gap: 12px;
 }
 
+.health-legend {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-tertiary);
+  margin-bottom: 12px;
+}
+
 .health-card {
   padding: 12px;
   border-radius: 6px;
@@ -593,6 +624,13 @@ onMounted(loadAll)
   color: var(--text-primary);
 }
 
+.metric-hint {
+  margin-left: 2px;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--text-tertiary);
+}
+
 .filter-bar {
   display: flex; align-items: center; gap: 12px; margin-bottom: 16px;
 }
@@ -662,6 +700,29 @@ onMounted(loadAll)
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--border-color);
+}
+
+.set-default-btn {
+  margin-top: 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--primary);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.set-default-btn:hover:not(:disabled) {
+  background: var(--primary);
+  color: var(--bg-primary);
+}
+
+.set-default-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .health-indicator {

@@ -425,6 +425,7 @@
   import VirtualHistoryList from './VirtualHistoryList.vue'
   import { ElMessage, ElMessageBox } from 'element-plus'
   import { useDisclosure } from '@/composables/useDisclosure'
+  import { rememberLoginRedirect } from '@/utils/loginRedirect'
 
   const emit = defineEmits(['newConversation', 'selectHistory', 'deleteHistory', 'login', 'logout', 'useTool'])
 
@@ -501,6 +502,7 @@
   const openWorkbenchPage = path => {
     closeToolkitMenu()
     if (!userStore.isLoggedIn) {
+      rememberLoginRedirect(path)
       showLoginDialog.value = true
       return
     }
