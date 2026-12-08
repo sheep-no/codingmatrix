@@ -98,11 +98,11 @@
   .message-editor {
     background: var(--color-surface);
     border: 1px solid var(--color-border);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     width: 90%;
     max-width: 600px;
     padding: 24px;
-    box-shadow: 0 8px 32px var(--shadow-lg);
+    box-shadow: var(--shadow-md);
   }
 
   .editor-header {
@@ -128,8 +128,8 @@
     background: transparent;
     color: var(--color-text-secondary);
     cursor: pointer;
-    border-radius: 6px;
-    transition: background 0.2s;
+    border-radius: var(--radius-control);
+    transition: background 150ms;
   }
 
   .close-btn:hover {
@@ -145,7 +145,7 @@
     width: 100%;
     padding: 12px;
     border: 1px solid var(--color-border);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: var(--color-surface-elevated);
     color: var(--color-text);
     font-size: 14px;
@@ -158,7 +158,7 @@
   .editor-textarea:focus {
     outline: none;
     border-color: var(--color-primary);
-    box-shadow: 0 0 0 3px var(--color-primary-alpha);
+    box-shadow: none;
   }
 
   .editor-footer {
@@ -186,11 +186,11 @@
   .btn {
     padding: 8px 16px;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 14px;
     cursor: pointer;
     transition:
-      background 0.2s,
+      background 150ms,
       transform 0.1s;
   }
 
@@ -216,12 +216,12 @@
 
   .btn-save:hover:not(:disabled) {
     transform: translateY(-1px);
-    box-shadow: 0 4px 12px var(--color-primary-alpha);
+    box-shadow: var(--shadow-md);
   }
 
   .modal-fade-enter-active,
   .modal-fade-leave-active {
-    transition: opacity 0.2s ease;
+    transition: opacity 150ms ease;
   }
 
   .modal-fade-enter-from,

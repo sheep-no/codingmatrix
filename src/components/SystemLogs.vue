@@ -448,9 +448,9 @@
     margin-bottom: 24px;
     padding: 20px 24px;
     background: linear-gradient(135deg, var(--primary) 0%, var(--color-primary-400) 100%);
-    border-radius: 16px;
-    box-shadow: 0 8px 24px rgba(13, 148, 136, 0.3);
-    transition: all 0.3s ease;
+    border-radius: var(--radius-dialog);
+    box-shadow: var(--shadow-md);
+    transition: all 200ms ease;
   }
 
   .section-header.collapsed {
@@ -485,13 +485,13 @@
     background: rgba(255, 255, 255, 0.15);
     color: white;
     border: 1px solid rgba(255, 255, 255, 0.25);
-    border-radius: 20px;
+    border-radius: var(--radius-dialog);
     cursor: pointer;
     font-size: 13px;
     display: flex;
     align-items: center;
     gap: 6px;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
     backdrop-filter: blur(10px);
     font-weight: 500;
   }
@@ -500,7 +500,7 @@
   .clear-btn:hover {
     background: rgba(255, 255, 255, 0.25);
     transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    box-shadow: var(--shadow-md);
   }
 
   .auto-scroll-btn.active {
@@ -512,10 +512,10 @@
   @keyframes pulse {
     0%,
     100% {
-      box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.4);
+      box-shadow: none;
     }
     50% {
-      box-shadow: 0 0 0 8px rgba(16, 185, 129, 0);
+      box-shadow: none;
     }
   }
 
@@ -528,12 +528,12 @@
 
   .status-dot.connected {
     background: var(--success);
-    box-shadow: 0 0 10px #4ade80;
+    box-shadow: none;
   }
 
   .status-dot.disconnected {
     background: var(--danger);
-    box-shadow: 0 0 10px #f87171;
+    box-shadow: none;
   }
 
   .status-text {
@@ -549,16 +549,16 @@
     padding: 12px 24px;
     background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);
     border: 1px solid var(--color-primary-200);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     cursor: pointer;
-    transition: all 0.3s ease;
-    box-shadow: 0 2px 8px rgba(3, 105, 161, 0.1);
+    transition: all 200ms ease;
+    box-shadow: var(--shadow-sm);
     margin-bottom: 20px;
   }
 
   .logs-header-toggle:hover {
     transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(3, 105, 161, 0.2);
+    box-shadow: var(--shadow-md);
     border-color: #7dd3fc;
   }
 
@@ -577,7 +577,7 @@
 
   .logs-header-toggle .toggle-icon {
     font-size: 18px;
-    transition: transform 0.3s ease;
+    transition: transform 200ms ease;
     color: var(--color-primary-600);
   }
 
@@ -604,9 +604,9 @@
     padding: 8px 20px;
     background: linear-gradient(135deg, rgba(167, 139, 250, 0.1) 0%, rgba(124, 58, 237, 0.15) 100%);
     border: 1px solid rgba(167, 139, 250, 0.3);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
     font-size: 14px;
     color: var(--primary);
     font-weight: 500;
@@ -620,7 +620,7 @@
 
   .filter-toggle-btn .toggle-icon {
     font-size: 16px;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
   }
 
   .filter-toggle-btn .toggle-icon.active {
@@ -628,7 +628,7 @@
   }
 
   .filter-toggle-btn .arrow-icon {
-    transition: transform 0.3s ease;
+    transition: transform 200ms ease;
     font-size: 12px;
   }
 
@@ -645,12 +645,12 @@
 
   .status-dot-compact.connected {
     background: var(--success);
-    box-shadow: 0 0 6px #4ade80;
+    box-shadow: none;
   }
 
   .status-dot-compact.disconnected {
     background: var(--danger);
-    box-shadow: 0 0 6px #f87171;
+    box-shadow: none;
   }
 
   /* 日志过滤器样式 */
@@ -659,7 +659,7 @@
     grid-template-columns: 1fr 1fr;
     gap: 16px;
     margin-bottom: 20px;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
   }
 
   .logs-filters.collapsed {
@@ -680,14 +680,14 @@
       rgba(255, 255, 255, 0.95) 0%,
       rgba(248, 250, 252, 0.98) 100%
     );
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     border: 1px solid rgba(229, 231, 235, 0.6);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
-    transition: all 0.3s ease;
+    box-shadow: var(--shadow-sm);
+    transition: all 200ms ease;
   }
 
   .logs-filters .filter-group:hover {
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+    box-shadow: var(--shadow-md);
     border-color: rgba(167, 139, 250, 0.3);
   }
 
@@ -704,11 +704,11 @@
     flex: 1;
     padding: 10px 14px;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 14px;
     color: var(--text-primary);
     background: var(--bg-primary);
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
     outline: none;
   }
 
@@ -720,7 +720,7 @@
   .logs-filters .filter-group select:focus,
   .logs-filters .filter-group input:focus {
     border-color: var(--color-primary-700);
-    box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.1);
+    box-shadow: none;
   }
 
   .logs-filters .filter-group select {
@@ -745,9 +745,9 @@
     padding: 16px;
     background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);
     border: 2px solid var(--color-primary-200);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     margin-bottom: 16px;
-    animation: slideIn 0.3s ease-out;
+    animation: slideIn 200ms ease-out;
   }
 
   .db-monitor h4 {
@@ -772,13 +772,13 @@
     gap: 6px;
     padding: 12px;
     background: var(--bg-primary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-primary-200);
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .db-stat-item:hover {
-    box-shadow: 0 4px 8px rgba(3, 105, 161, 0.1);
+    box-shadow: var(--shadow-sm);
     transform: translateY(-2px);
   }
 
@@ -798,11 +798,11 @@
   .logs-content {
     flex: 1;
     background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
-    border-radius: 20px;
+    border-radius: var(--radius-dialog);
     border: 1px solid rgba(229, 231, 235, 0.5);
     padding: 24px;
     overflow-y: auto;
-    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.03);
+    box-shadow: var(--shadow-sm);
   }
 
   .logs-content::-webkit-scrollbar {
@@ -811,12 +811,12 @@
 
   .logs-content::-webkit-scrollbar-track {
     background: rgba(229, 231, 235, 0.3);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
   }
 
   .logs-content::-webkit-scrollbar-thumb {
     background: linear-gradient(135deg, var(--color-primary-500) 0%, var(--color-primary-700) 100%);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
   }
 
   .logs-content::-webkit-scrollbar-thumb:hover {
@@ -846,17 +846,17 @@
     background: linear-gradient(135deg, var(--primary) 0%, var(--color-primary-400) 100%);
     color: white;
     border: none;
-    border-radius: 25px;
+    border-radius: var(--radius-dialog);
     cursor: pointer;
     font-size: 14px;
     font-weight: 600;
-    transition: all 0.3s ease;
-    box-shadow: 0 4px 12px rgba(13, 148, 136, 0.3);
+    transition: all 200ms ease;
+    box-shadow: var(--shadow-md);
   }
 
   .retry-btn:hover {
     transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(13, 148, 136, 0.4);
+    box-shadow: var(--shadow-md);
   }
 
   .logs-list {
@@ -871,11 +871,11 @@
     gap: 12px;
     padding: 16px 20px;
     background: var(--bg-primary);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     border: 1px solid rgba(229, 231, 235, 0.6);
-    transition: all 0.3s ease;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.02);
-    animation: slideIn 0.3s ease-out;
+    transition: all 200ms ease;
+    box-shadow: var(--shadow-sm);
+    animation: slideIn 200ms ease-out;
     align-items: center;
   }
 
@@ -891,7 +891,7 @@
   }
 
   .log-item:hover {
-    box-shadow: 0 4px 12px rgba(13, 148, 136, 0.15);
+    box-shadow: var(--shadow-md);
     border-color: rgba(167, 139, 250, 0.4);
     transform: translateX(4px);
   }
@@ -929,7 +929,7 @@
     font-size: 12px;
     font-weight: 700;
     padding: 6px 12px;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     min-width: 70px;
     text-align: center;
     text-transform: uppercase;
@@ -978,7 +978,7 @@
     background: linear-gradient(135deg, #b91c1c 0%, #dc2626 100%);
     color: white;
     border: 1px solid rgba(220, 38, 38, 0.3);
-    box-shadow: 0 2px 4px rgba(220, 38, 38, 0.3);
+    box-shadow: var(--shadow-sm);
   }
 
   .log-item.level-debug .log-level {

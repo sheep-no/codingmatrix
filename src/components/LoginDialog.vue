@@ -228,7 +228,7 @@
     width: 90%;
     max-width: 400px;
     padding: 32px;
-    box-shadow: var(--shadow-overlay);
+    box-shadow: var(--shadow-md);
     color: var(--text-primary);
     animation: modalSlideIn var(--motion-base) ease-out;
   }
@@ -253,7 +253,7 @@
     width: 64px;
     height: 64px;
     background: linear-gradient(135deg, var(--color-primary-600), var(--color-primary-500));
-    border-radius: 16px;
+    border-radius: var(--radius-dialog);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -292,7 +292,7 @@
     height: 20px;
     color: var(--text-tertiary);
     pointer-events: none;
-    transition: color 0.2s;
+    transition: color 150ms;
   }
 
   .input-group.focused .input-icon {
@@ -304,7 +304,7 @@
     height: 48px;
     padding: 0 12px 0 44px;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: var(--bg-tertiary);
     color: var(--text-primary);
     font-size: 14px;
@@ -329,7 +329,7 @@
     min-height: 32px;
     padding: 0;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     background: transparent;
     color: var(--text-tertiary);
     cursor: pointer;
@@ -358,7 +358,7 @@
     color: var(--text-tertiary);
     font-size: 14px;
     pointer-events: none;
-    transition: all 0.2s ease-out;
+    transition: all 150ms ease-out;
     background: transparent;
   }
 
@@ -429,7 +429,7 @@
     flex: 1;
     padding: 10px 16px;
     border: none;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 14px;
     font-weight: 500;
     cursor: pointer;
@@ -509,12 +509,12 @@
     gap: 8px;
     padding: 10px;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: var(--bg-secondary);
     color: var(--text-primary);
     font-size: 14px;
     cursor: pointer;
-    transition: background 0.2s;
+    transition: background 150ms;
   }
 
   .btn-social:hover {
@@ -528,7 +528,7 @@
 
   .modal-fade-enter-active,
   .modal-fade-leave-active {
-    transition: opacity 0.2s ease;
+    transition: opacity 150ms ease;
   }
 
   .modal-fade-enter-from,

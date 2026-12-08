@@ -512,7 +512,7 @@ onMounted(loadAll)
   padding: 16px 20px;
   background: var(--primary-50, rgba(13, 148, 136, 0.08));
   border: 1px solid var(--primary-200, rgba(13, 148, 136, 0.2));
-  border-radius: 8px; margin-bottom: 24px;
+  border-radius: var(--radius-control); margin-bottom: 24px;
 }
 .default-label { font-size: 14px; color: var(--primary); font-weight: 600; white-space: nowrap; }
 .default-value { display: flex; flex-direction: column; }
@@ -524,7 +524,7 @@ onMounted(loadAll)
   margin-bottom: 24px;
   padding: 16px;
   background: var(--bg-secondary);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 .health-grid {
@@ -542,7 +542,7 @@ onMounted(loadAll)
 
 .health-card {
   padding: 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border-color);
   background: var(--bg-primary);
 }
@@ -578,7 +578,7 @@ onMounted(loadAll)
 .health-badge {
   font-size: 12px;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-weight: 500;
 }
 
@@ -636,13 +636,13 @@ onMounted(loadAll)
 }
 .search-input {
   flex: 1; padding: 8px 12px;
-  border: 1px solid var(--border-color); border-radius: 6px;
+  border: 1px solid var(--border-color); border-radius: var(--radius-control);
   font-size: 13px; background: var(--bg-primary); color: var(--text-primary);
 }
 .search-input:focus { outline: none; border-color: var(--primary); }
 .filter-count { font-size: 12px; color: var(--text-tertiary); white-space: nowrap; }
 .sort-btn {
-  padding: 6px 12px; border: 1px solid var(--border-color); border-radius: 4px;
+  padding: 6px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-control);
   font-size: 12px; cursor: pointer; background: var(--bg-secondary); color: var(--text-secondary);
   white-space: nowrap;
 }
@@ -655,7 +655,7 @@ onMounted(loadAll)
 .loading-spinner {
   width: 16px; height: 16px; border: 2px solid var(--border-color);
   border-top-color: var(--primary); border-radius: 50%;
-  animation: spin 0.6s linear infinite;
+  animation: spin 300ms linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 .empty-state {
@@ -667,17 +667,17 @@ onMounted(loadAll)
   gap: 16px; margin-bottom: 32px;
 }
 .model-card {
-  border: 1px solid var(--border-color); border-radius: 8px; padding: 16px;
-  cursor: pointer; transition: all 0.2s; background: var(--bg-secondary);
+  border: 1px solid var(--border-color); border-radius: var(--radius-control); padding: 16px;
+  cursor: pointer; transition: all 150ms; background: var(--bg-secondary);
 }
-.model-card:hover { border-color: var(--primary); box-shadow: 0 2px 8px var(--shadow-color); }
+.model-card:hover { border-color: var(--primary); box-shadow: var(--shadow-sm); }
 .model-card.active { border-color: var(--primary); background: var(--primary-50); }
 
 .model-card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
 .model-card-name { font-size: 15px; font-weight: 600; color: var(--text-primary); }
 .default-badge {
   padding: 2px 8px; background: var(--primary); color: white;
-  border-radius: 4px; font-size: 12px; font-weight: 600;
+  border-radius: var(--radius-control); font-size: 12px; font-weight: 600;
 }
 .model-card-id { font-size: 12px; color: var(--text-tertiary); margin-bottom: 8px; font-family: monospace; }
 .model-card-desc { font-size: 13px; color: var(--text-secondary); margin-bottom: 12px; }
@@ -686,14 +686,14 @@ onMounted(loadAll)
   padding: 2px 8px;
   background: var(--success-bg, rgba(16, 185, 129, 0.1));
   color: var(--success);
-  border-radius: 4px; font-size: 12px;
+  border-radius: var(--radius-control); font-size: 12px;
 }
 .model-card-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
 .tag-chip {
   padding: 2px 8px;
   background: var(--bg-tertiary);
   color: var(--text-tertiary);
-  border-radius: 4px; font-size: 12px;
+  border-radius: var(--radius-control); font-size: 12px;
 }
 
 .model-card-health {
@@ -706,13 +706,13 @@ onMounted(loadAll)
   margin-top: 10px;
   padding: 6px 12px;
   border: 1px solid var(--primary);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--primary);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s;
+  transition: all 150ms;
 }
 
 .set-default-btn:hover:not(:disabled) {
@@ -730,7 +730,7 @@ onMounted(loadAll)
   font-size: 12px;
   font-weight: 600;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 .health-indicator.good {
@@ -775,7 +775,7 @@ onMounted(loadAll)
 .ctx-value { font-family: monospace; font-weight: 600; }
 
 .source-tag {
-  display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px;
+  display: inline-block; padding: 2px 8px; border-radius: var(--radius-control); font-size: 12px;
 }
 .source-tag.config {
   background: var(--warning-bg);
@@ -788,7 +788,7 @@ onMounted(loadAll)
 
 .ctx-input {
   padding: 4px 8px; border: 1px solid var(--border-color);
-  border-radius: 4px; font-size: 13px; font-family: monospace;
+  border-radius: var(--radius-control); font-size: 13px; font-family: monospace;
   background: var(--bg-primary); color: var(--text-primary);
   width: 120px;
 }
@@ -797,9 +797,9 @@ onMounted(loadAll)
 .ctx-actions { display: flex; gap: 6px; }
 .action-btn {
   padding: 4px 10px; border: 1px solid var(--border-color);
-  border-radius: 4px; font-size: 12px; cursor: pointer;
+  border-radius: var(--radius-control); font-size: 12px; cursor: pointer;
   background: var(--bg-secondary); color: var(--text-secondary);
-  transition: all 0.15s;
+  transition: all 150ms;
 }
 .action-btn:hover { border-color: var(--primary); color: var(--primary); }
 .action-btn.save { background: var(--primary); color: var(--bg-primary); border-color: var(--primary); }
@@ -816,8 +816,8 @@ onMounted(loadAll)
 .reload-btn {
   display: inline-flex; align-items: center; gap: 8px;
   padding: 8px 20px; background: var(--primary); color: var(--bg-primary);
-  border: none; border-radius: 6px; cursor: pointer; font-size: 14px;
-  font-weight: 500; transition: background 0.2s;
+  border: none; border-radius: var(--radius-control); cursor: pointer; font-size: 14px;
+  font-weight: 500; transition: background 150ms;
 }
 .reload-btn:hover:not(:disabled) { background: var(--primary-hover); }
 .reload-btn:disabled { opacity: 0.6; cursor: not-allowed; }

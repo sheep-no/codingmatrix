@@ -45,8 +45,8 @@
 }
 
 @keyframes pulse-glow {
-  0%, 100% { box-shadow: 0 0 20px rgba(99, 102, 241, 0.3); }
-  50% { box-shadow: 0 0 40px rgba(99, 102, 241, 0.6); }
+  0%, 100% { box-shadow: none; }
+  50% { box-shadow: none; }
 }
 
 @keyframes progress-shine {
@@ -193,7 +193,7 @@
     min-height: 36px;
     justify-content: center;
     border: 1px solid var(--control-border);
-    border-radius: 9px;
+    border-radius: var(--radius-card);
     background: var(--surface-subtle);
     color: var(--content-secondary);
     font-size: 12px;
@@ -239,7 +239,7 @@
     min-width: 0;
     max-height: none;
      background: var(--surface-app);
-     box-shadow: var(--shadow-xl);
+     box-shadow: var(--shadow-md);
      transition: transform var(--motion-base);
   }
   .agent-main > .agent-sidebar {
@@ -333,14 +333,14 @@
 .progress-track {
   height: 6px;
   background: color-mix(in srgb, var(--bg-tertiary), transparent 50%);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   overflow: hidden;
 }
 .progress-fill {
   height: 100%;
   background: linear-gradient(90deg, var(--primary), var(--success));
-  border-radius: 6px;
-  transition: width 0.4s ease;
+  border-radius: var(--radius-control);
+  transition: width 200ms ease;
   position: relative;
 }
 .progress-fill::after {
@@ -381,7 +381,7 @@
   justify-content: center;
   flex-shrink: 0;
   z-index: 1;
-  transition: all 0.3s ease;
+  transition: all 200ms ease;
 }
 .dot-icon {
   width: 14px;
@@ -400,7 +400,7 @@
   border-radius: 50%;
   background: var(--primary);
   animation: thinking-dot 1.5s infinite;
-  box-shadow: 0 0 8px color-mix(in srgb, var(--primary), transparent 50%);
+  box-shadow: none;
 }
 .timeline-line {
   width: 2px;
@@ -434,9 +434,9 @@
   min-width: 0;
   padding: 8px 12px;
   margin-bottom: 4px;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   cursor: pointer;
-  transition: background 0.2s ease;
+  transition: background 150ms ease;
 }
 .timeline-body:hover {
   background: color-mix(in srgb, var(--bg-tertiary), transparent 70%);
@@ -468,7 +468,7 @@
   font-size: 12px;
   font-weight: 600;
   padding: 2px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
 }
 .tag-pending {
   background: color-mix(in srgb, var(--text-secondary), transparent 85%);
@@ -490,7 +490,7 @@
   width: 16px;
   height: 16px;
   color: var(--text-secondary);
-  transition: transform 0.2s ease;
+  transition: transform 150ms ease;
   flex-shrink: 0;
 }
 .expand-icon.rotated {
@@ -500,15 +500,15 @@
 .stage-progress-bar {
   height: 3px;
   background: color-mix(in srgb, var(--bg-tertiary), transparent 60%);
-  border-radius: 3px;
+  border-radius: var(--radius-control);
   margin-top: 8px;
   overflow: hidden;
 }
 .stage-progress-fill {
   height: 100%;
   background: var(--primary);
-  border-radius: 3px;
-  transition: width 0.3s ease;
+  border-radius: var(--radius-control);
+  transition: width 200ms ease;
 }
 
 /* ==================== 思考面板 ==================== */
@@ -519,8 +519,8 @@
   padding: 12px;
   background: color-mix(in srgb, var(--bg-secondary), transparent 50%);
   border: 1px solid color-mix(in srgb, var(--border-color), transparent 50%);
-  border-radius: 10px;
-  animation: fade-in 0.2s ease;
+  border-radius: var(--radius-card);
+  animation: fade-in 150ms ease;
 }
 .thinking-entry {
   padding: 8px 0;
@@ -542,7 +542,7 @@
 .thinking-model {
   font-size: 12px;
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--primary), transparent 88%);
   color: var(--primary);
   font-weight: 500;
@@ -569,9 +569,9 @@
 }
 .merged-section {
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   overflow: hidden;
-  transition: all 0.2s ease;
+  transition: all 150ms ease;
 }
 .merged-section:hover {
   border-color: color-mix(in srgb, var(--primary), transparent 60%);
@@ -583,7 +583,7 @@
   padding: 12px 16px;
   cursor: pointer;
   user-select: none;
-  transition: background 0.15s ease;
+  transition: background 150ms ease;
   background: var(--bg-secondary);
 }
 .merged-section-header:hover {
@@ -612,7 +612,7 @@
   font-size: 12px;
   font-weight: 600;
   padding: 2px 8px;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: color-mix(in srgb, var(--primary), transparent 88%);
   color: var(--primary);
 }
@@ -626,11 +626,11 @@
   font-size: 12px;
   font-weight: 500;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: all 150ms ease;
 }
 .merged-clear-btn:hover {
   background: color-mix(in srgb, var(--danger), transparent 90%);
@@ -641,7 +641,7 @@
   width: 18px;
   height: 18px;
   color: var(--text-secondary);
-  transition: transform 0.2s ease;
+  transition: transform 150ms ease;
   flex-shrink: 0;
 }
 .merged-expand-icon.rotated {
@@ -649,7 +649,7 @@
 }
 .merged-section-body {
   padding: 12px 16px;
-  animation: fade-in 0.2s ease;
+  animation: fade-in 150ms ease;
 }
 
 /* Thinking timeline merged */
@@ -698,7 +698,7 @@
 .thinking-model-badge {
   font-size: 12px;
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--primary), transparent 88%);
   color: var(--primary);
   font-weight: 500;
@@ -733,8 +733,8 @@
   gap: 12px;
   padding: 10px 12px;
   align-items: center;
-  border-radius: 8px;
-  transition: all 0.2s ease;
+  border-radius: var(--radius-control);
+  transition: all 150ms ease;
 }
 .step-item-merged:hover {
   background: color-mix(in srgb, var(--bg-primary), transparent 60%);
@@ -742,7 +742,7 @@
 .step-num {
   width: 28px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: linear-gradient(135deg, var(--success) 0%, color-mix(in srgb, var(--success), transparent 40%) 100%);
   color: white;
   font-size: 12px;
@@ -764,7 +764,7 @@
   font-family: 'JetBrains Mono', 'Monaco', monospace;
   font-size: 12px;
   background: color-mix(in srgb, var(--bg-primary), transparent 70%);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   padding: 12px;
 }
 .log-item-merged {
@@ -772,9 +772,9 @@
   gap: 10px;
   margin-bottom: 6px;
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   border-left: 3px solid transparent;
-  transition: all 0.15s ease;
+  transition: all 150ms ease;
 }
 .log-item-merged:hover {
   background: color-mix(in srgb, var(--bg-tertiary), transparent 70%);
@@ -799,7 +799,7 @@
 .decisions-panel {
   background: color-mix(in srgb, var(--warning), transparent 95%);
   border: 1px solid color-mix(in srgb, var(--warning), transparent 70%);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   padding: 16px;
   margin-bottom: 16px;
 }
@@ -818,11 +818,11 @@
   font-size: 12px;
   font-weight: 700;
   padding: 2px 8px;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
 }
 .decision-card {
   background: color-mix(in srgb, var(--bg-primary), transparent 40%);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   padding: 14px;
   margin-bottom: 8px;
 }
@@ -850,10 +850,10 @@
   gap: 10px;
   padding: 10px 12px;
   border: 1.5px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-primary);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 150ms ease;
   text-align: left;
 }
 .decision-btn:hover {
@@ -869,7 +869,7 @@
   font-size: 12px;
   margin-left: 6px;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--primary), transparent 85%);
   color: var(--primary);
 }
@@ -890,11 +890,11 @@
 }
 .btn-decision {
   padding: 7px 16px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 150ms ease;
   border: none;
 }
 .btn-decision-primary {
@@ -918,10 +918,10 @@
 .info-section {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   padding: 16px;
   margin-bottom: 16px;
-  animation: fade-in 0.3s ease;
+  animation: fade-in 200ms ease;
 }
 
 .section-header {
@@ -994,7 +994,7 @@
   font-size: 16px;
   font-weight: 600;
   padding: 8px 16px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   text-align: center;
 }
 
@@ -1020,7 +1020,7 @@
   gap: 8px;
   padding: 8px 12px;
   background: var(--bg-tertiary);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   font-size: 13px;
 }
 
@@ -1050,7 +1050,7 @@
   text-align: center;
   padding: 8px;
   background: color-mix(in srgb, #f59e0b, transparent 90%);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 /* 成本与性能 */
@@ -1066,7 +1066,7 @@
   align-items: center;
   padding: 12px 8px;
   background: var(--bg-tertiary);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
 }
 
 .cost-label, .perf-label {
@@ -1090,7 +1090,7 @@
 .complexity-badge {
   font-size: 12px;
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-weight: 500;
 }
 
@@ -1120,18 +1120,18 @@
   align-items: center;
   justify-content: center;
   z-index: 1000;
-  animation: fade-in 0.2s ease;
+  animation: fade-in 150ms ease;
 }
 
 .modal-content {
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 16px;
+  border-radius: var(--radius-dialog);
   width: 90%;
   max-width: 800px;
   max-height: 80vh;
   overflow-y: auto;
-  box-shadow: var(--shadow-overlay);
+  box-shadow: var(--shadow-md);
   animation: slide-in-up var(--motion-base) cubic-bezier(0.4, 0, 0.2, 1);
 }
 
@@ -1159,8 +1159,8 @@
   color: var(--text-secondary);
   cursor: pointer;
   padding: 8px;
-  border-radius: 8px;
-  transition: all 0.2s ease;
+  border-radius: var(--radius-control);
+  transition: all 150ms ease;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1181,11 +1181,11 @@
 /* 上传区域 */
 .upload-zone {
   border: 2px dashed color-mix(in srgb, var(--primary), transparent 60%);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   padding: 32px 24px;
   text-align: center;
   cursor: pointer;
-  transition: all 0.25s ease;
+  transition: all 150ms ease;
   background: color-mix(in srgb, var(--primary), transparent 97%);
 }
 .upload-zone:hover {
@@ -1206,9 +1206,9 @@
 .setting-item {
   background: var(--bg-secondary);
   padding: 14px;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   border: 1px solid var(--border-color);
-  transition: all 0.2s ease;
+  transition: all 150ms ease;
 }
 .setting-item:hover {
   border-color: color-mix(in srgb, var(--primary), transparent 70%);
@@ -1224,11 +1224,11 @@
   width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-primary);
   color: var(--text-primary);
   font-size: 13px;
-  transition: all 0.2s ease;
+  transition: all 150ms ease;
 }
 .setting-select:focus, .setting-input:focus {
   border-color: var(--primary);
@@ -1238,7 +1238,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-secondary);
 }
 .limit-value {
@@ -1252,10 +1252,10 @@
 .learning-stat-card {
   background: var(--bg-secondary);
   padding: 16px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   text-align: center;
   border: 1px solid var(--border-color);
-  transition: all 0.2s ease;
+  transition: all 150ms ease;
 }
 .learning-stat-label { font-size: 13px; color: var(--text-secondary); font-weight: 500; }
 .learning-stat-value {
@@ -1272,7 +1272,7 @@
   gap: 12px;
   padding: 12px;
   background: color-mix(in srgb, var(--danger), transparent 95%);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   font-size: 13px;
   border: 1px solid color-mix(in srgb, var(--danger), transparent 80%);
 }
@@ -1283,9 +1283,9 @@
 .perf-stat-card {
   background: var(--bg-secondary);
   padding: 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   border: 1px solid var(--border-color);
-  transition: all 0.2s ease;
+  transition: all 150ms ease;
 }
 .perf-stat-label { font-size: 13px; color: var(--text-secondary); font-weight: 500; }
 .perf-stat-value {
@@ -1311,7 +1311,7 @@
   gap: 12px;
   padding: 10px 14px;
   background: var(--bg-secondary);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   font-size: 13px;
   border: 1px solid var(--border-color);
 }
@@ -1319,24 +1319,24 @@
   flex: 1;
   height: 6px;
   background: var(--bg-tertiary);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   overflow: hidden;
 }
 .perf-stage-fill {
   height: 100%;
   background: linear-gradient(90deg, var(--primary) 0%, var(--success) 100%);
-  border-radius: 6px;
-  transition: width 0.3s ease;
+  border-radius: var(--radius-control);
+  transition: width 200ms ease;
 }
 
 /* 版本历史 */
 .version-item {
   border: 1px solid var(--border-color);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   padding: 14px;
   margin-bottom: 10px;
   background: var(--bg-secondary);
-  transition: all 0.2s ease;
+  transition: all 150ms ease;
 }
 .version-item:hover {
   border-color: color-mix(in srgb, var(--primary), transparent 70%);
@@ -1356,7 +1356,7 @@
 .version-code {
   background: #1e1e2e;
   padding: 14px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   font-size: 13px;
   overflow-x: auto;
   white-space: pre-wrap;
@@ -1373,7 +1373,7 @@
 }
 ::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--text-secondary), transparent 60%);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
 }
 ::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--text-secondary), transparent 40%);

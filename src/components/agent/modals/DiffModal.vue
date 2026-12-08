@@ -20,7 +20,7 @@ defineEmits(['update:modelValue'])
 
 <style scoped>
 .diff-view { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.diff-col { background: var(--bg-tertiary); border-radius: 8px; overflow: hidden; }
+.diff-col { background: var(--bg-tertiary); border-radius: var(--radius-control); overflow: hidden; }
 .diff-col-header { padding: 8px 12px; font-size: 12px; font-weight: 600; background: var(--bg-primary); border-bottom: 1px solid var(--border-color); }
 .diff-code { padding: 12px; font-size: 12px; line-height: 1.5; overflow-x: auto; white-space: pre-wrap; margin: 0; }
 </style>

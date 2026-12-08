@@ -982,24 +982,24 @@ onMounted(() => {
 .stat-card {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   padding: 1.5rem;
   display: flex;
   align-items: center;
   gap: 1rem;
-  transition: all 0.3s ease;
+  transition: all 200ms ease;
 }
 
 .stat-card:hover {
   transform: translateY(-2px);
   border-color: rgba(96, 165, 250, 0.3);
-  box-shadow: 0 10px 40px var(--shadow-color);
+  box-shadow: var(--shadow-md);
 }
 
 .stat-icon {
   width: 48px;
   height: 48px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1062,8 +1062,8 @@ onMounted(() => {
   font-size: 0.9375rem;
   font-weight: 500;
   cursor: pointer;
-  border-radius: 8px 8px 0 0;
-  transition: all 0.2s ease;
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+  transition: all 150ms ease;
 }
 
 .tab-btn:hover {
@@ -1085,7 +1085,7 @@ onMounted(() => {
 .panel {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   overflow: hidden;
 }
 
@@ -1134,7 +1134,7 @@ onMounted(() => {
   padding: 0.625rem 1rem 0.625rem 2.5rem;
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   color: var(--text-primary);
   font-size: 0.875rem;
 }
@@ -1146,14 +1146,14 @@ onMounted(() => {
 .search-input:focus {
   outline: none;
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.1);
+  box-shadow: none;
 }
 
 /* 添加限制表单 */
 .add-limit-form {
   background: var(--bg-secondary);
   padding: 1.5rem;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border-color);
   margin-bottom: 1.5rem;
 }
@@ -1196,7 +1196,7 @@ onMounted(() => {
   padding: 0.625rem 1rem;
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   color: var(--text-primary);
   font-size: 0.875rem;
 }
@@ -1205,7 +1205,7 @@ onMounted(() => {
 .form-select:focus {
   outline: none;
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.1);
+  box-shadow: none;
 }
 
 .form-select {
@@ -1215,7 +1215,7 @@ onMounted(() => {
 /* 表格 */
 .data-table-wrapper {
   overflow-x: auto;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border-color);
 }
 
@@ -1288,7 +1288,7 @@ onMounted(() => {
   padding: 0.25rem 0.75rem;
   background: rgba(96, 165, 250, 0.2);
   color: var(--primary);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-weight: 600;
   font-size: 0.8125rem;
 }
@@ -1296,7 +1296,7 @@ onMounted(() => {
 .tier-badge {
   display: inline-block;
   padding: 0.25rem 0.75rem;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   font-size: 0.75rem;
   font-weight: 600;
   text-transform: uppercase;
@@ -1325,7 +1325,7 @@ onMounted(() => {
 .status-badge {
   display: inline-block;
   padding: 0.25rem 0.75rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 0.75rem;
   font-weight: 500;
 }
@@ -1355,7 +1355,7 @@ onMounted(() => {
 .role-limit-card {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   padding: 1.5rem;
 }
 
@@ -1369,7 +1369,7 @@ onMounted(() => {
 .role-icon {
   width: 48px;
   height: 48px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1456,7 +1456,7 @@ onMounted(() => {
 .config-section {
   background: var(--bg-secondary);
   padding: 1.5rem;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border-color);
 }
 
@@ -1510,7 +1510,7 @@ onMounted(() => {
   padding: 0.375rem 0.75rem;
   background: rgba(96, 165, 250, 0.2);
   color: var(--primary);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   font-size: 0.8125rem;
 }
 
@@ -1545,7 +1545,7 @@ onMounted(() => {
   padding: 0.375rem 0.75rem;
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   color: var(--text-primary);
   font-size: 0.8125rem;
 }
@@ -1614,7 +1614,7 @@ onMounted(() => {
 .timeline-body {
   background: var(--bg-secondary);
   padding: 1rem;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border-color);
 }
 
@@ -1654,10 +1654,10 @@ onMounted(() => {
   padding: 0.625rem 1.25rem;
   font-size: 0.875rem;
   font-weight: 500;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border: none;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 150ms ease;
 }
 
 .btn-icon {
@@ -1673,7 +1673,7 @@ onMounted(() => {
 .btn-primary:hover:not(:disabled) {
   background: linear-gradient(135deg, var(--primary-hover), var(--primary-hover));
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
+  box-shadow: var(--shadow-md);
 }
 
 .btn-primary:disabled {
@@ -1710,10 +1710,10 @@ onMounted(() => {
   justify-content: center;
   background: var(--border-color);
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   color: var(--text-tertiary);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 150ms ease;
 }
 
 .btn-icon-sm:hover {
@@ -1752,8 +1752,8 @@ onMounted(() => {
   right: 0;
   bottom: 0;
   background: var(--border-color);
-  transition: 0.3s;
-  border-radius: 24px;
+  transition: 200ms;
+  border-radius: var(--radius-dialog);
 }
 
 .toggle-slider:before {
@@ -1764,7 +1764,7 @@ onMounted(() => {
   left: 3px;
   bottom: 3px;
   background-color: white;
-  transition: 0.3s;
+  transition: 200ms;
   border-radius: 50%;
 }
 
@@ -1793,10 +1793,10 @@ onMounted(() => {
 .modal {
   background: var(--bg-tertiary);
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   width: 100%;
   max-width: 500px;
-  box-shadow: 0 20px 60px var(--shadow-color);
+  box-shadow: var(--shadow-md);
 }
 
 .modal-header {
@@ -1821,7 +1821,7 @@ onMounted(() => {
   justify-content: center;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   color: var(--text-tertiary);
   cursor: pointer;
 }

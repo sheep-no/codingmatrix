@@ -1816,7 +1816,7 @@ onUnmounted(() => {
   width: 40px;
   height: 40px;
   flex-shrink: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--bg-tertiary);
   color: var(--accent-primary);
 }
@@ -1950,14 +1950,14 @@ onUnmounted(() => {
   background: var(--bg-tertiary);
   font: inherit;
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   overflow: hidden;
   cursor: pointer;
   transition: all var(--motion-fast);
 }
 
 .template-card:hover { border-color: var(--color-primary); }
-.template-card.selected { border-color: var(--color-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 22%, transparent); }
+.template-card.selected { border-color: var(--color-primary); box-shadow: none; }
 .template-card.selected::after {
   content: '✓';
   position: absolute;
@@ -1974,7 +1974,7 @@ onUnmounted(() => {
   color: var(--color-primary-600);
   font-size: 13px;
   font-weight: 700;
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-sm);
 }
 .template-card:disabled { cursor: default; }
 .template-auto { display: flex; width: 100%; padding: 10px 12px; }
@@ -1996,7 +1996,7 @@ onUnmounted(() => {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.template-result { margin-top: 12px; padding: 10px; border: 1px solid var(--border-color); border-radius: 8px; }
+.template-result { margin-top: 12px; padding: 10px; border: 1px solid var(--border-color); border-radius: var(--radius-control); }
 
 .template-preview {
   position: relative;
@@ -2041,7 +2041,7 @@ onUnmounted(() => {
 .advanced-options {
   background: var(--bg-tertiary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 12px;
 }
 
@@ -2143,7 +2143,7 @@ onUnmounted(() => {
   gap: 8px;
   padding: 10px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-secondary);
 }
 
@@ -2246,7 +2246,7 @@ onUnmounted(() => {
   gap: 10px;
   padding: 10px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-secondary);
   color: var(--text-secondary);
 }
@@ -2255,7 +2255,7 @@ onUnmounted(() => {
 .generation-slide-list li.current {
   border-color: var(--color-primary);
   color: var(--text-primary);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 22%, transparent);
+  box-shadow: none;
 }
 
 .stage-list li.done,
@@ -2336,7 +2336,7 @@ onUnmounted(() => {
   gap: 8px;
   padding: 10px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-secondary);
 }
 
@@ -2360,7 +2360,7 @@ onUnmounted(() => {
 .generate-btn {
   padding: 12px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: linear-gradient(135deg, var(--color-primary) 0%, #3b82f6 100%);
   color: white;
   font-size: 15px;
@@ -2390,7 +2390,7 @@ onUnmounted(() => {
 .progress-section {
   padding: 14px;
   background: var(--bg-tertiary);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border-color);
 }
 
@@ -2398,8 +2398,8 @@ onUnmounted(() => {
 .progress-title { font-size: 13px; font-weight: 600; }
 .progress-percentage { font-size: 16px; font-weight: 700; color: var(--color-primary); }
 
-.progress-bar { height: 6px; background: var(--bg-primary); border-radius: 3px; overflow: hidden; margin-bottom: 8px; }
-.progress-fill { height: 100%; background: linear-gradient(90deg, var(--color-primary), #3b82f6); border-radius: 3px; transition: width 0.3s ease; }
+.progress-bar { height: 6px; background: var(--bg-primary); border-radius: var(--radius-control); overflow: hidden; margin-bottom: 8px; }
+.progress-fill { height: 100%; background: linear-gradient(90deg, var(--color-primary), #3b82f6); border-radius: var(--radius-control); transition: width 200ms ease; }
 .progress-bar.indeterminate .progress-fill {
   width: 35%;
   animation: progress-indeterminate 1.4s ease-in-out infinite;
@@ -2440,7 +2440,7 @@ onUnmounted(() => {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-card);
   background: var(--bg-secondary);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-sm);
   text-align: center;
 }
 
@@ -2462,7 +2462,7 @@ onUnmounted(() => {
   gap: 6px;
   padding: 6px 10px;
   border: 1px solid var(--border-color);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--bg-primary);
   font-size: 12px;
   color: var(--text-secondary);
@@ -2509,7 +2509,7 @@ onUnmounted(() => {
 .slide-card {
   background: var(--bg-secondary);
   padding: 16px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border-color);
 }
 
@@ -2531,7 +2531,7 @@ onUnmounted(() => {
   padding: 10px 20px;
   background: linear-gradient(135deg, var(--color-primary) 0%, #3b82f6 100%);
   color: white;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   text-decoration: none;
   font-size: 14px;
   font-weight: 500;
@@ -2545,7 +2545,7 @@ onUnmounted(() => {
 .preview-btn, .modify-btn {
   padding: 10px 20px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-secondary);
   color: var(--text-primary);
   font-size: 14px;
@@ -2570,7 +2570,7 @@ onUnmounted(() => {
 
 .file-upload-area {
   border: 2px dashed var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 20px;
   text-align: center;
   cursor: pointer;
@@ -2663,7 +2663,7 @@ onUnmounted(() => {
   background: var(--bg-secondary);
   display: flex;
   flex-direction: column;
-  box-shadow: var(--shadow-overlay);
+  box-shadow: var(--shadow-md);
 }
 
 .history-panel-header {
@@ -2724,7 +2724,7 @@ onUnmounted(() => {
   color: var(--text-secondary);
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 .history-undo-bar button {
@@ -2795,7 +2795,7 @@ onUnmounted(() => {
   padding: 14px;
   background: var(--bg-tertiary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 .history-card-header {

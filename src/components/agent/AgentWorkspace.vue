@@ -594,7 +594,7 @@ watch(
   padding: 14px;
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 14px;
+  border-radius: var(--radius-dialog);
 }
 .activity-head {
   display: flex;
@@ -613,7 +613,7 @@ watch(
 }
 .activity-card {
   border: 1px solid var(--border-color);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: var(--bg-secondary);
   overflow: hidden;
 }
@@ -644,7 +644,7 @@ watch(
   font-weight: 700;
   letter-spacing: 0.06em;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--bg-tertiary);
   color: var(--text-secondary);
 }
@@ -677,7 +677,7 @@ watch(
 .progress-bar-section {
   padding: 18px;
   background: var(--bg-primary);
-  border-radius: 14px;
+  border-radius: var(--radius-dialog);
   border: 1px solid var(--border-color);
 }
 .progress-meta {
@@ -695,14 +695,14 @@ watch(
 .progress-track {
   height: 6px;
   background: var(--bg-tertiary);
-  border-radius: 3px;
+  border-radius: var(--radius-control);
   overflow: hidden;
 }
 .progress-fill {
   height: 100%;
   background: var(--primary);
-  border-radius: 3px;
-  transition: width 0.3s ease;
+  border-radius: var(--radius-control);
+  transition: width 200ms ease;
 }
 
 /* Timeline */
@@ -759,10 +759,10 @@ watch(
   flex: 1;
   padding: 12px 14px;
   background: var(--bg-secondary);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border-color);
   min-width: 0;
-  transition: all 0.15s;
+  transition: all 150ms;
 }
 .timeline-body:hover { border-color: var(--primary); }
 .stage-header {
@@ -779,7 +779,7 @@ watch(
   cursor: pointer;
 }
 .stage-header:disabled { cursor: default; opacity: 1; }
-.stage-header:focus-visible { outline: 2px solid var(--primary); outline-offset: 5px; border-radius: 4px; }
+.stage-header:focus-visible { outline: 2px solid var(--primary); outline-offset: 5px; border-radius: var(--radius-control); }
 .status-running .timeline-body { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 5%, var(--bg-primary)); }
 .stage-name { font-size: 14px; font-weight: 500; color: var(--text-primary); }
 .stage-right { display: flex; align-items: center; gap: 8px; }
@@ -787,7 +787,7 @@ watch(
 .stage-status-tag {
   font-size: 12px;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -799,21 +799,21 @@ watch(
   width: 16px;
   height: 16px;
   color: var(--text-tertiary);
-  transition: transform 0.2s;
+  transition: transform 150ms;
 }
 .expand-icon.rotated { transform: rotate(180deg); }
 .stage-progress-bar {
   margin-top: 6px;
   height: 3px;
   background: var(--bg-tertiary);
-  border-radius: 2px;
+  border-radius: var(--radius-control);
   overflow: hidden;
 }
 .stage-progress-fill {
   height: 100%;
   background: var(--primary);
-  border-radius: 2px;
-  transition: width 0.3s ease;
+  border-radius: var(--radius-control);
+  transition: width 200ms ease;
 }
 
 /* Thinking panel */
@@ -823,7 +823,7 @@ watch(
   margin-top: 4px;
   padding: 8px 12px;
   background: var(--bg-primary);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border-color);
 }
 .thinking-entry { padding: 6px 0; }
@@ -835,7 +835,7 @@ watch(
   margin-bottom: 4px;
 }
 .thinking-agent { font-size: 12px; font-weight: 600; color: var(--primary); }
-.thinking-model { font-size: 12px; color: var(--text-tertiary); background: var(--bg-secondary); padding: 1px 4px; border-radius: 3px; }
+.thinking-model { font-size: 12px; color: var(--text-tertiary); background: var(--bg-secondary); padding: 1px 4px; border-radius: var(--radius-control); }
 .thinking-time { font-size: 12px; color: var(--text-tertiary); margin-left: auto; }
 .thinking-body { font-size: 13px; color: var(--text-secondary); line-height: 1.7; white-space: pre-wrap; }
 
@@ -844,7 +844,7 @@ watch(
   padding: 16px;
   background: color-mix(in srgb, var(--warning), transparent 95%);
   border: 1px solid color-mix(in srgb, var(--warning), transparent 80%);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
 }
 .decisions-title {
   display: flex;
@@ -860,12 +860,12 @@ watch(
   padding: 2px 8px;
   background: var(--warning);
   color: white;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
 }
 .decision-card {
   padding: 12px;
   background: var(--bg-primary);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--border-color);
 }
 .decision-card + .decision-card { margin-top: 8px; }
@@ -880,10 +880,10 @@ watch(
 .decision-btn {
   padding: 6px 10px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   cursor: pointer;
-  transition: all 0.15s;
+  transition: all 150ms;
   text-align: left;
 }
 .decision-btn:hover { border-color: var(--primary); }
@@ -898,10 +898,10 @@ watch(
 .btn-decision {
   padding: 6px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   cursor: pointer;
-  transition: all 0.15s;
+  transition: all 150ms;
 }
 .btn-decision-secondary { background: transparent; color: var(--text-secondary); }
 .btn-decision-secondary:hover { background: var(--bg-secondary); }
@@ -916,7 +916,7 @@ watch(
 }
 .merged-section {
   border: 1px solid var(--border-color);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   overflow: hidden;
 }
 .merged-section-header {
@@ -942,25 +942,25 @@ watch(
   padding: 1px 6px;
   background: var(--bg-tertiary);
   color: var(--text-tertiary);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 .merged-header-right { display: flex; align-items: center; gap: 6px; }
 .merged-clear-btn {
   padding: 2px 8px;
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   background: transparent;
   color: var(--text-tertiary);
   cursor: pointer;
-  transition: all 0.15s;
+  transition: all 150ms;
 }
 .merged-clear-btn:hover { background: var(--bg-secondary); color: var(--text-primary); }
 .merged-expand-icon {
   width: 16px;
   height: 16px;
   color: var(--text-tertiary);
-  transition: transform 0.2s;
+  transition: transform 150ms;
 }
 .merged-expand-icon.rotated { transform: rotate(180deg); }
 .merged-section-body {
@@ -996,9 +996,9 @@ watch(
   flex-wrap: wrap;
 }
 .thinking-agent-name { font-size: 12px; font-weight: 600; color: var(--primary); }
-.thinking-model-badge { font-size: 12px; padding: 1px 4px; background: var(--bg-tertiary); border-radius: 3px; color: var(--text-tertiary); }
-.thinking-phase-tag { font-size: 12px; padding: 1px 4px; background: color-mix(in srgb, var(--success), transparent 90%); border-radius: 3px; color: var(--success); }
-.thinking-streaming-indicator { font-size: 12px; padding: 1px 6px; background: color-mix(in srgb, var(--primary), transparent 90%); border-radius: 3px; color: var(--primary); display: inline-flex; align-items: center; gap: 4px; }
+.thinking-model-badge { font-size: 12px; padding: 1px 4px; background: var(--bg-tertiary); border-radius: var(--radius-control); color: var(--text-tertiary); }
+.thinking-phase-tag { font-size: 12px; padding: 1px 4px; background: color-mix(in srgb, var(--success), transparent 90%); border-radius: var(--radius-control); color: var(--success); }
+.thinking-streaming-indicator { font-size: 12px; padding: 1px 6px; background: color-mix(in srgb, var(--primary), transparent 90%); border-radius: var(--radius-control); color: var(--primary); display: inline-flex; align-items: center; gap: 4px; }
 .thinking-streaming-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--primary); animation: thinking-blink 1s ease-in-out infinite; }
 @keyframes thinking-blink { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }
 .thinking-item-time { font-size: 12px; color: var(--text-tertiary); margin-left: auto; }
@@ -1044,7 +1044,7 @@ watch(
   gap: 8px;
   align-items: center;
   padding: 4px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 12px;
 }
 .log-info { background: color-mix(in srgb, var(--primary), transparent 95%); }
@@ -1055,7 +1055,7 @@ watch(
   font-size: 12px;
   font-weight: 600;
   padding: 1px 4px;
-  border-radius: 3px;
+  border-radius: var(--radius-control);
   min-width: 32px;
   text-align: center;
 }
@@ -1069,7 +1069,7 @@ watch(
 /* Info sections */
 .info-section {
   border: 1px solid var(--border-color);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   overflow: hidden;
 }
 .section-header {
@@ -1097,7 +1097,7 @@ watch(
   align-items: center;
   padding: 8px;
   background: var(--bg-secondary);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 .stat-value { font-size: 18px; font-weight: 700; }
 .stat-label { font-size: 12px; color: var(--text-tertiary); margin-top: 2px; }
@@ -1113,7 +1113,7 @@ watch(
   font-weight: 600;
   text-align: center;
   padding: 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   margin-bottom: 8px;
 }
 .validation-status.passed { background: color-mix(in srgb, var(--success), transparent 90%); color: var(--success); }
@@ -1129,7 +1129,7 @@ watch(
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   font-size: 12px;
 }
 .check-passed { background: color-mix(in srgb, var(--success), transparent 95%); }

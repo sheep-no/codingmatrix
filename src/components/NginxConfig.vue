@@ -2060,7 +2060,7 @@
   .api-validation-result {
     background: var(--bg-secondary);
     border: 2px solid var(--slate-300);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     margin-bottom: 20px;
     overflow: hidden;
   }
@@ -2123,7 +2123,7 @@
     background: var(--bg-primary);
     color: var(--text-primary);
     padding: 15px;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     margin-bottom: 15px;
   }
 
@@ -2140,7 +2140,7 @@
     background: var(--warning-bg);
     border-left: 4px solid #eab308;
     padding: 15px;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
   }
 
   .validation-suggestions h4 {
@@ -2164,7 +2164,7 @@
   .platform-selector {
     background: var(--bg-secondary);
     padding: 20px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     margin-bottom: 20px;
   }
 
@@ -2186,7 +2186,7 @@
     cursor: pointer;
     font-size: 14px;
     color: var(--text-primary);
-    transition: all 0.3s;
+    transition: all 200ms;
   }
 
   .radio-label:hover {
@@ -2203,7 +2203,7 @@
     border: 2px solid var(--border-color);
     border-radius: 50%;
     position: relative;
-    transition: all 0.3s;
+    transition: all 200ms;
   }
 
   .radio-label input[type='radio']:checked + .radio-custom {
@@ -2226,7 +2226,7 @@
   .nginx-path-selector {
     background: var(--bg-secondary);
     padding: 20px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     margin-bottom: 20px;
     border: 1px solid var(--border-color);
   }
@@ -2255,10 +2255,10 @@
     flex: 1;
     padding: 12px 16px;
     border: 2px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 14px;
     font-family: 'Courier New', monospace;
-    transition: all 0.3s;
+    transition: all 200ms;
   }
 
   .path-input:focus {
@@ -2274,12 +2274,12 @@
     padding: 8px 16px;
     background: var(--bg-primary);
     border: 2px solid var(--color-primary);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 13px;
     font-weight: 500;
     color: var(--color-primary);
-    transition: all 0.3s;
+    transition: all 200ms;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -2289,7 +2289,7 @@
   .path-hint-btn:hover {
     background: var(--color-primary);
     color: white;
-    box-shadow: var(--shadow-card);
+    box-shadow: var(--shadow-sm);
   }
 
   .path-description {
@@ -2298,7 +2298,7 @@
     gap: 8px;
     padding: 12px;
     background: var(--bg-secondary);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     margin-top: 12px;
   }
 
@@ -2316,7 +2316,7 @@
     background: var(--bg-tertiary);
     color: var(--text-secondary);
     padding: 2px 8px;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-family: 'Courier New', monospace;
     font-size: 12px;
   }
@@ -2333,7 +2333,7 @@
   .accordion-item {
     background: var(--bg-primary);
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     margin-bottom: 10px;
     overflow: hidden;
   }
@@ -2345,7 +2345,7 @@
     padding: 15px 20px;
     cursor: pointer;
     background: var(--bg-secondary);
-    transition: all 0.3s;
+    transition: all 200ms;
     user-select: none;
   }
 
@@ -2361,7 +2361,7 @@
   }
 
   .accordion-icon {
-    transition: transform 0.3s;
+    transition: transform 200ms;
     font-size: 12px;
     color: var(--text-secondary);
   }
@@ -2373,7 +2373,7 @@
   .accordion-content {
     max-height: 0;
     overflow: hidden;
-    transition: max-height 0.3s ease-out;
+    transition: max-height 200ms ease-out;
     background: var(--bg-primary);
   }
 
@@ -2396,7 +2396,7 @@
     padding: 15px;
     background: var(--warning-bg);
     border: 1px solid #fcd34d;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     color: #92400e;
     font-size: 14px;
   }
@@ -2409,9 +2409,9 @@
     width: 100%;
     padding: 10px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 14px;
-    transition: border-color 0.3s;
+    transition: border-color 200ms;
     font-family: 'Courier New', monospace;
   }
 
@@ -2468,7 +2468,7 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    box-shadow: var(--shadow-overlay);
+    box-shadow: var(--shadow-md);
   }
 
   .modal-header {
@@ -2501,10 +2501,10 @@
     background: var(--bg-primary);
     border: 1px solid var(--border-color);
     color: var(--text-primary);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
-    transition: all 0.3s;
+    transition: all 200ms;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -2531,8 +2531,8 @@
     align-items: center;
     justify-content: center;
     transition:
-      background-color 0.2s ease,
-      opacity 0.2s ease;
+      background-color 150ms ease,
+      opacity 150ms ease;
     outline: none;
     padding: 0;
     margin: 0;
@@ -2571,10 +2571,10 @@
     padding: 10px 20px;
     border: 2px solid var(--border-color);
     background: var(--bg-primary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
-    transition: all 0.3s;
+    transition: all 200ms;
   }
 
   .type-buttons button:hover {
@@ -2590,7 +2590,7 @@
 
   .config-form {
     padding: 20px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .form-group {
@@ -2609,9 +2609,9 @@
     width: 100%;
     padding: 10px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 14px;
-    transition: border-color 0.3s;
+    transition: border-color 200ms;
   }
 
   .form-group input:focus,
@@ -2687,11 +2687,11 @@
     background: var(--gradient-primary);
     color: white;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 13px;
     font-weight: 500;
-    transition: all 0.3s;
+    transition: all 200ms;
     white-space: nowrap;
     display: flex;
     align-items: center;
@@ -2700,14 +2700,14 @@
 
   .action-btn:hover {
     background: linear-gradient(135deg, #5a67d8 0%, #6b4190 100%);
-    box-shadow: var(--shadow-card);
+    box-shadow: var(--shadow-sm);
   }
 
   .config-content {
     background: var(--bg-primary);
     color: var(--text-primary);
     padding: 20px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-family: 'Courier New', monospace;
     font-size: 13px;
     line-height: 1.6;
@@ -2718,7 +2718,7 @@
 
   .validation-message {
     padding: 10px 15px;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     margin-top: 10px;
     font-size: 14px;
   }
@@ -2772,16 +2772,16 @@
     background: var(--bg-primary);
     border: 2px solid var(--primary);
     color: var(--primary);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 13px;
-    transition: all 0.3s;
+    transition: all 200ms;
   }
 
   .template-buttons button:hover {
     background: var(--primary);
     color: white;
-    box-shadow: var(--shadow-card);
+    box-shadow: var(--shadow-sm);
   }
 
   /* 滚动条样式 */
@@ -2793,13 +2793,13 @@
   .modal-body::-webkit-scrollbar-track,
   .config-content::-webkit-scrollbar-track {
     background: var(--bg-tertiary);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
   }
 
   .modal-body::-webkit-scrollbar-thumb,
   .config-content::-webkit-scrollbar-thumb {
     background: #888;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
   }
 
   .modal-body::-webkit-scrollbar-thumb:hover,

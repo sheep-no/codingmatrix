@@ -1208,7 +1208,7 @@
     max-width: 100%;
     padding: 3px 8px;
     border: 1px solid var(--control-border);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: color-mix(in srgb, var(--bg-secondary) 92%, transparent);
     color: var(--text-secondary);
     font-family: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
@@ -1244,7 +1244,7 @@
   .chat-sources {
     margin: 10px 0 14px;
     border: 1px solid var(--border-color);
-    border-radius: 10px;
+    border-radius: var(--radius-card);
     background: var(--bg-secondary);
     font-size: 13px;
   }
@@ -1274,7 +1274,7 @@
     gap: 10px;
     min-width: 0;
     padding: 10px;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     color: var(--text-primary);
     text-decoration: none;
     overflow-wrap: anywhere;
@@ -1289,7 +1289,7 @@
     flex-shrink: 0;
     padding: 2px 5px;
     border: 1px solid var(--border-color);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-size: 12px;
     color: var(--text-secondary);
   }
@@ -1308,7 +1308,7 @@
     margin: 10px 0;
     padding: 10px 12px;
     border-left: 3px solid var(--color-warning-500);
-    border-radius: 0 8px 8px 0;
+    border-radius: 0 var(--radius-control) var(--radius-control) 0;
     font-size: 13px;
     line-height: 1.6;
     color: var(--text-primary);
@@ -1325,7 +1325,7 @@
   .action-btn:focus-visible {
     outline: 2px solid var(--primary-500, #3b82f6);
     outline-offset: 2px;
-    box-shadow: 0 0 0 4px var(--primary-100, #dbeafe);
+    box-shadow: none;
   }
 
   .header-menu-btn:focus-visible,
@@ -1342,7 +1342,7 @@
   .download-btn:focus-visible {
     outline: 2px solid var(--primary-500, #3b82f6);
     outline-offset: 2px;
-    box-shadow: 0 0 0 4px var(--primary-100, #dbeafe);
+    box-shadow: none;
   }
 
   .center-content-wrapper {
@@ -1375,7 +1375,7 @@
     flex-direction: column;
     padding: 24px;
     overflow: hidden;
-    animation: fadeIn 0.3s ease;
+    animation: fadeIn 200ms ease;
   }
 
   .skeleton-header {
@@ -1473,7 +1473,7 @@
     justify-content: center;
     background: transparent;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     color: var(--text-secondary);
     cursor: pointer;
   }
@@ -1506,16 +1506,16 @@
     min-width: 132px;
     padding: 6px;
     border: 1px solid var(--control-border);
-    border-radius: 14px;
+    border-radius: var(--radius-dialog);
     background: color-mix(in srgb, var(--bg-secondary) 92%, transparent);
-    box-shadow: 0 16px 40px color-mix(in srgb, var(--text-primary) 10%, transparent);
+    box-shadow: var(--shadow-md);
     backdrop-filter: blur(12px);
   }
 
   .header-menu-item {
     padding: 8px 12px;
     border: 0;
-    border-radius: 10px;
+    border-radius: var(--radius-card);
     background: transparent;
     color: var(--text-primary);
     font-size: 13px;
@@ -1566,7 +1566,7 @@
 
   .messages-container::-webkit-scrollbar-thumb {
     background: linear-gradient(180deg, var(--slate-300) 0%, var(--slate-400) 100%);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     transition: background var(--transition-base);
   }
 
@@ -1586,7 +1586,7 @@
     font-family: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
     font-size: 12px;
     letter-spacing: 0.08em;
-    animation: fadeIn 0.3s ease;
+    animation: fadeIn 200ms ease;
   }
 
   .spinner {
@@ -1608,7 +1608,7 @@
    消息样式
    ======================================== */
   .message-wrapper {
-    animation: slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    animation: slideUp 200ms ease-out;
   }
 
   .message {
@@ -1718,7 +1718,7 @@
     height: 4px;
     background: #fff;
     border-radius: 50%;
-    animation: typingBounce 1.4s ease-in-out infinite;
+    animation: typingPulse 1.4s ease-in-out infinite;
   }
 
   .typing-dot:nth-child(1) {
@@ -1731,7 +1731,7 @@
     animation-delay: 0s;
   }
 
-  @keyframes typingBounce {
+  @keyframes typingPulse {
     0%,
     80%,
     100% {
@@ -1797,9 +1797,9 @@
     background: transparent;
     color: var(--text-tertiary, #94a3b8);
     cursor: pointer;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     opacity: 0;
-    transition: opacity 0.15s, background 0.15s, color 0.15s;
+    transition: opacity 150ms, background 150ms, color 150ms;
   }
 
   .message-user:hover .message-action-btn {
@@ -1843,7 +1843,7 @@
   /* 用户消息文本 */
   .message-text {
     padding: 12px 16px;
-    border-radius: 18px 18px 6px 18px;
+    border-radius: var(--radius-dialog) var(--radius-dialog) var(--radius-control) var(--radius-dialog);
     font-size: 15px;
     line-height: 1.65;
     word-break: break-word;
@@ -1874,15 +1874,15 @@
     flex: 1;
     height: 6px;
     background: #e5e7eb;
-    border-radius: 3px;
+    border-radius: var(--radius-control);
     overflow: hidden;
   }
 
   .step-progress-fill {
     height: 100%;
     background: linear-gradient(90deg, #3b82f6, #2563eb);
-    border-radius: 3px;
-    transition: width 0.4s ease;
+    border-radius: var(--radius-control);
+    transition: width 200ms ease;
   }
 
   .step-progress-label {
@@ -1917,7 +1917,7 @@
     gap: 12px;
     padding: 10px 12px;
     border: 1px solid color-mix(in srgb, var(--status-danger, #dc2626) 28%, var(--control-border));
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     background: color-mix(in srgb, var(--status-danger, #dc2626) 8%, var(--bg-secondary));
     color: var(--status-danger, #dc2626);
     font-size: 13px;
@@ -1937,12 +1937,12 @@
     min-height: 28px;
     padding: 0 8px;
     border: 1px solid transparent;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: transparent;
     color: var(--text-tertiary, #94a3b8);
     font-size: 12px;
     cursor: pointer;
-    transition: background 0.15s, color 0.15s, border-color 0.15s;
+    transition: background 150ms, color 150ms, border-color 150ms;
   }
 
   .message-reply-btn:hover {
@@ -1965,7 +1965,7 @@
     min-height: 32px;
     padding: 0 12px;
     border: 1px solid var(--primary, var(--accent-primary));
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     background: transparent;
     color: var(--primary, #0f766e);
     cursor: pointer;
@@ -1985,7 +1985,7 @@
     margin: 4px 0 0;
     padding: 0 12px 10px;
     border: 1px solid var(--control-border);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     color: var(--text-secondary);
     background: color-mix(in srgb, var(--bg-secondary) 88%, transparent);
     font-size: 12px;
@@ -1997,7 +1997,7 @@
     margin-top: 6px;
     padding: 8px;
     border: 1px solid var(--border-color, #e2e8f0);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     background: var(--bg-secondary, #f8fafc);
   }
 
@@ -2047,7 +2047,7 @@
   .markdown-body :deep(code) {
     background: var(--bg-secondary, #f1f5f9);
     padding: 2px 6px;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-family: 'JetBrains Mono', 'Fira Code', monospace;
     font-size: 13px;
     color: var(--primary, var(--accent-primary));
@@ -2057,13 +2057,13 @@
   .markdown-body :deep(pre) {
     background: #17212f !important;
     padding: 0;
-    border-radius: 4px 14px 14px 4px;
+    border-radius: var(--radius-control) var(--radius-dialog) var(--radius-dialog) var(--radius-control);
     overflow: hidden;
     position: relative;
     margin: 16px 0;
     border: 1px solid var(--control-border);
     border-left: 3px solid #c45c26;
-    box-shadow: 0 10px 28px color-mix(in srgb, #c45c26 12%, transparent);
+    box-shadow: var(--shadow-md);
   }
 
   .markdown-body :deep(pre code) {
@@ -2099,7 +2099,7 @@
     background: var(--primary, var(--accent-primary));
     color: white;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     padding: 4px 10px;
     font-size: 12px;
     font-weight: 600;
@@ -2148,7 +2148,7 @@
 
   .download-btn:hover {
     transform: translateY(-2px);
-    box-shadow: var(--shadow-lg);
+    box-shadow: var(--shadow-md);
   }
 
   .download-btn svg {
@@ -2424,12 +2424,12 @@
     padding: 12px 20px;
     background: var(--bg-secondary);
     border: 1px solid var(--border-color);
-    border-radius: 100px;
+    border-radius: var(--radius-pill);
     font-size: 14px;
     font-weight: 500;
     color: var(--text-primary);
     cursor: pointer;
-    transition: all 0.25s ease;
+    transition: all 150ms ease;
     box-shadow: var(--shadow-sm);
   }
 
@@ -2471,16 +2471,15 @@
   .feature-card {
     background: var(--bg-secondary);
     padding: 24px 20px;
-    border-radius: 16px;
+    border-radius: var(--radius-dialog);
     text-align: center;
     box-shadow: var(--shadow-md);
-    transition: all 0.3s ease;
+    transition: all 150ms ease;
     border: 1px solid var(--border-color);
   }
 
   .feature-card:hover {
-    transform: translateY(-8px);
-    box-shadow: var(--shadow-xl);
+    box-shadow: var(--shadow-md);
     border-color: var(--color-primary-300);
     background: var(--bg-primary);
   }
@@ -2489,7 +2488,7 @@
     width: 56px;
     height: 56px;
     margin: 0 auto 16px;
-    border-radius: 14px;
+    border-radius: var(--radius-dialog);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2581,7 +2580,7 @@
     flex-wrap: wrap;
     gap: 10px;
     justify-content: center;
-    animation: fadeInUp 0.6s ease 1.5s both;
+    animation: fadeInUp 300ms ease 1.5s both;
   }
 
   @keyframes fadeInUp {
@@ -2602,12 +2601,12 @@
     padding: 10px 16px;
     background: var(--bg-primary);
     border: 1px solid var(--border-color);
-    border-radius: var(--radius-xl, 16px);
+    border-radius: var(--radius-xl, var(--radius-dialog));
     font-size: 13px;
     color: var(--text-secondary);
     cursor: pointer;
     transition: all var(--transition-base, 200ms);
-    box-shadow: var(--shadow-xs);
+    box-shadow: var(--shadow-sm);
     max-width: 260px;
   }
 
@@ -2748,9 +2747,9 @@
   .markdown-image {
     max-width: 100%;
     height: auto;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     margin: 12px 0;
-    transition: opacity 0.3s ease;
+    transition: opacity 200ms ease;
   }
 
   .markdown-image[loading='lazy'] {

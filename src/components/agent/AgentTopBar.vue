@@ -98,7 +98,7 @@ onBeforeUnmount(() => document.removeEventListener('click', handleClickOutside))
   gap: 6px;
   padding: 6px 12px;
   border: 1px solid var(--control-border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--surface-subtle);
   color: var(--text-secondary);
   font-size: 13px;
@@ -118,7 +118,7 @@ onBeforeUnmount(() => document.removeEventListener('click', handleClickOutside))
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   font-size: 12px;
   font-weight: 500;
 }
@@ -150,7 +150,7 @@ onBeforeUnmount(() => document.removeEventListener('click', handleClickOutside))
   color: var(--content-secondary);
   padding: 4px 12px;
   background: var(--surface-subtle);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 .cost-divider { color: var(--text-tertiary); }
 .topbar-btn {
@@ -164,7 +164,7 @@ onBeforeUnmount(() => document.removeEventListener('click', handleClickOutside))
   color: var(--content-secondary);
   border-radius: var(--radius-md);
   cursor: pointer;
-  transition: all 0.15s;
+  transition: all 150ms;
 }
 .topbar-btn:hover { background: var(--surface-subtle); color: var(--content-primary); }
 .topbar-btn:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
@@ -176,8 +176,8 @@ onBeforeUnmount(() => document.removeEventListener('click', handleClickOutside))
   margin-top: 4px;
   background: var(--surface-app);
   border: 1px solid var(--control-border);
-  border-radius: 10px;
-  box-shadow: 0 8px 24px var(--shadow-color);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-md);
   z-index: 200;
   min-width: 140px;
   overflow: hidden;
@@ -192,7 +192,7 @@ onBeforeUnmount(() => document.removeEventListener('click', handleClickOutside))
   font-size: 13px;
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s;
+  transition: background 150ms;
 }
 .topbar-dropdown button:hover { background: var(--surface-subtle); }
 .topbar-dropdown button:disabled { opacity: 0.4; cursor: not-allowed; }

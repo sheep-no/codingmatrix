@@ -110,8 +110,8 @@
     padding: 8px 12px;
     background: var(--bg-secondary);
     border: 1px solid var(--border-color);
-    border-radius: 8px;
-    transition: all 0.2s ease;
+    border-radius: var(--radius-control);
+    transition: all 150ms ease;
   }
 
   .file-preview-item:hover {
@@ -159,14 +159,14 @@
     margin-top: 2px;
     overflow: hidden;
     background: var(--border-color);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
   }
 
   .upload-progress-fill {
     height: 100%;
     background: #3b82f6;
     border-radius: inherit;
-    transition: width 0.2s ease;
+    transition: width 150ms ease;
   }
 
   .error-status {
@@ -181,7 +181,7 @@
   .file-thumbnail {
     width: 40px;
     height: 40px;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     overflow: hidden;
     flex-shrink: 0;
   }
@@ -199,7 +199,7 @@
     align-items: center;
     justify-content: center;
     background: var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     flex-shrink: 0;
   }
 
@@ -239,9 +239,9 @@
     justify-content: center;
     background: transparent;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
     flex-shrink: 0;
   }
 

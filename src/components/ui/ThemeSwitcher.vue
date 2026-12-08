@@ -82,7 +82,7 @@
     gap: 4px;
     padding: 6px;
     background: var(--bg-secondary);
-    border-radius: 10px;
+    border-radius: var(--radius-card);
     border: 1px solid var(--border-color);
   }
 
@@ -96,10 +96,10 @@
     gap: 4px;
     background: transparent;
     border: 2px solid transparent;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     color: var(--text-secondary);
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
   }
 
   .theme-btn:hover {
@@ -111,7 +111,7 @@
     background: var(--accent-primary);
     border-color: var(--accent-primary);
     color: #ffffff;
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-primary) 20%, transparent);
+    box-shadow: none;
   }
 
   .theme-btn.active:hover {

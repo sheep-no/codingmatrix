@@ -1563,13 +1563,13 @@
     padding: 60px 80px;
     background: var(--admin-bg-card);
     backdrop-filter: blur(30px);
-    border-radius: 32px;
+    border-radius: var(--radius-dialog);
     border: 1px solid var(--admin-border-light);
     box-shadow:
       0 25px 50px var(--admin-shadow-lg),
       inset 0 1px 0 var(--admin-border-faint);
     z-index: 1;
-    animation: slideUp 0.6s ease-out;
+    animation: slideUp 300ms ease-out;
   }
 
   @keyframes slideUp {
@@ -1720,7 +1720,7 @@
     height: 60px;
     background: var(--admin-bg-nav);
     backdrop-filter: blur(20px);
-    box-shadow: 0 2px 12px var(--admin-shadow-md);
+    box-shadow: var(--shadow-md);
     z-index: 100;
     border-bottom: 1px solid var(--admin-border-faint);
     position: relative;
@@ -1758,8 +1758,8 @@
     height: 40px;
     background: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 100%);
     padding: 8px;
-    border-radius: 10px;
-    box-shadow: 0 4px 12px var(--admin-accent-30);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-md);
     position: relative;
     overflow: hidden;
   }
@@ -1822,11 +1822,11 @@
     padding: 6px 14px;
     background: var(--admin-border-minimal);
     border: 1px solid var(--admin-border-subtle);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     color: var(--admin-text-secondary);
     font-weight: 500;
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
   }
 
   .info-item:hover {
@@ -1848,11 +1848,11 @@
     background: linear-gradient(135deg, rgba(255, 71, 87, 0.15) 0%, rgba(255, 71, 87, 0.08) 100%);
     color: var(--danger);
     border: 1px solid var(--admin-danger-30);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
   }
 
   .logout-btn:hover {
@@ -1881,7 +1881,7 @@
     flex-direction: column;
     padding: 16px 0;
     overflow-y: auto;
-    box-shadow: 2px 0 12px var(--admin-shadow-md);
+    box-shadow: var(--shadow-md);
   }
 
   .admin-sidebar::-webkit-scrollbar {
@@ -1894,7 +1894,7 @@
 
   .admin-sidebar::-webkit-scrollbar-thumb {
     background: linear-gradient(180deg, var(--primary) 0%, var(--primary-hover) 100%);
-    border-radius: 3px;
+    border-radius: var(--radius-control);
   }
 
   .sidebar-header {
@@ -1918,7 +1918,7 @@
     padding: 4px 10px;
     background: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 100%);
     color: white;
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     font-size: 12px;
     font-weight: 700;
   }
@@ -1937,7 +1937,7 @@
     width: 16px;
     height: 16px;
     color: var(--admin-text-ghost);
-    transition: color 0.2s ease;
+    transition: color 150ms ease;
   }
 
   .search-section:focus-within .search-icon {
@@ -1949,11 +1949,11 @@
     padding: 10px 36px 10px 36px;
     background: var(--admin-border-minimal);
     border: 1px solid var(--admin-border-subtle);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     color: var(--admin-text-primary);
     outline: none;
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
     font-weight: 500;
     box-sizing: border-box;
   }
@@ -1965,7 +1965,7 @@
   .search-input:focus {
     background: var(--admin-border-faint);
     border-color: var(--admin-accent-50);
-    box-shadow: 0 0 0 3px var(--admin-accent-15);
+    box-shadow: none;
   }
 
   .clear-btn {
@@ -1977,13 +1977,13 @@
     height: 26px;
     background: var(--admin-border-faint);
     border: 1px solid var(--admin-border-light);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
     padding: 0;
-    transition: all 0.3s ease;
+    transition: all 150ms ease;
   }
 
   .clear-btn svg {
@@ -2028,7 +2028,7 @@
 
   .sidebar-nav::-webkit-scrollbar-thumb {
     background: linear-gradient(180deg, var(--primary) 0%, var(--primary-hover) 100%);
-    border-radius: 3px;
+    border-radius: var(--radius-control);
   }
 
   .nav-group {
@@ -2060,10 +2060,10 @@
     padding: 10px 12px;
     background: var(--admin-border-invisible);
     border: 1px solid var(--admin-border-ghost);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     margin-bottom: 6px;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
     position: relative;
     overflow: hidden;
   }
@@ -2077,14 +2077,14 @@
     width: 3px;
     background: linear-gradient(180deg, var(--primary) 0%, var(--primary-hover) 100%);
     opacity: 0;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
   }
 
   .nav-item:hover {
     background: rgba(13, 148, 136, 0.08);
     border-color: var(--admin-accent-20);
     transform: translateX(8px);
-    box-shadow: 0 4px 20px var(--admin-accent-15);
+    box-shadow: var(--shadow-md);
   }
 
   .nav-item:hover::before {
@@ -2094,7 +2094,7 @@
   .nav-item.active {
     background: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 100%);
     border-color: transparent;
-    box-shadow: 0 8px 30px var(--admin-accent-40);
+    box-shadow: var(--shadow-md);
   }
 
   .nav-item.active::before {
@@ -2108,7 +2108,7 @@
     height: 20px;
     color: var(--primary);
     flex-shrink: 0;
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
     margin-top: 2px;
   }
 
@@ -2127,7 +2127,7 @@
     font-size: 13px;
     font-weight: 600;
     color: var(--admin-text-secondary);
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
   }
 
   .nav-item.active .nav-title {
@@ -2137,7 +2137,7 @@
   .nav-desc {
     font-size: 12px;
     color: var(--admin-text-faint);
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
     line-height: 1.4;
     word-break: keep-all;
   }
@@ -2200,7 +2200,7 @@
     background: var(--admin-bg-card);
     backdrop-filter: blur(20px);
     border-bottom: 1px solid var(--admin-border-faint);
-    box-shadow: 0 2px 8px var(--admin-shadow-sm);
+    box-shadow: var(--shadow-sm);
   }
 
   .status-item {
@@ -2221,12 +2221,12 @@
 
   .status-indicator.online {
     background: linear-gradient(135deg, var(--success) 0%, var(--success) 100%);
-    box-shadow: 0 0 20px rgba(72, 187, 120, 0.6);
+    box-shadow: none;
   }
 
   .status-indicator.offline {
     background: linear-gradient(135deg, var(--danger) 0%, var(--danger) 100%);
-    box-shadow: 0 0 20px rgba(245, 101, 101, 0.6);
+    box-shadow: none;
   }
 
   @keyframes pulse {
@@ -2258,8 +2258,8 @@
     padding: 8px 14px;
     background: var(--admin-border-minimal);
     border: 1px solid var(--admin-border-subtle);
-    border-radius: 8px;
-    transition: all 0.2s ease;
+    border-radius: var(--radius-control);
+    transition: all 150ms ease;
   }
 
   .mini-stat:hover {
@@ -2301,12 +2301,12 @@
 
   .content-wrapper::-webkit-scrollbar-track {
     background: var(--admin-border-none);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
   }
 
   .content-wrapper::-webkit-scrollbar-thumb {
     background: linear-gradient(180deg, var(--primary) 0%, var(--primary-hover) 100%);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
   }
 
   .content-wrapper::-webkit-scrollbar-thumb:hover {
@@ -2347,8 +2347,8 @@
     padding: 14px 18px;
     background: var(--admin-bg-card);
     backdrop-filter: blur(20px);
-    border-radius: 14px;
-    box-shadow: 0 4px 16px var(--admin-shadow-sm);
+    border-radius: var(--radius-dialog);
+    box-shadow: var(--shadow-md);
     border: 1px solid var(--admin-border-faint);
   }
 
@@ -2363,7 +2363,7 @@
     height: 28px;
     background: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 100%);
     padding: 6px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     color: white;
   }
 
@@ -2393,11 +2393,11 @@
     background: var(--admin-border-minimal);
     color: var(--admin-text-secondary);
     border: 1px solid var(--admin-border-light);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
   }
 
   .section-header .action-btn:hover {
@@ -2431,12 +2431,12 @@
     background: var(--admin-bg-card);
     backdrop-filter: blur(20px);
     border: 1px solid var(--admin-border-faint);
-    border-radius: 14px;
+    border-radius: var(--radius-dialog);
     padding: 16px;
     display: flex;
     gap: 14px;
-    box-shadow: 0 4px 16px var(--admin-shadow-md);
-    transition: all 0.3s ease;
+    box-shadow: var(--shadow-md);
+    transition: all 200ms ease;
     position: relative;
     overflow: hidden;
     align-items: flex-start;
@@ -2450,7 +2450,7 @@
     left: 0;
     right: 0;
     height: 4px;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
   }
 
   .overview-card::after {
@@ -2462,7 +2462,7 @@
     height: 200%;
     background: radial-gradient(circle, rgba(255, 255, 255, 0.05) 0%, transparent 60%);
     opacity: 0;
-    transition: opacity 0.3s ease;
+    transition: opacity 200ms ease;
   }
 
   .overview-card:hover::after {
@@ -2486,8 +2486,7 @@
   }
 
   .overview-card:hover {
-    transform: translateY(-8px);
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+    box-shadow: var(--shadow-md);
     border-color: var(--admin-accent-20);
   }
 
@@ -2498,12 +2497,12 @@
   .card-icon-wrapper {
     width: 52px;
     height: 52px;
-    border-radius: 14px;
+    border-radius: var(--radius-dialog);
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
     position: relative;
   }
 
@@ -2626,7 +2625,7 @@
 
   .status-badge {
     padding: 4px 10px;
-    border-radius: 10px;
+    border-radius: var(--radius-card);
     font-size: 12px;
     font-weight: 700;
     text-transform: uppercase;
@@ -2676,18 +2675,18 @@
     background: var(--admin-bg-card);
     backdrop-filter: blur(20px);
     border: 1px solid var(--admin-border-faint);
-    border-radius: 14px;
+    border-radius: var(--radius-dialog);
     padding: 18px;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 4px 16px var(--admin-shadow-md);
-    transition: all 0.3s ease;
+    box-shadow: var(--shadow-md);
+    transition: all 200ms ease;
     min-height: 0;
   }
 
   .chart-panel:hover {
     transform: translateY(-2px);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    box-shadow: var(--shadow-md);
     border-color: var(--admin-accent-15);
   }
 
@@ -2714,7 +2713,7 @@
     height: 18px;
     background: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 100%);
     padding: 4px;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     color: white;
   }
 
@@ -2742,7 +2741,7 @@
     backdrop-filter: blur(20px);
     border-top: 1px solid var(--admin-border-faint);
     font-size: 12px;
-    box-shadow: 0 -2px 8px var(--admin-shadow-sm);
+    box-shadow: var(--shadow-sm);
   }
 
   .footer-left {
@@ -2753,7 +2752,7 @@
 
   .system-status {
     padding: 4px 10px;
-    border-radius: 10px;
+    border-radius: var(--radius-card);
     font-weight: 700;
     font-size: 12px;
     text-transform: uppercase;
@@ -2764,13 +2763,13 @@
     background: linear-gradient(135deg, rgba(72, 187, 120, 0.2) 0%, rgba(56, 161, 105, 0.15) 100%);
     color: var(--success);
     border: 1px solid rgba(72, 187, 120, 0.3);
-    box-shadow: 0 4px 15px var(--admin-success-20);
+    box-shadow: var(--shadow-md);
   }
 
   .system-status.offline {
     background: linear-gradient(135deg, var(--color-danger-50, #fed7d7) 0%, var(--color-danger-100, #feb2b2) 100%);
     color: var(--text-primary);
-    box-shadow: 0 2px 8px rgba(254, 178, 178, 0.4);
+    box-shadow: var(--shadow-sm);
   }
 
   .footer-right {

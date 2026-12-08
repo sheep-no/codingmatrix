@@ -165,7 +165,7 @@
 
   mark {
     padding: 0 2px;
-    border-radius: 3px;
+    border-radius: var(--radius-control);
     background: var(--color-warning-100, #fde68a);
     color: var(--text-primary);
     font-weight: 700;
@@ -181,9 +181,9 @@
     border: none;
     cursor: pointer;
     padding: 4px;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     color: var(--text-secondary);
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .delete-btn:hover {

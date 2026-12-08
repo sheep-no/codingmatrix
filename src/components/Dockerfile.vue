@@ -1580,14 +1580,14 @@
 
   .docker-config-modal {
     background: var(--bg-primary);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     width: 95%;
     max-width: 1400px;
     max-height: 95vh;
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    box-shadow: var(--shadow-md);
   }
 
   .modal-header {
@@ -1617,10 +1617,10 @@
     background: rgba(255, 255, 255, 0.15);
     border: 1px solid rgba(255, 255, 255, 0.3);
     color: white;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
-    transition: all 0.3s;
+    transition: all 200ms;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -1645,8 +1645,8 @@
     align-items: center;
     justify-content: center;
     transition:
-      background-color 0.2s ease,
-      opacity 0.2s ease;
+      background-color 150ms ease,
+      opacity 150ms ease;
     outline: none;
     padding: 0;
     margin: 0;
@@ -1689,10 +1689,10 @@
     padding: 12px 24px;
     border: 2px solid var(--border-color);
     background: var(--bg-primary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
-    transition: all 0.3s;
+    transition: all 200ms;
     font-weight: 500;
   }
 
@@ -1746,11 +1746,11 @@
     background: #059669;
     color: #fff;
     border: 2px solid #047857;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
     font-weight: 500;
-    transition: all 0.3s;
+    transition: all 200ms;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -1759,7 +1759,7 @@
 
   .add-service-btn:hover {
     background: #047857;
-    box-shadow: var(--shadow-card);
+    box-shadow: var(--shadow-sm);
   }
 
   .apply-template-btn {
@@ -1767,11 +1767,11 @@
     background: var(--bg-primary);
     border: 2px solid var(--text-secondary);
     color: var(--text-secondary);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
     font-weight: 500;
-    transition: all 0.3s;
+    transition: all 200ms;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -1785,7 +1785,7 @@
   /* 模板选择器 */
   .templates-selector {
     background: var(--gradient-primary);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     padding: 20px;
     margin-bottom: 20px;
   }
@@ -1820,10 +1820,10 @@
     background: rgba(255, 255, 255, 0.15);
     border: none;
     color: white;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
-    transition: all 0.2s;
+    transition: all 150ms;
     text-align: left;
   }
 
@@ -1842,15 +1842,15 @@
   .service-card {
     background: var(--bg-primary);
     border: 2px solid var(--border-color);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     cursor: pointer;
-    transition: all 0.3s;
+    transition: all 200ms;
     overflow: hidden;
   }
 
   .service-card:hover {
     border-color: var(--primary);
-    box-shadow: var(--shadow-card);
+    box-shadow: var(--shadow-sm);
   }
 
   .service-card.dragging {
@@ -1860,7 +1860,7 @@
 
   .service-card.active {
     border-color: var(--primary);
-    box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.1);
+    box-shadow: none;
   }
 
   .service-card-header {
@@ -1886,7 +1886,7 @@
   .service-icon {
     width: 28px;
     height: 28px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     flex-shrink: 0;
     background: #64748b;
   }
@@ -1912,7 +1912,7 @@
     padding: 4px 10px;
     background: var(--gradient-primary);
     color: white;
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     font-size: 12px;
     font-weight: 500;
     flex-shrink: 0;
@@ -1931,13 +1931,13 @@
     height: 32px;
     background: var(--bg-primary);
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 16px;
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .icon-btn:hover {
@@ -1978,7 +1978,7 @@
     background: var(--bg-primary);
     color: var(--text-primary);
     padding: 4px 10px;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-family: 'Courier New', monospace;
     font-size: 12px;
   }
@@ -1994,7 +1994,7 @@
   .service-detail-panel {
     background: var(--bg-secondary);
     border: 2px solid var(--border-color);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     margin-bottom: 20px;
   }
 
@@ -2023,10 +2023,10 @@
     padding: 6px 12px;
     background: var(--bg-primary);
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 13px;
-    transition: all 0.3s;
+    transition: all 200ms;
   }
 
   .toggle-accordion-btn:hover {
@@ -2037,7 +2037,7 @@
   .detail-content {
     max-height: 0;
     overflow: hidden;
-    transition: max-height 0.3s ease-out;
+    transition: max-height 200ms ease-out;
   }
 
   .detail-content.expanded {
@@ -2091,9 +2091,9 @@
     width: 100%;
     padding: 10px 12px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 14px;
-    transition: all 0.3s;
+    transition: all 200ms;
   }
 
   .form-group input:focus,
@@ -2127,7 +2127,7 @@
   .ports-config {
     background: var(--bg-secondary);
     padding: 15px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .port-item {
@@ -2157,7 +2157,7 @@
     width: 100%;
     padding: 8px;
     border: 1px solid var(--border-color);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-size: 13px;
   }
 
@@ -2172,7 +2172,7 @@
     background: var(--primary);
     color: white;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 12px;
     align-self: center;
@@ -2191,7 +2191,7 @@
   .env-config {
     background: var(--bg-secondary);
     padding: 15px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .env-row {
@@ -2225,7 +2225,7 @@
     background: var(--danger);
     color: white;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     padding: 4px 8px;
     font-size: 14px;
@@ -2236,7 +2236,7 @@
     background: var(--success);
     color: white;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     margin-top: 10px;
   }
@@ -2249,7 +2249,7 @@
   .volumes-config {
     background: var(--bg-secondary);
     padding: 15px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .volume-row {
@@ -2279,7 +2279,7 @@
     background: var(--danger);
     color: white;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     padding: 4px 8px;
     font-size: 14px;
@@ -2290,7 +2290,7 @@
     background: var(--success);
     color: white;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     margin-top: 10px;
   }
@@ -2303,7 +2303,7 @@
   .depends-config {
     background: var(--bg-secondary);
     padding: 15px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .dependencies-list {
@@ -2320,7 +2320,7 @@
     padding: 6px 12px;
     background: var(--gradient-primary);
     color: white;
-    border-radius: 16px;
+    border-radius: var(--radius-dialog);
     font-size: 13px;
   }
 
@@ -2349,7 +2349,7 @@
     flex: 1;
     padding: 8px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
   }
 
   .add-dep-btn {
@@ -2357,7 +2357,7 @@
     background: var(--success);
     color: white;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
   }
@@ -2366,7 +2366,7 @@
   .project-config-section {
     background: var(--gradient-bg);
     border: 2px solid var(--border-color);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     padding: 20px;
     margin-bottom: 20px;
   }
@@ -2413,14 +2413,14 @@
     width: 100%;
     padding: 8px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
   }
 
   .remove-network-btn {
     background: var(--danger);
     color: white;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     padding: 4px 8px;
     font-size: 14px;
@@ -2431,7 +2431,7 @@
     background: var(--success);
     color: white;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     margin-top: 10px;
   }
@@ -2485,7 +2485,7 @@
     margin: 0 0 10px;
     padding: 8px 12px;
     border: 1px solid var(--success, #67c23a);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     background: rgba(103, 194, 58, 0.1);
     color: var(--text-primary);
     font-size: 13px;
@@ -2501,11 +2501,11 @@
     background: var(--gradient-primary);
     color: white;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
     font-weight: 500;
-    transition: all 0.3s;
+    transition: all 200ms;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -2513,14 +2513,14 @@
 
   .action-btn:hover {
     background: linear-gradient(135deg, #5a67d8 0%, #6b4190 100%);
-    box-shadow: var(--shadow-card);
+    box-shadow: var(--shadow-sm);
   }
 
   .config-content {
     background: var(--bg-primary);
     color: var(--text-primary);
     padding: 20px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-family: 'Courier New', monospace;
     font-size: 13px;
     line-height: 1.6;
@@ -2538,13 +2538,13 @@
   .modal-body::-webkit-scrollbar-track,
   .config-content::-webkit-scrollbar-track {
     background: var(--bg-tertiary);
-    border-radius: 5px;
+    border-radius: var(--radius-control);
   }
 
   .modal-body::-webkit-scrollbar-thumb,
   .config-content::-webkit-scrollbar-thumb {
     background: #888;
-    border-radius: 5px;
+    border-radius: var(--radius-control);
   }
 
   .modal-body::-webkit-scrollbar-thumb:hover,

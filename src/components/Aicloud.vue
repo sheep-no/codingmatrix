@@ -709,7 +709,7 @@
     gap: 12px;
     padding: 12px;
     background: var(--bg-secondary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .welcome-icon {
@@ -719,7 +719,7 @@
     align-items: center;
     justify-content: center;
     background: var(--primary-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     color: white;
   }
 
@@ -745,7 +745,7 @@
     gap: 16px;
     padding: 8px 12px;
     background: var(--bg-secondary);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 13px;
   }
 
@@ -775,7 +775,7 @@
     flex: 1;
     overflow: hidden;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .chat-messages {
@@ -839,7 +839,7 @@
 
   .message-text {
     padding: 10px 14px;
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     font-size: 14px;
     line-height: 1.5;
     white-space: pre-wrap;
@@ -862,7 +862,7 @@
     padding: 8px 12px;
     background: rgba(255, 193, 7, 0.1);
     border: 1px solid var(--warning-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     color: var(--warning-color);
   }
@@ -891,7 +891,7 @@
     max-width: 250px;
     padding: 6px 10px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     background: var(--bg-primary);
     color: var(--text-primary);
@@ -907,7 +907,7 @@
     width: 100%;
     padding: 12px;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 14px;
     resize: none;
     background: var(--bg-primary);
@@ -938,7 +938,7 @@
   .history-panel {
     padding: 12px;
     background: var(--bg-secondary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .history-panel h4 {
@@ -978,7 +978,7 @@
     align-items: center;
     padding: 8px;
     background: var(--bg-primary);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 13px;
   }
@@ -1051,7 +1051,7 @@
   .lang-select {
     padding: 6px 10px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     background: var(--bg-primary);
     color: var(--text-primary);
@@ -1062,7 +1062,7 @@
     width: 100%;
     padding: 12px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-family: monospace;
     font-size: 13px;
     background: var(--bg-primary);
@@ -1078,7 +1078,7 @@
   .code-output {
     background: var(--bg-secondary);
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     overflow: hidden;
   }
 
@@ -1123,12 +1123,12 @@
     gap: 6px;
     padding: 8px 16px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     background: transparent;
     color: var(--text-secondary);
     cursor: pointer;
     font-size: 13px;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .tab-btn svg {
@@ -1169,7 +1169,7 @@
   .knowledge-upload-area {
     padding: 16px;
     background: var(--bg-secondary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .upload-dropzone {
@@ -1179,7 +1179,7 @@
     gap: 12px;
     padding: 32px;
     border: 2px dashed var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     text-align: center;
     color: var(--text-secondary);
     font-size: 13px;
@@ -1190,7 +1190,7 @@
     background: var(--primary-color);
     color: white;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
   }
@@ -1209,14 +1209,14 @@
     width: 100%;
     height: 6px;
     background: var(--bg-tertiary);
-    border-radius: 3px;
+    border-radius: var(--radius-control);
     overflow: hidden;
   }
 
   .progress-fill {
     height: 100%;
     background: var(--primary-color);
-    transition: width 0.3s;
+    transition: width 200ms;
   }
 
   .knowledge-docs-list h4 {
@@ -1237,7 +1237,7 @@
     gap: 12px;
     padding: 10px 12px;
     background: var(--bg-secondary);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     margin-bottom: 8px;
   }
 
@@ -1261,7 +1261,7 @@
   .doc-status {
     font-size: 12px;
     padding: 2px 8px;
-    border-radius: 10px;
+    border-radius: var(--radius-card);
     text-transform: capitalize;
   }
 
@@ -1288,7 +1288,7 @@
     color: var(--text-secondary);
     cursor: pointer;
     font-size: 18px;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
   }
 
   .doc-delete:hover {

@@ -587,8 +587,8 @@
     max-height: min(600px, 85vh);
     height: auto;
     background: var(--bg-primary);
-    border-radius: 12px;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-md);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -613,9 +613,9 @@
     padding: 6px;
     background: rgba(255, 255, 255, 0.2);
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 150ms;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -644,9 +644,9 @@
   .status-card {
     padding: 12px;
     background: var(--bg-primary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     text-align: center;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+    box-shadow: var(--shadow-sm);
   }
 
   .status-card.running {
@@ -696,7 +696,7 @@
     min-width: 0;
     padding: 8px 10px;
     border: 1px solid var(--control-border);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: var(--surface-raised);
     color: var(--text-primary);
     font-size: 13px;
@@ -706,13 +706,13 @@
   .task-filter-select:focus,
   .task-search-input:focus {
     border-color: var(--primary);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 18%, transparent);
+    box-shadow: none;
   }
 
   .filter-reset-btn {
     padding: 8px 12px;
     border: 1px solid var(--control-border);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: var(--surface-raised);
     color: var(--text-secondary);
     font-size: 13px;
@@ -760,7 +760,7 @@
   .retry-btn {
     padding: 6px 14px;
     border: 1px solid var(--control-border);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: var(--surface-raised);
     color: var(--text-primary);
     cursor: pointer;
@@ -791,13 +791,13 @@
     padding: 16px;
     background: var(--bg-primary);
     border: 1px solid var(--border-color);
-    border-radius: 8px;
-    transition: all 0.2s;
+    border-radius: var(--radius-control);
+    transition: all 150ms;
   }
 
   .task-item:hover {
     border-color: var(--primary);
-    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.15);
+    box-shadow: var(--shadow-md);
   }
 
   .task-item.pending {
@@ -854,7 +854,7 @@
   .task-type-badge {
     padding: 4px 8px;
     background: var(--bg-tertiary);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-size: 12px;
     font-weight: 500;
     color: var(--text-secondary);
@@ -885,7 +885,7 @@
 
   .task-status {
     padding: 4px 8px;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-size: 12px;
     font-weight: 500;
   }
@@ -922,14 +922,14 @@
     flex: 1;
     height: 8px;
     background: var(--bg-tertiary);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     overflow: hidden;
   }
 
   .progress-fill {
     height: 100%;
     background: var(--primary);
-    transition: width 0.3s;
+    transition: width 200ms;
   }
 
   .progress-fill.running {
@@ -960,7 +960,7 @@
     margin-bottom: 12px;
     padding: 8px;
     background: var(--bg-secondary);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
   }
 
   .task-message.stale {
@@ -990,10 +990,10 @@
   .action-btn {
     padding: 4px 12px;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-size: 12px;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .action-btn.cancel {
@@ -1034,7 +1034,7 @@
   .pagination-btn {
     padding: 6px 12px;
     border: 1px solid var(--control-border);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: var(--surface-raised);
     color: var(--text-primary);
     font-size: 12px;

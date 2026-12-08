@@ -1049,7 +1049,7 @@
     padding: 8px 16px;
     background: var(--bg-tertiary);
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     color: var(--text-secondary);
     font-size: 14px;
     cursor: pointer;
@@ -1066,7 +1066,7 @@
     width: 40px;
     height: 40px;
     flex-shrink: 0;
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     background: var(--bg-tertiary);
     color: var(--accent-primary);
   }
@@ -1128,7 +1128,7 @@
     flex: 1;
     padding: 10px;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: transparent;
     color: var(--text-secondary);
     font-size: 14px;
@@ -1148,7 +1148,7 @@
     padding: 12px;
     background: var(--bg-tertiary);
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     color: var(--text-primary);
     font-size: 14px;
     font-family: inherit;
@@ -1165,7 +1165,7 @@
 
   .upload-area {
     border: 2px dashed var(--border-color);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     padding: 24px;
     text-align: center;
     cursor: pointer;
@@ -1174,7 +1174,7 @@
 
   .upload-area:hover { border-color: var(--accent-primary); background: var(--primary-50); }
 
-  .upload-preview { max-width: 100%; max-height: 200px; border-radius: 8px; }
+  .upload-preview { max-width: 100%; max-height: 200px; border-radius: var(--radius-control); }
 
   .upload-placeholder { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--text-tertiary); }
   .upload-placeholder svg { width: 40px; height: 40px; opacity: 0.5; }
@@ -1194,7 +1194,7 @@
     font-family: inherit;
     padding: 8px;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     transition: border-color var(--motion-fast), background var(--motion-fast);
   }
@@ -1239,7 +1239,7 @@
     padding: 10px;
     background: var(--bg-tertiary);
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     color: var(--text-primary);
     font-size: 14px;
   }
@@ -1252,7 +1252,7 @@
     gap: 16px;
     padding: 12px;
     background: var(--bg-tertiary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .slider-item { display: flex; flex-direction: column; gap: 8px; }
@@ -1320,7 +1320,7 @@
     margin-bottom: 16px;
     background: var(--color-danger-50);
     border: 1px solid rgba(239, 68, 68, 0.25);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     color: var(--color-danger-500);
     font-size: 13px;
   }
@@ -1390,7 +1390,7 @@
     overflow: hidden;
     background: var(--bg-secondary);
     position: relative;
-    box-shadow: var(--shadow-card);
+    box-shadow: var(--shadow-sm);
   }
 
   .image-card:hover .image-actions, .image-card:focus-within .image-actions { opacity: 1; }
@@ -1442,7 +1442,7 @@
     width: 44px;
     height: 44px;
     border: none;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: rgba(255, 255, 255, 0.15);
     color: white;
     cursor: pointer;
@@ -1476,7 +1476,7 @@
 
   .history-item {
     position: relative;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     overflow: hidden;
     aspect-ratio: 1;
   }
@@ -1553,7 +1553,7 @@
     padding: 6px;
     background: rgba(0, 0, 0, 0.5);
     opacity: 0;
-    transition: opacity 0.2s;
+    transition: opacity 150ms;
     pointer-events: none;
   }
 
@@ -1583,7 +1583,7 @@
     padding: 10px 12px;
     background: linear-gradient(135deg, rgba(20, 184, 166, 0.1), rgba(59, 130, 246, 0.1));
     border: 1px solid rgba(20, 184, 166, 0.3);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     color: var(--text-secondary);
   }
@@ -1604,7 +1604,7 @@
     padding: 10px;
     background: transparent;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     color: var(--text-tertiary);
     font-size: 13px;
     cursor: pointer;
@@ -1622,7 +1622,7 @@
     height: 14px;
   }
   @media (hover: none) {
-    .history-overlay { opacity: 1; inset: auto 0 0 auto; padding: 6px; border-radius: 8px 0 0 0; }
+    .history-overlay { opacity: 1; inset: auto 0 0 auto; padding: 6px; border-radius: var(--radius-control) 0 0 0; }
   }
   @media (max-width: 800px) {
     .image-generate-page { overflow-y: auto; }

@@ -827,11 +827,11 @@
     gap: 6px;
     padding: 8px 16px;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
     font-weight: 500;
-    transition: all 0.2s;
+    transition: all 150ms;
     background: rgba(255, 255, 255, 0.08);
     color: #e2e8f0;
   }
@@ -864,7 +864,7 @@
   .stat-card {
     background: rgba(30, 41, 59, 0.92);
     border: 1px solid rgba(148, 163, 184, 0.22);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     padding: 20px;
     display: flex;
     align-items: center;
@@ -874,7 +874,7 @@
   .stat-icon {
     width: 48px;
     height: 48px;
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -909,7 +909,7 @@
   .card {
     background: rgba(30, 41, 59, 0.92);
     border: 1px solid rgba(148, 163, 184, 0.22);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     margin-bottom: 24px;
   }
 
@@ -938,7 +938,7 @@
     margin-bottom: 20px;
     padding: 14px 16px;
     border: 1px solid rgba(230, 162, 60, 0.45);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: rgba(230, 162, 60, 0.08);
     color: #e2e8f0;
     font-size: 13px;
@@ -957,7 +957,7 @@
 
   .service-form-note code {
     padding: 1px 5px;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     background: rgba(15, 23, 42, 0.7);
     color: #bfdbfe;
   }
@@ -985,15 +985,15 @@
     background: rgba(15, 23, 42, 0.85);
     color: #e2e8f0;
     border: 1px solid rgba(148, 163, 184, 0.28);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 14px;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .form-input:focus {
     outline: none;
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.1);
+    box-shadow: none;
   }
 
   .form-input:disabled {
@@ -1011,11 +1011,11 @@
   .btn {
     padding: 10px 20px;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
     font-weight: 500;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .btn-primary {
@@ -1092,15 +1092,15 @@
 
   .service-item {
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     padding: 16px;
-    transition: all 0.2s;
+    transition: all 150ms;
     cursor: pointer;
   }
 
   .service-item:hover {
     border-color: var(--primary);
-    box-shadow: 0 2px 8px rgba(0, 123, 255, 0.1);
+    box-shadow: var(--shadow-sm);
   }
 
   .service-header {
@@ -1127,14 +1127,14 @@
   .service-port {
     padding: 4px 8px;
     background: var(--bg-tertiary);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-size: 12px;
     color: var(--text-secondary);
   }
 
   .service-status {
     padding: 4px 8px;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-size: 12px;
     font-weight: 500;
   }
@@ -1199,7 +1199,7 @@
 
   .modal {
     background: var(--bg-primary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     max-width: 500px;
     width: 90%;
     max-height: 90vh;
@@ -1248,7 +1248,7 @@
     align-items: center;
     padding: 12px;
     background: var(--bg-secondary);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
   }
 
   .status-label {
@@ -1291,12 +1291,12 @@
     top: 20px;
     right: 20px;
     padding: 12px 20px;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     color: white;
     font-size: 14px;
     font-weight: 500;
     z-index: 2000;
-    animation: slideIn 0.3s ease;
+    animation: slideIn 200ms ease;
   }
 
   .message-toast.success {

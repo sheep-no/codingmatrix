@@ -663,7 +663,7 @@ onBeforeUnmount(() => {
   color: var(--text-secondary);
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   cursor: pointer;
 }
 .slide-page-option span { font-size: 12px; white-space: nowrap; }
@@ -690,7 +690,7 @@ onBeforeUnmount(() => {
   margin: 0 0 16px;
   padding: 16px 18px;
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--bg-primary);
   overflow-wrap: break-word;
 }
@@ -725,7 +725,7 @@ onBeforeUnmount(() => {
 
 .quality-slide-scores span {
   padding: 4px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--bg-primary);
   color: var(--text-secondary);
   font-size: 12px;
@@ -758,7 +758,7 @@ onBeforeUnmount(() => {
   margin-top: 0;
   width: 100%;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 10px 14px;
   background: var(--color-primary);
   color: #fff;
@@ -795,7 +795,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
   padding: 8px;
   border-radius: var(--radius-control);
-  transition: background 0.2s;
+  transition: background 150ms;
 }
 
 .back-btn:hover {
@@ -817,7 +817,7 @@ onBeforeUnmount(() => {
   width: 40px;
   height: 40px;
   flex-shrink: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--bg-tertiary);
   color: var(--accent-primary);
 }
@@ -968,9 +968,9 @@ onBeforeUnmount(() => {
 
 .slide-card {
   background: var(--bg-secondary);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   overflow: hidden;
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-sm);
 }
 
 .slide-header {

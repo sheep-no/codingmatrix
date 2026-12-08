@@ -74,7 +74,7 @@
   .modal-container {
     background: var(--bg-primary);
     border-radius: var(--radius-dialog);
-    box-shadow: var(--shadow-overlay);
+    box-shadow: var(--shadow-md);
     max-height: 90vh;
     overflow: hidden;
     display: flex;

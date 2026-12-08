@@ -1239,7 +1239,7 @@ onBeforeUnmount(() => {
   width: 36px;
   height: 36px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-primary);
   color: var(--text-secondary);
   cursor: pointer;
@@ -1290,7 +1290,7 @@ onBeforeUnmount(() => {
 .stat-badge {
   padding: 4px 10px;
   background: var(--bg-tertiary);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   font-size: 12px;
   color: var(--text-secondary);
   white-space: nowrap;
@@ -1310,7 +1310,7 @@ onBeforeUnmount(() => {
   width: 36px;
   height: 36px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-primary);
   color: var(--text-secondary);
   cursor: pointer;
@@ -1357,7 +1357,7 @@ onBeforeUnmount(() => {
 .panel-card {
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   padding: 16px;
 }
 
@@ -1421,7 +1421,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   transition: all var(--motion-fast);
 }
@@ -1466,7 +1466,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   padding: 12px 8px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   transition: all var(--motion-fast);
 }
@@ -1564,7 +1564,7 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
   background: var(--bg-tertiary);
-  border-radius: 11px;
+  border-radius: var(--radius-card);
   cursor: pointer;
   transition: all var(--motion-fast);
 }
@@ -1618,13 +1618,13 @@ onBeforeUnmount(() => {
 .chart-preview-item {
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   overflow: hidden;
 }
 
 .chart-preview-item.active {
   border-color: var(--color-primary-400);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 18%, transparent);
+  box-shadow: none;
 }
 
 .chart-preview-header {
@@ -1680,7 +1680,7 @@ onBeforeUnmount(() => {
   background: var(--bg-secondary);
   flex-shrink: 0;
   gap: 16px;
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-sm);
   overflow-x: auto;
 }
 
@@ -1699,7 +1699,7 @@ onBeforeUnmount(() => {
   padding: 6px 12px;
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 16px;
+  border-radius: var(--radius-dialog);
   font-size: 12px;
   color: var(--text-secondary);
 }
@@ -1712,8 +1712,8 @@ onBeforeUnmount(() => {
 }
 
 .status-idle { background: var(--text-tertiary); }
-.status-warn { background: var(--warning); box-shadow: 0 0 6px var(--warning); }
-.status-ready { background: var(--success); box-shadow: 0 0 6px var(--success); }
+.status-warn { background: var(--warning); box-shadow: none; }
+.status-ready { background: var(--success); box-shadow: none; }
 
 .status-text { white-space: nowrap; }
 
@@ -1739,7 +1739,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 8px 16px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-primary);
   color: var(--text-primary);
   font-size: 13px;
@@ -1847,7 +1847,7 @@ onBeforeUnmount(() => {
 }
 
 .dark-theme .editor-bottom-toolbar {
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-sm);
 }
 
 /* 响应式 */

@@ -204,7 +204,7 @@
     height: 100%;
     padding: 16px;
     border: 1px solid var(--control-border);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     background: color-mix(in srgb, var(--bg-secondary) 88%, transparent);
     color: inherit;
     text-align: left;
@@ -222,7 +222,7 @@
     transform: translateY(-3px);
     background: var(--bg-secondary);
     border-color: color-mix(in srgb, var(--card-accent) 55%, var(--control-border));
-    box-shadow: 0 18px 40px color-mix(in srgb, var(--card-accent) 18%, transparent);
+    box-shadow: var(--shadow-md);
     outline: none;
   }
 

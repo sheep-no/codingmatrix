@@ -760,9 +760,9 @@ const faqs = [
   justify-content: center;
   width: 32px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   color: var(--text-secondary, #64748b);
-  transition: all 0.15s;
+  transition: all 150ms;
 }
 .topbar-back:hover {
   background: var(--bg-tertiary, #f1f5f9);
@@ -800,11 +800,11 @@ const faqs = [
   padding: 6px 10px 6px 30px;
   background: var(--bg-secondary, #f8fafc);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   color: var(--text-primary);
   font-size: 13px;
   outline: none;
-  transition: border-color 0.15s;
+  transition: border-color 150ms;
   box-sizing: border-box;
 }
 .topbar-search input::placeholder { color: var(--text-tertiary, #94a3b8); }
@@ -826,7 +826,7 @@ const faqs = [
   flex-shrink: 0;
 }
 .docs-aside::-webkit-scrollbar { width: 3px; }
-.docs-aside::-webkit-scrollbar-thumb { background: var(--border-color, #e2e8f0); border-radius: 2px; }
+.docs-aside::-webkit-scrollbar-thumb { background: var(--border-color, #e2e8f0); border-radius: var(--radius-control); }
 .aside-inner { padding: 16px 0; }
 .aside-empty {
   margin: 8px 16px 0;
@@ -852,7 +852,7 @@ const faqs = [
   color: var(--text-secondary, #64748b);
   text-decoration: none;
   cursor: pointer;
-  transition: all 0.12s;
+  transition: all 150ms;
   border-left: 2px solid transparent;
 }
 .aside-link:hover {
@@ -871,7 +871,7 @@ const faqs = [
   border-radius: 50%;
   background: var(--border-color, #e2e8f0);
   flex-shrink: 0;
-  transition: background 0.12s;
+  transition: background 150ms;
 }
 .aside-link.active .aside-dot { background: var(--primary, #14b8a6); }
 
@@ -883,7 +883,7 @@ const faqs = [
   scroll-behavior: smooth;
 }
 .docs-main::-webkit-scrollbar { width: 5px; }
-.docs-main::-webkit-scrollbar-thumb { background: var(--border-color, #e2e8f0); border-radius: 3px; }
+.docs-main::-webkit-scrollbar-thumb { background: var(--border-color, #e2e8f0); border-radius: var(--radius-control); }
 
 .section {
   margin-bottom: 48px;
@@ -894,7 +894,7 @@ const faqs = [
 .hero-card {
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   padding: 32px;
   position: relative;
   overflow: hidden;
@@ -979,9 +979,9 @@ const faqs = [
 .expand-card {
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   overflow: hidden;
-  transition: border-color 0.15s;
+  transition: border-color 150ms;
 }
 .expand-card.open { border-color: var(--primary, #14b8a6); }
 .expand-trigger {
@@ -1021,7 +1021,7 @@ const faqs = [
 .expand-arrow {
   color: var(--text-tertiary, #94a3b8);
   flex-shrink: 0;
-  transition: transform 0.2s;
+  transition: transform 150ms;
 }
 .expand-card.open .expand-arrow { transform: rotate(180deg); }
 .expand-body {
@@ -1054,7 +1054,7 @@ const faqs = [
 .content-card {
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   padding: 20px 24px;
 }
 .content-card > p {
@@ -1085,7 +1085,7 @@ const faqs = [
 .code-block pre {
   background: var(--bg-secondary, #f8fafc);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 12px 68px 12px 16px;
   margin: 0;
   overflow-x: auto;
@@ -1101,13 +1101,13 @@ const faqs = [
   right: 8px;
   padding: 4px 9px;
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-primary, #fff);
   color: var(--text-secondary, #64748b);
   font-size: 12px;
   line-height: 1.4;
   cursor: pointer;
-  transition: all 0.15s;
+  transition: all 150ms;
 }
 .copy-code-btn:hover {
   border-color: var(--primary, #14b8a6);
@@ -1141,8 +1141,8 @@ const faqs = [
   padding: 12px 18px;
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 8px;
-  transition: border-color 0.12s;
+  border-radius: var(--radius-control);
+  transition: border-color 150ms;
 }
 .provider-row:hover { border-color: var(--primary, #14b8a6); }
 .provider-name {
@@ -1159,7 +1159,7 @@ const faqs = [
   color: var(--primary, #14b8a6);
   background: var(--bg-secondary, #f0fdfa);
   padding: 3px 10px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -1205,7 +1205,7 @@ const faqs = [
 .timeline-content {
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   padding: 16px 20px;
   flex: 1;
 }
@@ -1232,7 +1232,7 @@ const faqs = [
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
   border-left: 3px solid var(--layer-color, #94a3b8);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 16px 20px;
 }
 .layer-badge {
@@ -1242,7 +1242,7 @@ const faqs = [
   text-transform: uppercase;
   letter-spacing: 0.5px;
   padding: 2px 8px;
-  border-radius: 3px;
+  border-radius: var(--radius-control);
   margin-bottom: 6px;
 }
 .layer h4 {
@@ -1267,15 +1267,15 @@ const faqs = [
 .icon-card {
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   padding: 18px;
   text-align: left;
-  transition: all 0.15s;
+  transition: all 150ms;
 }
 .icon-card:hover {
   border-color: var(--primary, #14b8a6);
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px var(--shadow-color, rgba(0,0,0,0.06));
+  box-shadow: var(--shadow-md);
 }
 .icon-card-title {
   font-size: 13px;
@@ -1293,7 +1293,7 @@ const faqs = [
 .stack-table {
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   overflow: hidden;
 }
 .stack-row {
@@ -1309,7 +1309,7 @@ const faqs = [
   color: var(--primary, #14b8a6);
   background: var(--bg-secondary, #f0fdfa);
   padding: 3px 10px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   width: 56px;
   text-align: center;
   flex-shrink: 0;
@@ -1334,7 +1334,7 @@ const faqs = [
 .info-card {
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   padding: 18px 20px;
 }
 .info-card h4 {
@@ -1360,7 +1360,7 @@ const faqs = [
   padding: 14px 18px;
   background: var(--warning-bg);
   border: 1px solid #fde68a;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   margin-bottom: 16px;
   font-size: 13px;
   color: #92400e;
@@ -1380,7 +1380,7 @@ const faqs = [
   padding: 5px 12px;
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   color: var(--text-secondary, #64748b);
 }
 .chip-ok {

@@ -1541,7 +1541,7 @@
     margin-bottom: 16px;
     padding: 10px 14px;
     border: 1px solid var(--warning, #e6a23c);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     background: rgba(230, 162, 60, 0.1);
     color: var(--text-primary);
     font-size: 13px;
@@ -1585,9 +1585,9 @@
     padding: 10px 20px;
     background: var(--bg-tertiary);
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .action-btn:hover {
@@ -1627,9 +1627,9 @@
 
   .config-section {
     background: var(--bg-primary);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     padding: 24px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    box-shadow: var(--shadow-sm);
   }
 
   .section-title {
@@ -1680,9 +1680,9 @@
   .config-select {
     padding: 10px 14px;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 14px;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .config-input:focus,
@@ -1717,8 +1717,8 @@
     align-items: center;
     padding: 16px;
     background: var(--bg-secondary);
-    border-radius: 8px;
-    transition: all 0.2s;
+    border-radius: var(--radius-control);
+    transition: all 150ms;
   }
 
   .feature-item.disabled {
@@ -1766,8 +1766,8 @@
     right: 0;
     bottom: 0;
     background-color: var(--bg-tertiary);
-    transition: 0.3s;
-    border-radius: 26px;
+    transition: 200ms;
+    border-radius: var(--radius-dialog);
   }
 
   .slider:before {
@@ -1778,7 +1778,7 @@
     left: 3px;
     bottom: 3px;
     background-color: white;
-    transition: 0.3s;
+    transition: 200ms;
     border-radius: 50%;
   }
 
@@ -1799,7 +1799,7 @@
   .stat-card {
     padding: 16px;
     background: var(--bg-secondary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .stat-header {
@@ -1848,14 +1848,14 @@
   .stat-bar {
     height: 6px;
     background: var(--border-color);
-    border-radius: 3px;
+    border-radius: var(--radius-control);
     overflow: hidden;
   }
 
   .stat-fill {
     height: 100%;
     background: var(--success);
-    transition: width 0.3s;
+    transition: width 200ms;
   }
 
   .stat-fill.warning {
@@ -1873,7 +1873,7 @@
     margin-top: 16px;
     padding: 12px 16px;
     background: var(--warning-bg);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     color: #92400e;
   }
@@ -1899,15 +1899,15 @@
     background: var(--gradient-primary);
     color: white;
     border: none;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 16px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .save-btn:hover:not(:disabled) {
-    box-shadow: var(--shadow-card);
+    box-shadow: var(--shadow-sm);
   }
 
   .save-btn:disabled {
@@ -1949,11 +1949,11 @@
   .preset-btn {
     padding: 6px 14px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     background: var(--bg-primary);
     font-size: 12px;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .preset-btn:hover:not(:disabled) {
@@ -1972,7 +1972,7 @@
     margin-top: 20px;
     padding: 16px;
     background: var(--bg-secondary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--border-color);
   }
 
@@ -1990,7 +1990,7 @@
     margin-left: auto;
     padding: 4px 8px;
     border: 1px solid var(--border-color);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     background: var(--bg-primary);
     cursor: pointer;
     display: flex;
@@ -2075,11 +2075,11 @@
     gap: 8px;
     padding: 10px 20px;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: var(--bg-primary);
     font-size: 14px;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .backup-btn:hover:not(:disabled) {
@@ -2104,7 +2104,7 @@
 
   .backup-message {
     padding: 12px 16px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 14px;
     margin-bottom: 16px;
   }
@@ -2121,7 +2121,7 @@
 
   .backup-list {
     background: var(--bg-secondary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     padding: 16px;
     margin-top: 16px;
   }
@@ -2152,7 +2152,7 @@
     align-items: center;
     padding: 12px;
     background: var(--bg-primary);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--border-color);
   }
 
@@ -2185,10 +2185,10 @@
     width: 32px;
     height: 32px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     background: var(--bg-primary);
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .action-btn-small:hover {
@@ -2218,7 +2218,7 @@
   .confirm-content {
     background: var(--bg-primary);
     padding: 24px;
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     max-width: 400px;
     text-align: center;
   }
@@ -2243,10 +2243,10 @@
 
   .confirm-btn {
     padding: 10px 24px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 14px;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .confirm-btn.cancel {
@@ -2290,10 +2290,10 @@
     background: var(--primary);
     color: white;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .config-btn:hover:not(:disabled) {
@@ -2304,7 +2304,7 @@
     width: 80px;
     padding: 10px 12px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 14px;
   }
 
@@ -2317,7 +2317,7 @@
     margin-top: 20px;
     padding: 16px;
     background: var(--bg-secondary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--border-color);
   }
 
@@ -2365,7 +2365,7 @@
   .fuse-item {
     padding: 16px;
     background: var(--bg-secondary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--border-color);
   }
 
@@ -2384,7 +2384,7 @@
 
   .fuse-badge {
     padding: 4px 12px;
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     font-size: 12px;
     font-weight: 600;
   }
@@ -2443,11 +2443,11 @@
     gap: 6px;
     padding: 8px 16px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     background: var(--bg-primary);
     font-size: 13px;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .refresh-btn:hover {

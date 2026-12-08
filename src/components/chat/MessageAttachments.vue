@@ -59,7 +59,7 @@ const markFailed = (file, index) => failedImages.add(fileKey(file, index))
 
 <style scoped>
 .message-attachments { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.attachment-image { position: relative; max-width: 200px; margin: 0; overflow: hidden; border: 1px solid var(--control-border); border-radius: 8px; }
+.attachment-image { position: relative; max-width: 200px; margin: 0; overflow: hidden; border: 1px solid var(--control-border); border-radius: var(--radius-control); }
 .attachment-link { display: block; color: inherit; }
 .attachment-img { display: block; width: 200px; height: 150px; object-fit: cover; }
 .attachment-fallback { display: grid; width: 200px; height: 150px; place-items: center; color: var(--content-muted); font-size: 12px; background: var(--surface-subtle); }

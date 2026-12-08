@@ -648,7 +648,7 @@
   [role="menuitem"]:focus-visible {
     outline: 2px solid var(--primary-500, #3b82f6);
     outline-offset: 2px;
-    box-shadow: 0 0 0 4px var(--primary-100, var(--color-primary-200));
+    box-shadow: none;
   }
 
   input:focus-visible,
@@ -656,7 +656,7 @@
   select:focus-visible {
     outline: 2px solid var(--primary-500, #3b82f6);
     outline-offset: 0;
-    box-shadow: 0 0 0 4px var(--primary-100, var(--color-primary-200));
+    box-shadow: none;
   }
 
   .collapsed .toolkit-menu,
@@ -773,7 +773,7 @@
     object-fit: cover;
     flex-shrink: 0;
     transition: all var(--transition-base);
-    box-shadow: var(--shadow-xs);
+    box-shadow: var(--shadow-sm);
     border: 1px solid var(--border-color);
   }
 
@@ -884,11 +884,11 @@
     background: var(--gradient-primary) !important;
     color: white !important;
     border: none !important;
-    border-radius: 10px !important;
+    border-radius: var(--radius-card) !important;
     padding: 10px 14px !important;
     margin-bottom: var(--spacing-md) !important;
     cursor: pointer !important;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1) !important;
+    transition: all 150ms ease !important;
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
@@ -896,7 +896,7 @@
     font-size: 14px !important;
     font-weight: 600 !important;
     letter-spacing: 0.3px !important;
-    box-shadow: 0 4px 15px color-mix(in srgb, var(--primary) 30%, transparent) !important;
+    box-shadow: var(--shadow-md) !important;
     position: relative !important;
     overflow: hidden !important;
     z-index: 1 !important;
@@ -915,7 +915,7 @@
       rgba(255, 255, 255, 0.25) 50%,
       transparent 70%
     );
-    transition: left 0.6s ease;
+    transition: left 300ms ease;
     z-index: -1;
   }
 
@@ -925,7 +925,7 @@
 
   #newSpeak:hover {
     transform: translateY(-2px) scale(1.02);
-    box-shadow: 0 6px 20px color-mix(in srgb, var(--primary) 40%, transparent);
+    box-shadow: var(--shadow-md);
   }
 
   #newSpeak:active {
@@ -941,8 +941,8 @@
     width: 20px;
     height: 20px;
     background: rgba(255, 255, 255, 0.2);
-    border-radius: 5px;
-    transition: all 0.3s;
+    border-radius: var(--radius-control);
+    transition: all 200ms;
   }
 
   #newSpeak:hover .icon {
@@ -952,7 +952,7 @@
 
   .collapsed #newSpeak {
     padding: 14px;
-    border-radius: 12px;
+    border-radius: var(--radius-card);
   }
 
   .collapsed #newSpeak span:not(.icon) {
@@ -963,11 +963,11 @@
     background: var(--surface-raised);
     color: var(--content-primary);
     border: 1.5px solid var(--control-border);
-    border-radius: 10px;
+    border-radius: var(--radius-card);
     padding: 10px 14px;
     margin-bottom: var(--spacing-md);
     cursor: pointer;
-    transition: background 0.3s cubic-bezier(0.4, 0, 0.2, 1), color 0.3s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.3s cubic-bezier(0.4, 0, 0.2, 1), transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: background 150ms ease, color 150ms ease, border-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -976,15 +976,14 @@
     font-weight: 600;
     position: relative;
     overflow: hidden;
-    box-shadow: 0 2px 8px var(--shadow-color);
+    box-shadow: var(--shadow-sm);
   }
 
   #toolkit:hover {
     background: color-mix(in srgb, var(--accent-primary) 14%, var(--surface-raised));
     border-color: var(--accent-primary);
     color: var(--accent-primary);
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px color-mix(in srgb, var(--accent-primary) 22%, transparent);
+    box-shadow: var(--shadow-md);
   }
 
   #toolkit:active {
@@ -992,7 +991,7 @@
   }
 
   #toolkit .icon-svg {
-    transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: transform 150ms ease;
   }
 
   #toolkit:hover .icon-svg {
@@ -1001,7 +1000,7 @@
 
   .collapsed #toolkit {
     padding: 14px;
-    border-radius: 12px;
+    border-radius: var(--radius-card);
   }
 
   .collapsed #toolkit span:not(.icon) {
@@ -1015,13 +1014,13 @@
     background: var(--surface-raised);
     backdrop-filter: blur(10px);
     border: 1px solid var(--control-border);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     margin-bottom: var(--spacing-md);
     padding: 6px;
     box-shadow:
       0 10px 30px var(--shadow-color),
       0 2px 8px var(--shadow-color);
-    animation: menuSlideDown 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    animation: menuSlideDown 200ms ease-out;
     position: relative;
     z-index: 100;
     pointer-events: auto;
@@ -1041,7 +1040,7 @@
 
   .toolkit-menu::-webkit-scrollbar-thumb {
     background: color-mix(in srgb, var(--content-muted) 70%, transparent);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
   }
 
   .toolkit-guest-hint {
@@ -1052,7 +1051,7 @@
     color: var(--content-muted);
     background: var(--bg-secondary);
     border: 1px dashed var(--control-border);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .toolkit-group + .toolkit-group {
@@ -1098,8 +1097,8 @@
     padding: 9px 12px;
     min-height: 36px;
     cursor: pointer;
-    transition: all 0.2s ease;
-    border-radius: 8px;
+    transition: all 150ms ease;
+    border-radius: var(--radius-control);
     border: 1px solid transparent;
     position: relative;
     margin-bottom: 3px;
@@ -1114,7 +1113,7 @@
     background: linear-gradient(135deg, rgba(20, 184, 166, 0.08) 0%, rgba(13, 148, 136, 0.04) 100%);
     border-color: rgba(20, 184, 166, 0.2);
     transform: translateX(4px) scale(1.01);
-    box-shadow: 0 2px 8px rgba(20, 184, 166, 0.1);
+    box-shadow: var(--shadow-sm);
   }
 
   .toolkit-item:active {
@@ -1139,7 +1138,7 @@
     font-size: 14px;
     color: var(--content-primary);
     font-weight: 500;
-    transition: color 0.2s;
+    transition: color 150ms;
   }
 
   .toolkit-item:hover span:not(.tool-icon) {
@@ -1152,7 +1151,7 @@
     height: 18px;
     flex-shrink: 0;
     color: var(--content-secondary);
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
   }
 
   .toolkit-item:hover .tool-icon-svg {
@@ -1163,17 +1162,17 @@
   .tool-image {
     width: 28px;
     height: 28px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     object-fit: cover;
     flex-shrink: 0;
-    transition: all 0.2s ease;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    transition: all 150ms ease;
+    box-shadow: var(--shadow-sm);
     border: 2px solid white;
   }
 
   .toolkit-item:hover .tool-image {
     transform: scale(1.1) rotate(3deg);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    box-shadow: var(--shadow-md);
   }
 
   /* ========================================
@@ -1186,7 +1185,7 @@
     padding: var(--spacing-md);
     margin-bottom: var(--spacing-md);
     box-shadow: var(--shadow-md);
-    animation: searchSlideDown 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+    animation: searchSlideDown 150ms ease-out;
   }
 
   @keyframes searchSlideDown {
@@ -1220,7 +1219,7 @@
   .search-input:focus {
     border-color: var(--primary-500);
     background: var(--bg-primary);
-    box-shadow: 0 0 0 3px var(--primary-100);
+    box-shadow: none;
   }
 
   .search-actions {
@@ -1432,9 +1431,9 @@
     background: linear-gradient(180deg, var(--color-warning-50, #fef3c7) 0%, var(--color-warning-100, #fde68a) 100%);
     color: var(--text-primary);
     padding: 0 4px;
-    border-radius: 3px;
+    border-radius: var(--radius-control);
     font-weight: 700;
-    box-shadow: 0 1px 2px rgba(245, 158, 11, 0.15);
+    box-shadow: var(--shadow-sm);
   }
 
   .empty-state {
@@ -1453,7 +1452,7 @@
     width: 100%;
     padding: 10px 12px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     outline: none;
     transition: var(--transition);
@@ -1464,7 +1463,7 @@
   .search-input:focus {
     border-color: var(--primary-500);
     background: var(--bg-primary);
-    box-shadow: 0 0 0 3px var(--primary-100);
+    box-shadow: none;
   }
 
   .search-hint {
@@ -1485,7 +1484,7 @@
     background: var(--bg-primary);
     color: var(--text-primary);
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
@@ -1506,7 +1505,7 @@
     background: var(--bg-tertiary);
     color: var(--text-secondary);
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
@@ -1526,7 +1525,7 @@
     background: transparent;
     color: var(--text-secondary);
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 12px;
     font-weight: 500;
     cursor: pointer;
@@ -1639,7 +1638,7 @@
     background: var(--color-warning-50, #fef3c7);
     color: var(--text-primary);
     padding: 0 3px;
-    border-radius: 2px;
+    border-radius: var(--radius-control);
     font-weight: 700;
   }
 
@@ -1735,7 +1734,7 @@
     background: var(--color-warning-200, #fef08a);
     color: var(--text-primary);
     padding: 0 2px;
-    border-radius: 2px;
+    border-radius: var(--radius-control);
     font-weight: 600;
   }
 
@@ -1781,7 +1780,7 @@
     font-weight: 600;
     width: 100%;
     justify-content: center;
-    box-shadow: 0 2px 8px rgba(16, 185, 129, 0.24);
+    box-shadow: var(--shadow-sm);
     position: relative;
     overflow: hidden;
   }
@@ -1799,7 +1798,7 @@
       rgba(255, 255, 255, 0.25) 50%,
       transparent 100%
     );
-    transition: left 0.5s ease;
+    transition: left 200ms ease;
   }
 
   .login-btn:hover::before {
@@ -1809,7 +1808,7 @@
   .login-btn:hover {
     background: linear-gradient(135deg, var(--success-hover) 0%, var(--success-hover) 100%);
     transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.32);
+    box-shadow: var(--shadow-md);
   }
 
   .login-btn:active {
@@ -1844,7 +1843,7 @@
     font-size: 14px;
     font-weight: 700;
     flex-shrink: 0;
-    box-shadow: var(--shadow-card);
+    box-shadow: var(--shadow-sm);
     border: 2px solid white;
   }
 
@@ -1901,7 +1900,7 @@
     align-items: center;
     justify-content: center;
     z-index: 1000;
-    animation: modalFadeIn 0.3s ease;
+    animation: modalFadeIn 200ms ease;
   }
 
   @keyframes modalFadeIn {
@@ -2018,7 +2017,7 @@
     width: 20px;
     height: 20px;
     color: var(--slate-400);
-    transition: color 0.3s ease;
+    transition: color 200ms ease;
     z-index: 1;
     pointer-events: none;
   }
@@ -2032,9 +2031,9 @@
     width: 100%;
     padding: 16px 16px 16px 48px;
     border: 2px solid var(--border-color);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     font-size: 15px;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
     background: var(--bg-secondary);
     color: var(--text-primary);
   }
@@ -2043,7 +2042,7 @@
     outline: none;
     border-color: var(--color-primary-500);
     background: var(--bg-secondary);
-    box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.15);
+    box-shadow: none;
   }
 
   .input-group.focused .input-icon {
@@ -2058,7 +2057,7 @@
     font-size: 15px;
     color: var(--slate-400);
     pointer-events: none;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
     background: transparent;
     padding: 0 4px;
   }
@@ -2098,11 +2097,11 @@
     width: 18px;
     height: 18px;
     border: 2px solid var(--slate-300);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
   }
 
   .remember-me input:checked + .checkmark {
@@ -2123,7 +2122,7 @@
     font-size: 14px;
     color: var(--primary);
     text-decoration: none;
-    transition: color 0.2s ease;
+    transition: color 150ms ease;
   }
 
   .forgot-link:hover {
@@ -2141,9 +2140,9 @@
     margin: 0 0 20px 0;
     padding: 12px 16px;
     background: linear-gradient(90deg, var(--color-danger-50, #fef2f2) 0%, var(--color-danger-50, #fff5f5) 100%);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     border-left: 4px solid var(--danger-hover);
-    animation: errorShake 0.4s ease;
+    animation: errorShake 200ms ease;
   }
 
   .login-form .error-message svg {
@@ -2180,11 +2179,11 @@
     background: var(--slate-100);
     color: var(--slate-600);
     border: none;
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     font-size: 15px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
   }
 
   .btn-cancel:hover {
@@ -2198,17 +2197,17 @@
     background: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 100%);
     color: white;
     border: none;
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     font-size: 15px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.3s ease;
-    box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+    transition: all 200ms ease;
+    box-shadow: var(--shadow-md);
   }
 
   .btn-login:hover:not(:disabled) {
     transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(102, 126, 234, 0.5);
+    box-shadow: var(--shadow-md);
   }
 
   .btn-login:disabled {
@@ -2275,12 +2274,12 @@
     gap: 8px;
     padding: 12px 16px;
     border: 2px solid var(--slate-200);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     background: var(--bg-primary);
     font-size: 14px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
   }
 
   .btn-social svg {
@@ -2328,13 +2327,13 @@
     font-weight: 600;
     width: 100%;
     justify-content: center;
-    box-shadow: 0 2px 4px rgba(16, 185, 129, 0.2);
+    box-shadow: var(--shadow-sm);
   }
 
   .login-btn:hover {
     background: linear-gradient(135deg, var(--success-hover), var(--success-hover));
     transform: translateY(-1px);
-    box-shadow: 0 4px 8px rgba(16, 185, 129, 0.3);
+    box-shadow: var(--shadow-sm);
   }
 
   .user-info {
@@ -2359,7 +2358,7 @@
     font-size: 14px;
     font-weight: 700;
     flex-shrink: 0;
-    box-shadow: var(--shadow-card);
+    box-shadow: var(--shadow-sm);
   }
 
   .user-details {
@@ -2411,7 +2410,7 @@
 
   #history::-webkit-scrollbar-thumb {
     background: linear-gradient(180deg, var(--slate-300) 0%, var(--slate-400) 100%);
-    border-radius: 3px;
+    border-radius: var(--radius-control);
     transition: background var(--transition-base);
   }
 

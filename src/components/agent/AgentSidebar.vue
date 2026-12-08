@@ -238,9 +238,9 @@ function getFileName(filePath) {
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   cursor: pointer;
-  transition: all 0.15s;
+  transition: all 150ms;
 }
 .section-btn:hover { background: var(--surface-subtle); color: var(--accent-primary); }
 .file-count {
@@ -248,7 +248,7 @@ function getFileName(filePath) {
   color: var(--content-muted);
   background: var(--surface-subtle);
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 .skills-section { max-height: 180px; overflow-y: auto; border-top: 1px solid var(--border-color); }
 .skill-item { display: flex; justify-content: space-between; gap: 8px; padding: 7px 16px; font-size: 12px; }
@@ -260,7 +260,7 @@ function getFileName(filePath) {
   margin: 4px 12px 8px;
   padding: 5px 8px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-secondary);
   font-size: 12px;
@@ -278,7 +278,7 @@ function getFileName(filePath) {
   align-items: center;
   padding: 10px 16px;
   cursor: pointer;
-  transition: background 0.15s;
+  transition: background 150ms;
   gap: 8px;
 }
 .session-item:hover { background: var(--surface-subtle); }
@@ -322,10 +322,10 @@ function getFileName(filePath) {
   border: none;
   background: transparent;
   color: var(--text-tertiary);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   opacity: 0;
-  transition: all 0.15s;
+  transition: all 150ms;
 }
 .session-item:hover .session-delete { opacity: 1; }
 .session-delete:hover { background: color-mix(in srgb, var(--danger), transparent 90%); color: var(--danger); }
@@ -345,12 +345,12 @@ function getFileName(filePath) {
   width: 100%;
   padding: 6px 8px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   background: var(--bg-primary);
   color: var(--text-primary);
   outline: none;
-  transition: border-color 0.15s;
+  transition: border-color 150ms;
 }
 .file-search:focus { border-color: var(--primary); }
 .file-tree {
@@ -401,7 +401,7 @@ function getFileName(filePath) {
   width: 100%;
   font-size: 12px;
   color: var(--text-secondary);
-  transition: background 0.15s;
+  transition: background 150ms;
   border: none;
   background: transparent;
   text-align: left;

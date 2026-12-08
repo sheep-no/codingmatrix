@@ -466,7 +466,7 @@ onMounted(async () => {
   gap: 6px;
   padding: 6px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-tertiary);
   color: var(--text-primary);
   cursor: pointer;
@@ -515,7 +515,7 @@ onMounted(async () => {
   gap: 6px;
   padding: 6px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-tertiary);
   color: var(--text-primary);
   cursor: pointer;
@@ -540,7 +540,7 @@ onMounted(async () => {
 .config-panel {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   padding: 24px;
   display: flex;
   flex-direction: column;
@@ -563,7 +563,7 @@ onMounted(async () => {
 .form-group textarea {
   padding: 10px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-tertiary);
   color: var(--text-primary);
   font-size: 14px;
@@ -578,7 +578,7 @@ onMounted(async () => {
   gap: 8px;
   padding: 12px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--accent-color);
   color: white;
   font-size: 14px;
@@ -597,7 +597,7 @@ onMounted(async () => {
   border: 2px solid rgba(255, 255, 255, 0.3);
   border-top-color: white;
   border-radius: 50%;
-  animation: spin 0.6s linear infinite;
+  animation: spin 300ms linear infinite;
 }
 
 @keyframes spin {
@@ -618,7 +618,7 @@ onMounted(async () => {
 .node-item {
   padding: 10px;
   background: var(--bg-tertiary);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   margin-bottom: 8px;
 }
 
@@ -634,7 +634,7 @@ onMounted(async () => {
   padding: 2px 6px;
   background: var(--accent-color);
   color: white;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 .node-name {
@@ -664,7 +664,7 @@ onMounted(async () => {
 .canvas-node-status {
   font-size: 12px;
   padding: 2px 8px;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   margin-left: auto;
   white-space: nowrap;
 }
@@ -707,7 +707,7 @@ onMounted(async () => {
 .preview-panel {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   padding: 24px;
   overflow-y: auto;
   min-width: 0;
@@ -748,7 +748,7 @@ onMounted(async () => {
 .canvas-node {
   background: var(--bg-tertiary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 16px;
 }
 
@@ -758,7 +758,7 @@ onMounted(async () => {
   padding: 2px 8px;
   background: var(--accent-color);
   color: white;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   margin-bottom: 8px;
 }
 
@@ -780,7 +780,7 @@ onMounted(async () => {
 .node-output {
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   padding: 12px;
 }
 

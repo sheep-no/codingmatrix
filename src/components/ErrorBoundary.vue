@@ -69,7 +69,7 @@
     min-height: 200px;
     padding: 2rem;
     background: var(--color-bg-tertiary, #f5f5f5);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--color-border, #e0e0e0);
   }
 
@@ -99,7 +99,7 @@
     word-break: break-word;
     background: var(--color-bg-secondary, #fff);
     padding: 0.75rem;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-family: monospace;
   }
 
@@ -113,10 +113,10 @@
   .refresh-btn {
     padding: 0.5rem 1.25rem;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 0.875rem;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .retry-btn {

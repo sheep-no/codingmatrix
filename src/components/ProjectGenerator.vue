@@ -1319,13 +1319,13 @@
 
   .project-generator-modal {
     background: var(--bg-primary);
-    border-radius: 16px;
+    border-radius: var(--radius-dialog);
     width: 100%;
     max-width: 880px;
     max-height: 92vh;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 25px 80px rgba(0, 0, 0, 0.35);
+    box-shadow: var(--shadow-md);
     overflow: hidden;
   }
 
@@ -1348,7 +1348,7 @@
     width: 44px;
     height: 44px;
     background: rgba(255, 255, 255, 0.2);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1382,8 +1382,8 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 10px;
-    transition: all 0.2s;
+    border-radius: var(--radius-card);
+    transition: all 150ms;
   }
 
   .close-btn:hover {
@@ -1404,7 +1404,7 @@
 
   .progress-overview {
     background: var(--bg-secondary);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     padding: 18px 20px;
     border: 1px solid var(--border-color);
   }
@@ -1469,15 +1469,15 @@
     flex: 1;
     height: 8px;
     background: var(--border-color);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     overflow: hidden;
   }
 
   .progress-fill {
     height: 100%;
     background: linear-gradient(90deg, var(--primary) 0%, var(--primary-hover) 50%, var(--primary) 100%);
-    border-radius: 4px;
-    transition: width 0.4s ease;
+    border-radius: var(--radius-control);
+    transition: width 200ms ease;
     background-size: 200% 100%;
     animation: shimmer 2s linear infinite;
   }
@@ -1506,10 +1506,10 @@
     align-items: center;
     gap: 6px;
     padding: 6px 12px;
-    border-radius: 20px;
+    border-radius: var(--radius-dialog);
     font-size: 12px;
     font-weight: 500;
-    transition: all 0.3s;
+    transition: all 200ms;
     background: var(--bg-tertiary);
     color: var(--text-tertiary);
   }
@@ -1560,7 +1560,7 @@
   .generation-logs {
     flex: 1;
     background: var(--bg-primary);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     padding: 16px;
     max-height: 380px;
     overflow-y: auto;
@@ -1577,7 +1577,7 @@
   .thinking-log-details {
     background: rgba(139, 92, 246, 0.1);
     border: 1px solid rgba(139, 92, 246, 0.2);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     overflow: hidden;
   }
 
@@ -1610,7 +1610,7 @@
   .chevron-icon {
     width: 14px;
     height: 14px;
-    transition: transform 0.2s;
+    transition: transform 150ms;
   }
 
   .thinking-log-content {
@@ -1628,7 +1628,7 @@
     background: rgba(139, 92, 246, 0.2);
     color: var(--color-primary-300);
     padding: 1px 4px;
-    border-radius: 3px;
+    border-radius: var(--radius-control);
     font-size: 12px;
   }
 
@@ -1710,7 +1710,7 @@
 
   .saved-projects-section {
     background: var(--bg-secondary);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     padding: 16px;
     border: 1px solid var(--border-color);
   }
@@ -1733,7 +1733,7 @@
     color: var(--text-tertiary);
     font-size: 12px;
     padding: 2px 8px;
-    border-radius: 10px;
+    border-radius: var(--radius-card);
   }
 
   .btn-small {
@@ -1741,11 +1741,11 @@
     padding: 4px 10px;
     font-size: 12px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     background: var(--bg-primary);
     color: var(--text-tertiary);
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .btn-small:hover {
@@ -1764,22 +1764,22 @@
     gap: 12px;
     padding: 10px 12px;
     background: var(--bg-primary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--border-color);
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .saved-project-item:hover {
     border-color: var(--primary);
-    box-shadow: 0 2px 8px rgba(13, 148, 136, 0.1);
+    box-shadow: var(--shadow-sm);
   }
 
   .project-icon {
     width: 36px;
     height: 36px;
     background: var(--color-primary-50);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1816,11 +1816,11 @@
     background: transparent;
     color: var(--text-tertiary);
     cursor: pointer;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .btn-delete:hover {
@@ -1858,10 +1858,10 @@
   .form-input {
     padding: 12px 14px;
     border: 2px solid var(--border-color);
-    border-radius: 10px;
+    border-radius: var(--radius-card);
     font-size: 14px;
     font-family: inherit;
-    transition: all 0.2s;
+    transition: all 150ms;
     resize: vertical;
     background: var(--bg-primary);
   }
@@ -1870,7 +1870,7 @@
   .form-input:focus {
     outline: none;
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.1);
+    box-shadow: none;
   }
 
   .form-textarea {
@@ -1884,7 +1884,7 @@
     padding: 12px 14px;
     background: var(--color-primary-50);
     border-left: 3px solid var(--primary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .form-info svg {
@@ -1942,12 +1942,12 @@
     align-items: center;
     gap: 8px;
     padding: 10px 20px;
-    border-radius: 10px;
+    border-radius: var(--radius-card);
     font-weight: 600;
     font-size: 14px;
     cursor: pointer;
     border: none;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .btn svg {
@@ -1963,7 +1963,7 @@
   .btn-primary:hover:not(:disabled) {
     opacity: 0.9;
     transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(13, 148, 136, 0.3);
+    box-shadow: var(--shadow-md);
   }
 
   .btn-primary:disabled {
@@ -2046,7 +2046,7 @@
   .knowledge-panel {
     margin: 16px 28px;
     background: var(--bg-secondary);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     border: 1px solid var(--border-color);
     overflow: hidden;
   }
@@ -2078,7 +2078,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .close-panel:hover {
@@ -2199,7 +2199,7 @@
     justify-content: space-between;
     align-items: center;
     padding: 10px 12px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--border-color);
     margin-bottom: 8px;
   }
@@ -2236,7 +2236,7 @@
     margin: 8px;
     padding: 12px;
     background: var(--bg-primary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .diff-view h4 {
@@ -2272,7 +2272,7 @@
   .knowledge-input {
     padding: 8px 12px;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     font-family: inherit;
     resize: vertical;
@@ -2281,7 +2281,7 @@
   .knowledge-category {
     padding: 8px 12px;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 13px;
   }
 
@@ -2295,7 +2295,7 @@
     flex: 1;
     padding: 8px 12px;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 13px;
   }
 
@@ -2308,7 +2308,7 @@
   .knowledge-result {
     padding: 8px 12px;
     background: var(--color-primary-50);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .knowledge-result p {
@@ -2330,7 +2330,7 @@
   .knowledge-item {
     padding: 8px 12px;
     background: var(--bg-secondary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .knowledge-item p {
@@ -2343,7 +2343,7 @@
     background: var(--border-color);
     color: var(--text-tertiary);
     padding: 2px 8px;
-    border-radius: 10px;
+    border-radius: var(--radius-card);
   }
 
   /* 小按钮 */
@@ -2351,7 +2351,7 @@
     padding: 4px 10px;
     font-size: 12px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     background: var(--bg-primary);
     color: var(--text-tertiary);
     cursor: pointer;
@@ -2381,7 +2381,7 @@
 
   .conversation-item {
     padding: 12px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: var(--bg-secondary);
   }
 

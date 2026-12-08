@@ -148,10 +148,10 @@ watch(() => props.prompt, () => autoResize())
   gap: 8px;
   padding: 12px;
   border: 1px solid var(--control-border);
-  border-radius: 16px;
+  border-radius: var(--radius-dialog);
   background: var(--surface-subtle);
 }
-.input-row:focus-within { border-color: var(--control-border-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 8%, transparent); }
+.input-row:focus-within { border-color: var(--control-border-focus); box-shadow: none; }
 .input-left {
   flex-shrink: 0;
   grid-column: 1 / -1;
@@ -160,13 +160,13 @@ watch(() => props.prompt, () => autoResize())
   max-width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--control-border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   background: var(--surface-subtle);
   color: var(--content-primary);
   cursor: pointer;
   outline: none;
-  transition: border-color 0.15s;
+  transition: border-color 150ms;
 }
 .model-select:focus { border-color: var(--control-border-focus); }
 .input-center {
@@ -177,7 +177,7 @@ watch(() => props.prompt, () => autoResize())
   width: 100%;
   padding: 8px 2px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   font-size: 15px;
   font-family: inherit;
   line-height: 1.5;
@@ -185,7 +185,7 @@ watch(() => props.prompt, () => autoResize())
   color: var(--content-primary);
   resize: none;
   outline: none;
-  transition: border-color 0.15s;
+  transition: border-color 150ms;
   min-height: 42px;
   max-height: 120px;
 }
@@ -201,7 +201,7 @@ watch(() => props.prompt, () => autoResize())
   width: 42px;
   height: 42px;
   border: none;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   cursor: pointer;
   transition: all var(--motion-fast);
 }
@@ -233,7 +233,7 @@ watch(() => props.prompt, () => autoResize())
 .action-btn {
   padding: 2px 8px;
   border: 1px solid var(--control-border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   background: transparent;
   color: var(--content-secondary);

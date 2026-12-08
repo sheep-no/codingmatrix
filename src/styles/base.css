@@ -155,7 +155,7 @@ button:disabled,
 }
 
 .theme-light .admin-panel .overview-card:hover {
-  box-shadow: 0 20px 50px var(--admin-shadow-md);
+  box-shadow: var(--shadow-md);
 }
 
 .theme-light .admin-panel .overview-card::after {
@@ -168,8 +168,10 @@ button:disabled,
   *::after {
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
+    animation-delay: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
   }
 }
 
@@ -359,7 +361,7 @@ button:disabled,
 
 /* Shadow */
 .shadow-xs {
-  box-shadow: var(--shadow-xs);
+  box-shadow: var(--shadow-sm);
 }
 .shadow-sm {
   box-shadow: var(--shadow-sm);
@@ -368,10 +370,10 @@ button:disabled,
   box-shadow: var(--shadow-md);
 }
 .shadow-lg {
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-md);
 }
 .shadow-xl {
-  box-shadow: var(--shadow-xl);
+  box-shadow: var(--shadow-md);
 }
 
 /* Position */
@@ -449,7 +451,7 @@ button:disabled,
   box-shadow: var(--shadow-md);
 }
 .hover-shadow-lg:hover {
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-md);
 }
 
 /* Focus Effects */
@@ -458,7 +460,7 @@ button:disabled,
 }
 .focus-ring:focus {
   outline: none;
-  box-shadow: 0 0 0 3px var(--color-blue-200);
+  box-shadow: none;
 }
 
 /* Disabled State */
@@ -569,19 +571,19 @@ button:disabled,
    ======================================== */
 
 .animate-fade-in {
-  animation: fadeIn 0.25s ease;
+  animation: fadeIn 150ms ease;
 }
 .animate-fade-out {
-  animation: fadeOut 0.25s ease;
+  animation: fadeOut 150ms ease;
 }
 .animate-slide-down {
-  animation: slideDown 0.3s ease;
+  animation: slideDown 200ms ease;
 }
 .animate-slide-up {
-  animation: slideUp 0.3s ease;
+  animation: slideUp 200ms ease;
 }
 .animate-scale-in {
-  animation: scaleIn 0.25s ease;
+  animation: scaleIn 150ms ease;
 }
 .animate-pulse {
   animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
@@ -642,7 +644,7 @@ button:disabled,
   font-weight: 500;
   line-height: 1.5;
   border: 1px solid transparent;
-  border-radius: var(--radius-md, 8px);
+  border-radius: var(--radius-md, var(--radius-control));
   cursor: pointer;
   transition: all var(--transition-base, 200ms cubic-bezier(0.4, 0, 0.2, 1));
   user-select: none;
@@ -675,15 +677,15 @@ button:disabled,
     linear-gradient(135deg, var(--color-primary-600) 0%, var(--color-primary-500) 100%)
   );
   color: #ffffff;
-  box-shadow: var(--shadow-sm, 0 1px 3px 0 rgba(0, 0, 0, 0.1));
+  box-shadow: var(--shadow-sm);
 }
 
 .btn-primary:hover:not(:disabled) {
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-sm);
 }
 
 .btn-primary:active:not(:disabled) {
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-sm);
 }
 
 .btn-secondary {
@@ -703,7 +705,7 @@ button:disabled,
 }
 
 .btn-success:hover:not(:disabled) {
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-sm);
 }
 
 .btn-warning {
@@ -712,7 +714,7 @@ button:disabled,
 }
 
 .btn-warning:hover:not(:disabled) {
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-sm);
 }
 
 .btn-danger {
@@ -721,7 +723,7 @@ button:disabled,
 }
 
 .btn-danger:hover:not(:disabled) {
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-sm);
 }
 
 .btn-ghost {

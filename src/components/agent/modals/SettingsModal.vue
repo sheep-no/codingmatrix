@@ -76,16 +76,16 @@ watch(() => props.modelValue, (open) => {
 <style scoped>
 .settings-modal { max-width: 900px; }
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
-.setting-item { background: var(--bg-tertiary); padding: 10px; border-radius: 8px; }
+.setting-item { background: var(--bg-tertiary); padding: 10px; border-radius: var(--radius-control); }
 .setting-item label { display: block; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
 .toggle-item { display: flex; align-items: center; justify-content: space-between; }
 .limit-value { font-size: 16px; font-weight: 700; color: var(--text-primary); }
-.btn { padding: 8px 16px; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 600; }
+.btn { padding: 8px 16px; border: none; border-radius: var(--radius-control); cursor: pointer; font-size: 14px; font-weight: 600; }
 .btn-outline { background: transparent; border: 1px solid var(--border-color); color: var(--text-primary); }
 .btn-sm { padding: 4px 10px; font-size: 12px; }
 .btn-danger { background: var(--danger); color: white; }
 .btn-primary { background: var(--primary); color: white; }
-.api-key-hint { background: var(--bg-tertiary); padding: 12px; border-radius: 8px; border-left: 3px solid var(--warning); }
+.api-key-hint { background: var(--bg-tertiary); padding: 12px; border-radius: var(--radius-control); border-left: 3px solid var(--warning); }
 .api-key-hint p { margin: 0 0 8px 0; font-size: 12px; color: var(--text-secondary); }
 .api-key-hint-ok { border-left-color: var(--success, var(--status-success)); }
 </style>

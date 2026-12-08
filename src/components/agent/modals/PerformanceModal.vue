@@ -34,7 +34,7 @@ defineEmits(['update:modelValue'])
 <style scoped>
 .perf-modal { max-width: 900px; }
 .perf-stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
-.perf-stat-card { background: var(--bg-tertiary); padding: 12px; border-radius: 8px; }
+.perf-stat-card { background: var(--bg-tertiary); padding: 12px; border-radius: var(--radius-control); }
 .perf-stat-label { font-size: 12px; color: var(--text-secondary); }
 .perf-stat-value { font-size: 18px; font-weight: 700; margin-top: 4px; }
 .perf-error { color: var(--danger); }
@@ -42,7 +42,7 @@ defineEmits(['update:modelValue'])
 .perf-stage-section { margin-top: 16px; }
 .perf-stage-section h4 { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 .perf-stages-list { display: flex; flex-direction: column; gap: 6px; }
-.perf-stage-item { display: flex; align-items: center; gap: 12px; padding: 8px; background: var(--bg-tertiary); border-radius: 6px; font-size: 13px; }
-.perf-stage-bar { flex: 1; height: 4px; background: var(--bg-primary); border-radius: 2px; }
-.perf-stage-fill { height: 100%; background: var(--primary); border-radius: 2px; }
+.perf-stage-item { display: flex; align-items: center; gap: 12px; padding: 8px; background: var(--bg-tertiary); border-radius: var(--radius-control); font-size: 13px; }
+.perf-stage-bar { flex: 1; height: 4px; background: var(--bg-primary); border-radius: var(--radius-control); }
+.perf-stage-fill { height: 100%; background: var(--primary); border-radius: var(--radius-control); }
 </style>

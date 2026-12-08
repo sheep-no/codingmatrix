@@ -1601,7 +1601,7 @@
     margin: 0 auto 10px;
     padding: 10px 12px;
     border: 1px solid var(--color-danger-200, #fecaca);
-    border-radius: 10px;
+    border-radius: var(--radius-card);
     background: var(--color-danger-50, #fef2f2);
     color: var(--color-danger-600, #dc2626);
     font-size: 13px;
@@ -1634,7 +1634,7 @@
     flex-shrink: 0;
     padding: 6px 12px;
     border: 1px solid currentColor;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: transparent;
     color: inherit;
     font-size: 13px;
@@ -1707,7 +1707,7 @@
       width: min(86vw, 340px);
       transform: translateX(-105%);
       transition: transform var(--motion-base);
-      box-shadow: var(--shadow-xl);
+      box-shadow: var(--shadow-md);
       overflow-y: auto;
       overscroll-behavior: contain;
       -webkit-overflow-scrolling: touch;

@@ -692,7 +692,7 @@
     margin: 8px 16px 0;
     background: var(--bg-secondary);
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     max-height: 200px;
     overflow-y: auto;
   }
@@ -732,9 +732,9 @@
     align-items: center;
     gap: 8px;
     padding: 8px 10px;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
-    transition: background 0.15s ease;
+    transition: background 150ms ease;
   }
 
   .association-item:hover {
@@ -751,7 +751,7 @@
     padding: 2px 6px;
     background: var(--accent-blue);
     color: #fff;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     white-space: nowrap;
   }
 
@@ -779,7 +779,7 @@
   .collapse-btn:focus-visible {
     outline: 2px solid var(--color-primary-600);
     outline-offset: 2px;
-    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.15);
+    box-shadow: none;
   }
 
   .config-checkbox:focus-visible {
@@ -794,7 +794,7 @@
     padding: 14px 16px 12px;
     border: 1px solid var(--control-border);
     border-radius: var(--radius-dialog);
-    box-shadow: var(--shadow-card);
+    box-shadow: var(--shadow-sm);
     backdrop-filter: blur(12px);
     display: flex;
     flex-direction: column;
@@ -835,7 +835,7 @@
     transition: background var(--motion-fast), color var(--motion-fast), border-color var(--motion-fast);
     position: relative;
     z-index: 10;
-    box-shadow: var(--shadow-card);
+    box-shadow: var(--shadow-sm);
   }
 
   .expand-btn svg {
@@ -944,7 +944,7 @@
     min-height: 36px;
     padding: 4px 12px 4px 10px;
     border: 1px solid var(--control-border);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: color-mix(in srgb, var(--bg-primary) 70%, transparent);
     cursor: pointer;
     transition: border-color var(--motion-fast), background var(--motion-fast), color var(--motion-fast);
@@ -1037,12 +1037,12 @@
     max-height: 180px;
     padding: 10px 4px 6px;
     border: 0;
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     font-size: 15px;
     font-family: inherit;
     line-height: 1.5;
     outline: none;
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
     background: transparent;
     color: var(--text-primary);
     box-shadow: none;
@@ -1198,7 +1198,7 @@
     height: 40px;
     background: var(--bg-tertiary);
     border: none;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -1228,7 +1228,7 @@
     height: 40px;
     background: var(--bg-tertiary);
     border: none;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -1330,7 +1330,7 @@
       border: 1px solid var(--control-border);
       border-radius: var(--radius-dialog);
       background: var(--bg-primary);
-      box-shadow: var(--shadow-overlay);
+      box-shadow: var(--shadow-md);
     }
 
     .config-toggle {

@@ -373,7 +373,7 @@ onMounted(async () => {
 .loading-spinner {
   width: 16px; height: 16px; border: 2px solid var(--border-color);
   border-top-color: var(--primary); border-radius: 50%;
-  animation: spin 0.6s linear infinite;
+  animation: spin 300ms linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -385,7 +385,7 @@ onMounted(async () => {
 
 .role-cell { text-align: left; }
 .model-cell { min-width: 200px; }
-.role-badge { display: inline-block; padding: 4px 12px; border-radius: 4px; font-size: 12px; font-weight: 600; }
+.role-badge { display: inline-block; padding: 4px 12px; border-radius: var(--radius-control); font-size: 12px; font-weight: 600; }
 .role-badge.architect { background: var(--primary-50); color: var(--primary); }
 .role-badge.frontend { background: var(--success-bg); color: var(--success); }
 .role-badge.backend { background: var(--warning-bg); color: var(--warning); }
@@ -398,10 +398,10 @@ onMounted(async () => {
 
 /* 降级链 */
 .fallback-chain { display: flex; flex-direction: column; gap: 16px; margin-bottom: 24px; }
-.chain-card { border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; background: var(--bg-secondary); }
+.chain-card { border: 1px solid var(--border-color); border-radius: var(--radius-control); padding: 16px; background: var(--bg-secondary); }
 .chain-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .chain-name { font-size: 15px; font-weight: 600; color: var(--text-primary); }
-.chain-save-btn { padding: 4px 16px; background: var(--primary); color: var(--bg-primary, #fff); border: none; border-radius: 4px; font-size: 13px; cursor: pointer; }
+.chain-save-btn { padding: 4px 16px; background: var(--primary); color: var(--bg-primary, #fff); border: none; border-radius: var(--radius-control); font-size: 13px; cursor: pointer; }
 .chain-save-btn:hover:not(:disabled) { background: var(--primary-hover); }
 .chain-save-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .chain-models { display: flex; flex-direction: column; gap: 8px; }
@@ -410,22 +410,22 @@ onMounted(async () => {
 .chain-model-select { flex: 1; min-width: 0; }
 .chain-remove-btn { background: none; border: none; cursor: pointer; color: var(--text-tertiary); padding: 4px; display: flex; align-items: center; }
 .chain-remove-btn:hover { color: var(--danger); }
-.chain-add-btn { display: flex; align-items: center; gap: 4px; padding: 6px 12px; background: var(--primary-50); color: var(--primary); border: 1px dashed var(--primary-200); border-radius: 4px; font-size: 13px; cursor: pointer; margin-top: 4px; }
+.chain-add-btn { display: flex; align-items: center; gap: 4px; padding: 6px 12px; background: var(--primary-50); color: var(--primary); border: 1px dashed var(--primary-200); border-radius: var(--radius-control); font-size: 13px; cursor: pointer; margin-top: 4px; }
 .chain-add-btn:hover { background: var(--primary-100); }
 
 /* 错误类型映射 */
 .error-type-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-bottom: 24px; }
-.error-type-item { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-secondary); }
+.error-type-item { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-control); background: var(--bg-secondary); }
 .error-type-name { font-size: 13px; font-weight: 600; color: var(--text-primary); min-width: 100px; }
 .error-type-select { flex: 1; min-width: 0; }
 
-.config-info { display: flex; gap: 32px; margin-bottom: 24px; padding: 16px; background: var(--bg-secondary); border-radius: 8px; }
+.config-info { display: flex; gap: 32px; margin-bottom: 24px; padding: 16px; background: var(--bg-secondary); border-radius: var(--radius-control); }
 .info-item { display: flex; gap: 8px; }
 .info-label { font-size: 13px; color: var(--text-tertiary); }
 .info-value { font-size: 13px; color: var(--text-secondary); }
 
-.config-actions { display: flex; justify-content: center; align-items: center; gap: 16px; padding: 16px; background: var(--bg-secondary); border-radius: 8px; }
-.reload-btn { display: flex; align-items: center; gap: 8px; padding: 8px 20px; background: var(--primary); color: var(--bg-primary, #fff); border: none; border-radius: 4px; cursor: pointer; font-size: 14px; }
+.config-actions { display: flex; justify-content: center; align-items: center; gap: 16px; padding: 16px; background: var(--bg-secondary); border-radius: var(--radius-control); }
+.reload-btn { display: flex; align-items: center; gap: 8px; padding: 8px 20px; background: var(--primary); color: var(--bg-primary, #fff); border: none; border-radius: var(--radius-control); cursor: pointer; font-size: 14px; }
 .reload-btn:hover:not(:disabled) { background: var(--primary-hover); }
 .reload-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .btn-icon { width: 16px; height: 16px; }

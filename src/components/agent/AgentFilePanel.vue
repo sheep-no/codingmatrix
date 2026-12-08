@@ -109,7 +109,7 @@ const complexityLabel = { low: '低', medium: '中', high: '高' }
   padding: 2px 6px;
   background: color-mix(in srgb, var(--primary), transparent 90%);
   color: var(--primary);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-weight: 500;
 }
 .editor-actions {
@@ -121,12 +121,12 @@ const complexityLabel = { low: '低', medium: '中', high: '高' }
   padding: 6px 10px;
   min-height: 32px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
-  transition: all 0.15s;
+  transition: all 150ms;
 }
 .editor-btn:hover { background: var(--bg-secondary); border-color: var(--primary); color: var(--primary); }
 .btn-delete:hover { border-color: var(--danger); color: var(--danger); }
@@ -153,7 +153,7 @@ const complexityLabel = { low: '低', medium: '中', high: '高' }
 }
 .complexity-badge {
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-weight: 500;
 }
 .complexity-low { background: color-mix(in srgb, var(--success), transparent 90%); color: var(--success); }

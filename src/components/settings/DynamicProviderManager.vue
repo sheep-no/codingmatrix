@@ -372,7 +372,7 @@ function formatTime(ts) {
 .add-provider-form {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 20px;
   margin-bottom: 24px;
 }
@@ -403,7 +403,7 @@ function formatTime(ts) {
 .form-select {
   padding: 8px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 14px;
   color: var(--text-primary);
   background: var(--bg-primary);
@@ -427,7 +427,7 @@ function formatTime(ts) {
   background: var(--primary);
   color: var(--bg-primary);
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
@@ -457,7 +457,7 @@ function formatTime(ts) {
 
 .provider-card {
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 20px;
   background: var(--bg-primary);
 }
@@ -492,7 +492,7 @@ function formatTime(ts) {
 
 .protocol-badge {
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   font-weight: 500;
 }
@@ -509,7 +509,7 @@ function formatTime(ts) {
 
 .status-badge {
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 12px;
 }
 
@@ -525,7 +525,7 @@ function formatTime(ts) {
 
 .models-section {
   background: var(--bg-secondary);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   padding: 16px;
   margin-bottom: 16px;
 }
@@ -552,10 +552,10 @@ function formatTime(ts) {
   padding: 4px 12px;
   font-size: 13px;
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   background: var(--bg-primary);
-  transition: all 0.2s;
+  transition: all 150ms;
 }
 
 .btn-sm:disabled {
@@ -598,7 +598,7 @@ function formatTime(ts) {
   padding: 8px 12px;
   background: var(--danger-bg);
   border: 1px solid var(--danger-100);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   color: var(--danger);
   font-size: 13px;
   margin-bottom: 8px;
@@ -611,7 +611,7 @@ function formatTime(ts) {
   margin-bottom: 16px;
   padding: 12px 14px;
   border: 1px solid #f3b7b7;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: #fff5f5;
   color: #b42318;
 }
@@ -638,7 +638,7 @@ function formatTime(ts) {
   padding: 4px 10px;
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   color: var(--text-secondary);
 }
@@ -646,7 +646,7 @@ function formatTime(ts) {
 .more-tag {
   padding: 4px 10px;
   background: var(--primary-50);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   color: var(--primary);
 }
@@ -666,7 +666,7 @@ function formatTime(ts) {
 .action-btn {
   padding: 6px 16px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   font-size: 14px;
 }
@@ -699,6 +699,6 @@ function formatTime(ts) {
   padding: 60px 20px;
   color: var(--text-tertiary);
   background: var(--bg-secondary);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 </style>
