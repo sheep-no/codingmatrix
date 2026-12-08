@@ -145,7 +145,7 @@
 
             <div v-if="companionState.memories.length" class="memory-consent-panel">
               <div class="memory-panel-header">
-                <span>虚拟姬想记住</span>
+                <span>虚拟角色想记住</span>
                 <button class="memory-refresh" @click="loadCompanionMemories()">刷新</button>
               </div>
               <div v-for="memory in companionState.memories" :key="memory.id || memory.key" class="memory-candidate">
@@ -184,7 +184,7 @@
                 <div class="message-body">
                   <div class="message-header">
                     <span class="message-sender">{{
-                      message.role === 'assistant' ? '虚拟姬' : '你'
+                      message.role === 'assistant' ? '虚拟角色' : '你'
                     }}</span>
                     <span class="message-time">{{ getMessageTime(index) }}</span>
                   </div>
@@ -199,7 +199,7 @@
                 </div>
                 <div class="message-body">
                   <div class="message-header">
-                    <span class="message-sender">虚拟姬</span>
+                    <span class="message-sender">虚拟角色</span>
                   </div>
                   <div class="message-content typing">
                     <span class="typing-dot"></span>
@@ -217,7 +217,7 @@
                   v-model="inputMessage"
                   type="text"
                   class="chat-input"
-                  placeholder="和虚拟姬聊天..."
+                  placeholder="和虚拟角色聊天..."
                   :disabled="isLoading"
                   @keyup.enter="sendMessage"
                 />
@@ -554,7 +554,7 @@
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `虚拟姬对话_${new Date().toISOString().slice(0, 10)}.txt`
+    a.download = `虚拟角色对话_${new Date().toISOString().slice(0, 10)}.txt`
     a.click()
     URL.revokeObjectURL(url)
     ElMessage.success('对话已导出')
@@ -817,7 +817,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AI 虚拟姬</title>
+  <title>AI 虚拟角色</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -862,13 +862,13 @@
         <circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/>
         <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
       </svg>
-      虚拟姬 (跨网页模式)
+      虚拟角色 (跨网页模式)
     </div>
   </div>
   <div class="window-content">
     <div class="chat-messages" id="chatMessages"></div>
     <div class="input-section">
-      <input type="text" class="chat-input" id="chatInput" placeholder="和虚拟姬聊天..." />
+      <input type="text" class="chat-input" id="chatInput" placeholder="和虚拟角色聊天..." />
       <button class="send-button" id="sendButton">发送</button>
     </div>
   </div>
@@ -1068,7 +1068,7 @@
   // 确认清除历史记录
   const confirmClearHistory = async () => {
     try {
-      await ElMessageBox.confirm('确定要清除所有虚拟姬聊天历史吗？此操作不可恢复。', '确认', { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' })
+      await ElMessageBox.confirm('确定要清除所有虚拟角色聊天历史吗？此操作不可恢复。', '确认', { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' })
     } catch {
       return
     }

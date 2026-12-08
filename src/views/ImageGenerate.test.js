@@ -440,6 +440,34 @@ describe('ImageGenerate interaction', () => {
     expect(wrapper.get('.history-item img').attributes('src')).toBe('blob:fixture')
   })
 
+  it('loads the first eight history thumbnails eagerly and defers the rest', async () => {
+    wrapper.unmount()
+    sessionStorage.clear()
+    vi.useFakeTimers()
+    apiMock.kolors.getResourceBlob.mockClear()
+    apiMock.kolors.getHistory.mockResolvedValueOnce({
+      items: Array.from({ length: 10 }, (_, index) => ({
+        id: index + 1,
+        image_id: `img_${index + 1}`,
+        prompt: `历史图 ${index + 1}`,
+        image_urls: [`history_${index + 1}.png`]
+      }))
+    })
+
+    wrapper = mount(ImageGenerate)
+    await flushPromises()
+
+    expect(apiMock.kolors.getResourceBlob).toHaveBeenCalledTimes(8)
+    expect(wrapper.findAll('.history-item img')).toHaveLength(8)
+    expect(wrapper.findAll('.history-loading')).toHaveLength(2)
+
+    await vi.advanceTimersByTimeAsync(150)
+    await flushPromises()
+
+    expect(apiMock.kolors.getResourceBlob).toHaveBeenCalledTimes(10)
+    expect(wrapper.findAll('.history-item img')).toHaveLength(10)
+  })
+
   it('sends a concrete random seed when the UI value is -1', async () => {
     apiMock.kolors.textToImage.mockResolvedValueOnce({ images: ['/seeded.png'] })
     await wrapper.get('#image-prompt').setValue('海边的灯塔')

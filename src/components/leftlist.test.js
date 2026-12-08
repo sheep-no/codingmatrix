@@ -141,6 +141,8 @@ describe('搜索历史记录', () => {
     expect(wrapper.find('#toolkit-menu img').exists()).toBe(false)
     expect(wrapper.findAll('#toolkit-menu .tool-icon-svg').length).toBeGreaterThan(0)
     expect(wrapper.findAll('[role="menuitem"]').some(node => node.text().includes('Agent 项目'))).toBe(true)
+    expect(wrapper.findAll('[role="menuitem"]').some(node => node.text().includes('虚拟角色'))).toBe(true)
+    expect(wrapper.findAll('[role="menuitem"]').some(node => node.text().includes('虚拟姬'))).toBe(false)
     wrapper.unmount()
   })
 

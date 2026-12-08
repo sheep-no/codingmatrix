@@ -338,7 +338,7 @@
           { key: 'ppt', label: 'PPT 生成', icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8', run: openPPTGenerator },
           { key: 'chart', label: '图表编辑器', icon: 'M4 20h16M7 16V9m5 7V5m5 11v-4', run: openChartEditor },
           { key: 'project', label: 'Agent 项目', to: '/agent', icon: 'M3 6h7l2 2h9v11H3V6z' },
-          { key: 'virtualGirl', label: '虚拟姬', icon: 'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM5 21a7 7 0 0 1 14 0', run: () => useTool('virtualGirl') }
+          { key: 'virtualGirl', label: '虚拟角色', icon: 'M9 3h6M12 3v3M8 7h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3zM9 11h1M14 11h1M9 15h6', run: () => useTool('virtualGirl') }
         ]
       },
       {

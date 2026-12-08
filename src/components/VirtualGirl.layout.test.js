@@ -93,4 +93,13 @@ describe('VirtualGirl viewport fitting', () => {
     expect(wrapper.find('.autohide-sidebar').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  it('labels the companion as a virtual character', async () => {
+    const wrapper = mountWindow(390, 844)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('虚拟角色')
+    expect(wrapper.text()).not.toContain('虚拟姬')
+    wrapper.unmount()
+  })
 })

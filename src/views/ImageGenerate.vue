@@ -261,7 +261,12 @@
                 :aria-label="`在画布查看历史作品：${item.prompt || '未命名'}`"
                 @click="showHistoryItem(item)"
               >
-                <img :src="item.url" alt="历史生成作品" loading="lazy" />
+                <img
+                  :src="item.url"
+                  alt="历史生成作品"
+                  :loading="item.priority ? 'eager' : 'lazy'"
+                  :fetchpriority="item.priority ? 'high' : 'auto'"
+                />
               </button>
               <div v-else class="history-load-error">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -317,8 +322,11 @@
     { value: '720x1440', label: '720 × 1440（竖版 1:2）' }
   ]
   const supportedResolutions = new Set(resolutionOptions.map(option => option.value))
-  // 历史区通常有多屏缩略图，并发提高到 6 让后续屏在滚动到之前就完成加载。
-  const HISTORY_RESOURCE_CONCURRENCY = 6
+  // 首屏缩略图优先并行加载，其余条目在首屏完成后低并发补齐。
+  const HISTORY_EAGER_COUNT = 8
+  const HISTORY_EAGER_CONCURRENCY = 8
+  const HISTORY_RESOURCE_CONCURRENCY = 3
+  const HISTORY_DEFERRED_DELAY_MS = 150
   const HISTORY_RESOURCE_TIMEOUT_MS = 8000
   const stylePreviews = {
     realistic: realisticPreview,
@@ -784,7 +792,7 @@
     mode.value = 'text2img'
   }
 
-  function createHistoryItem(item) {
+  function createHistoryItem(item, index) {
     const reference = (item.image_urls && item.image_urls[0]) || ''
     const isResource = isGeneratedResource(reference)
     return {
@@ -793,8 +801,33 @@
       ref: isResource ? filenameOf(reference) : null,
       prompt: typeof item.prompt === 'string' ? item.prompt : '',
       failed: !reference,
-      loading: Boolean(reference) && isResource
+      loading: Boolean(reference) && isResource,
+      priority: index < HISTORY_EAGER_COUNT
     }
+  }
+
+  let historyLoadSequence = 0
+  let historyDeferredTimer = null
+
+  function cancelHistoryDeferredLoad() {
+    if (historyDeferredTimer) {
+      window.clearTimeout(historyDeferredTimer)
+      historyDeferredTimer = null
+    }
+  }
+
+  function scheduleDeferredHistoryLoad(items, bucket, sequence) {
+    if (!items.length) return
+    cancelHistoryDeferredLoad()
+    historyDeferredTimer = window.setTimeout(() => {
+      historyDeferredTimer = null
+      if (sequence !== historyLoadSequence) return
+      mapWithConcurrency(
+        items,
+        HISTORY_RESOURCE_CONCURRENCY,
+        item => hydrateHistoryItem(item, bucket)
+      )
+    }, HISTORY_DEFERRED_DELAY_MS)
   }
 
   async function hydrateHistoryItem(item, bucket) {
@@ -814,21 +847,31 @@
   }
 
   async function loadHistory() {
+    const sequence = ++historyLoadSequence
+    cancelHistoryDeferredLoad()
     try {
       const data = await api.kolors.getHistory(1, 20)
+      if (sequence !== historyLoadSequence) return
       const nextHistoryUrls = new Set()
       releaseUrls(historyObjectUrls)
       historyObjectUrls = nextHistoryUrls
       // 先渲染列表，再后台取缩略图，避免大图 blob 加载拖住整段历史。
       history.value = (data.items || []).map(createHistoryItem)
-      // 限并发，避免 20 张历史图同时请求资源接口触发 429。
+      const loadingItems = history.value.filter(item => item.loading)
+      const eagerItems = loadingItems.slice(0, HISTORY_EAGER_COUNT)
+      const deferredItems = loadingItems.slice(HISTORY_EAGER_COUNT)
+      // 首屏 8 张优先并行拉取，避免骨架在可见区域停留。
       await mapWithConcurrency(
-        history.value.filter(item => item.loading),
-        HISTORY_RESOURCE_CONCURRENCY,
+        eagerItems,
+        HISTORY_EAGER_CONCURRENCY,
         item => hydrateHistoryItem(item, nextHistoryUrls)
       )
+      if (sequence !== historyLoadSequence) return
+      scheduleDeferredHistoryLoad(deferredItems, nextHistoryUrls, sequence)
     } catch (e) {
-      error.value = e.message || '加载历史记录失败'
+      if (sequence === historyLoadSequence) {
+        error.value = e.message || '加载历史记录失败'
+      }
     }
   }
 
@@ -886,6 +929,10 @@
     }
     try {
       await api.kolors.clearHistory()
+      historyLoadSequence += 1
+      cancelHistoryDeferredLoad()
+      releaseUrls(historyObjectUrls)
+      historyObjectUrls = new Set()
       history.value = []
     } catch (e) {
       error.value = e.message || '清空历史记录失败'
@@ -910,6 +957,8 @@
   })
 
   onUnmounted(() => {
+    historyLoadSequence += 1
+    cancelHistoryDeferredLoad()
     window.removeEventListener('beforeunload', markPageUnloading)
     window.removeEventListener('pagehide', markPageUnloading)
     releaseUrls(objectUrls)

@@ -57,7 +57,7 @@
               </div>
               <div class="stat">
                 <div class="stat-num">工具</div>
-                <div class="stat-text">绘画 / 虚拟姬 / 图表</div>
+                <div class="stat-text">绘画 / 虚拟角色 / 图表</div>
               </div>
             </div>
           </div>
@@ -270,21 +270,21 @@
                 <h4>工作台与创作</h4>
                 <ul>
                   <li>项目 / 能力 / 文档 / 设置：进入对应页面</li>
-                  <li>PPT 生成、AI 绘画、虚拟姬、图表编辑器</li>
+                  <li>PPT 生成、AI 绘画、虚拟角色、图表编辑器</li>
                   <li>图表支持 XLSX / XLS / CSV / JSON，导出 PNG</li>
-                  <li>项目、能力、文档、设置、图表编辑器、PPT 生成、AI 绘画、临时工作流为站内路由；Docker、Nginx、虚拟姬与任务队列在当前页打开面板</li>
+                  <li>项目、能力、文档、设置、图表编辑器、PPT 生成、AI 绘画为站内路由；Nginx 与虚拟角色在当前页打开面板</li>
                 </ul>
               </div>
               <div>
                 <h4>工程与历史</h4>
                 <ul>
-                  <li>Docker 配置、临时工作流</li>
+                  <li>Nginx 配置：反向代理与站点配置</li>
                   <li>搜索历史：按关键词筛选侧栏对话，请求 POST /api/v1/history</li>
                   <li>能力中心五个面板：视觉工具、知识库、代码沙箱、Skills/技能、Agent Host/主机会话</li>
                   <li>工具集里的「管理员面板」仅超级用户可见；admin 可直接访问 /admin</li>
                   <li>管理后台：监控、日志、用户、Nginx、服务管理、资源配置；模型管理与并发仪表板仅超级管理员可见</li>
-                  <li>工具入口也可用 /?tool=taskQueue、/?tool=dockerConfig、/?tool=nginxConfig、/?tool=virtualGirl 直达，未登录会先弹登录</li>
-                  <li>外观支持白天、夜晚、随系统</li>
+                  <li>工具入口也可用 /?tool=nginxConfig、/?tool=virtualGirl、/?tool=searchHistory 直达，未登录会先弹登录</li>
+                  <li>外观支持浅色、深色、跟随系统</li>
                 </ul>
               </div>
             </div>
@@ -663,9 +663,9 @@ const features = [
       { title: '安全机制', text: '浏览器提交原始 Key/密钥，服务端只存加密结果和 Token/令牌。刷新续流不会把 Key/密钥写入本地。' },
       { title: '入口', text: '设置 → API Key/接口密钥管理。未配置密钥时对话会引导到设置页。' },
     ]},
-  { id: 'more', icon: '06', title: '工具与能力', brief: '绘画、虚拟姬、图表、知识库和沙箱',
+  { id: 'more', icon: '06', title: '工具与能力', brief: '绘画、虚拟角色、图表、知识库和沙箱',
     blocks: [
-      { title: '工具集', list: ['AI 绘画 — Kolors/可图 文生图', '虚拟姬 — 回合式陪伴对话', '图表编辑器 — 表格导入与 PNG 导出', 'Docker 配置 — 多服务容器编排', 'Nginx 配置 — 反向代理与站点配置', '能力中心 — 视觉、知识库、沙箱、Skills/技能、Agent Host/主机会话', '搜索历史 — 按关键词筛选侧栏对话', '管理员面板 — 监控、日志、用户与系统配置'] },
+      { title: '工具集', list: ['AI 绘画 — Kolors/可图 文生图', '虚拟角色 — 回合式陪伴对话', '图表编辑器 — 表格导入与 PNG 导出', 'Nginx 配置 — 反向代理与站点配置', '能力中心 — 视觉、知识库、沙箱、Skills/技能、Agent Host/主机会话', '搜索历史 — 按关键词筛选侧栏对话', '管理员面板 — 监控、日志、用户与系统配置'] },
     ]},
 ]
 
@@ -694,22 +694,20 @@ const steps = [
   { title: '登录工作台', text: '打开首页，用已有账号登录。未登录时发送消息会弹出登录。' },
   { title: '配置 AI 供应商', text: '默认进入「设置 → API Key/接口密钥管理」提交硅基流动密钥；也可在设置里接入自定义供应商。' },
   { title: '先在首页提问', text: '需要查资料时打开联网。按需模式由模型判断；搜索或回答中刷新会自动续上。' },
-  { title: '按任务打开工具', text: 'PPT、绘画、虚拟姬、图表、Docker、Nginx、项目都在侧栏工具集，未登录时工具项置灰并提示先登录。能力页管理视觉、知识库、沙箱、Skills/技能和 Agent Host/主机会话。搜索历史用来筛选侧栏对话。工具集的管理员面板仅超级用户可见，admin 也可直接访问 /admin。' },
+  { title: '按任务打开工具', text: 'PPT、绘画、虚拟角色、图表、Nginx、项目都在侧栏工具集，未登录时工具项置灰并提示先登录。能力页管理视觉、知识库、沙箱、Skills/技能和 Agent Host/主机会话。搜索历史用来筛选侧栏对话。工具集的管理员面板仅超级用户可见，admin 也可直接访问 /admin。' },
   { title: '查看结果', text: '对话在首页继续；PPT 和绘画可看历史；Agent 在工作台预览文件。删除都是永久删除。' },
 ]
 
 const specials = [
   { title: 'PPT 生成', desc: '流式大纲、审阅改稿、导出成片，刷新不丢进度' },
   { title: 'AI 绘画', desc: 'Kolors/可图 文生图，历史可删；产物按服务端保留策略清理，默认 30 天' },
-  { title: '虚拟姬', desc: '回合式陪伴对话，使用当前用户的 API Key/接口密钥' },
+  { title: '虚拟角色', desc: '回合式陪伴对话，使用当前用户的 API Key/接口密钥' },
   { title: '知识库', desc: '在能力中心上传文档，供检索增强' },
-  { title: 'Docker 配置', desc: '工具集里打开容器相关配置' },
   { title: 'Nginx 配置', desc: '工具集里打开反向代理与站点配置' },
   { title: '图表编辑器', desc: '导入表格数据，六类图表，导出 PNG' },
   { title: '能力中心', desc: '视觉、知识库、沙箱、Skills/技能与 Agent Host/主机会话' },
   { title: '搜索历史', desc: '按提示词关键词筛选侧栏对话，清除后恢复全部记录' },
   { title: '管理员面板', desc: '监控、日志、用户、Nginx、服务与资源配置；超级管理员另有模型管理与并发仪表板' },
-  { title: '临时工作流', desc: '短任务编排，状态与重试跟 Agent 同一套反馈' },
 ]
 
 const stack = [
