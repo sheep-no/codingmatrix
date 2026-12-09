@@ -9,19 +9,14 @@
         返回
       </button>
       <div class="header-title">
-        <span class="title-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-            <polyline points="14 2 14 8 20 8"/>
-            <line x1="16" y1="13" x2="8" y2="13"/>
-            <line x1="16" y1="17" x2="8" y2="17"/>
-            <polyline points="10 9 9 9 8 9"/>
-          </svg>
-        </span>
-        <span class="title-text">
-          <span class="title-name">PPT 预览</span>
-          <span class="title-sub">核对页面结构并下载成品</span>
-        </span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <polyline points="14 2 14 8 20 8"/>
+          <line x1="16" y1="13" x2="8" y2="13"/>
+          <line x1="16" y1="17" x2="8" y2="17"/>
+          <polyline points="10 9 9 9 8 9"/>
+        </svg>
+        <span>PPT 预览</span>
       </div>
       <div class="header-actions">
         <!-- 下载按钮 -->
@@ -67,7 +62,7 @@
               class="slide-card"
             >
               <div class="slide-header">
-                <div class="slide-number">第 {{ slide.page_number || index + 2 }} 页</div>
+                <div class="slide-number">第 {{ index + 1 }} 页</div>
                 <div class="slide-type">{{ slideTypeLabel(slide.type || slide.slide_type) }}</div>
               </div>
               <div class="slide-body">
@@ -105,8 +100,8 @@
         </div>
       </section>
 
-      <aside v-if="qualityReport || deckSlides.length" class="preview-inspector">
-    <section v-if="qualityReport" class="quality-report-card">
+      <aside v-if="qualityReport" class="preview-inspector">
+    <section class="quality-report-card">
       <div class="quality-report-heading">
         <strong>生成质量 {{ qualityReport.overall_score }}（规则评分）</strong>
         <span>{{ qualityReport.quality_mode === 'refined' ? '精修模式' : '标准模式' }}</span>
@@ -136,40 +131,17 @@
       </ul>
     </section>
 
-    <section v-if="qualityReport || deckSlides.length" class="quality-report-card slide-edit-panel">
+    <section v-if="qualityReport?.outline_id" class="quality-report-card slide-edit-panel">
       <strong>修改指定页面</strong>
-      <p v-if="editableOutline">基于当前预览的大纲 v{{ qualityReport.outline_version }}，仅修改所选页面内容，保留其他页面内容和顺序。保存为新版本并重新导出整份 PPTX，旧文件仍可下载；配图和排版可能重新计算。</p>
-      <p v-else>当前成品没有可编辑的大纲版本，可直接选择页面并用自然语言修改。保存后会导出新文件，旧文件仍可下载。</p>
-      <p v-if="outlineError" class="slide-outline-fallback">{{ outlineError }} <button class="btn btn-secondary" @click="loadEditableOutline">重试加载大纲</button></p>
-      <p v-else-if="outlineLoading">正在加载对应版本的大纲...</p>
-      <template v-if="pageChoices.length">
-        <div class="slide-page-picker" role="listbox" aria-label="目标页面">
-          <span class="slide-page-picker-label">目标页面</span>
-          <div class="slide-page-picker-options">
-            <button
-              v-for="page in pageChoices"
-              :key="page.key"
-              type="button"
-              class="slide-page-option"
-              :class="{ active: selectedPageKey === page.key }"
-              :aria-selected="selectedPageKey === page.key"
-              :disabled="savingSlide || !!savedVersion"
-              @click="selectPage(page)"
-            >
-              <span>第 {{ page.pageNumber }} 页</span>
-              <strong>{{ page.title }}</strong>
-            </button>
-          </div>
-        </div>
-        <label>修改指令
-          <textarea
-            v-model="slideInstruction"
-            class="slide-instruction-input"
-            maxlength="2000"
-            placeholder="例如：把本页标题改成「本周产出与关键指标」；或重写核心结论，突出复购增长"
-          ></textarea>
+      <p>基于当前预览的大纲 v{{ qualityReport.outline_version }}，仅修改所选页面内容，保留其他页面内容和顺序。保存为新版本并重新导出整份 PPTX，旧文件仍可下载；配图和排版可能重新计算。</p>
+      <p v-if="outlineError" role="alert">{{ outlineError }} <button class="btn btn-secondary" @click="loadEditableOutline">重新加载</button></p>
+      <p v-else-if="!editableOutline">正在加载对应版本的大纲...</p>
+      <template v-else>
+        <label>目标页面
+          <select v-model="selectedSlideId" :disabled="savingSlide || !!savedVersion" @change="selectSlide">
+            <option v-for="page in editableOutline.slides" :key="page.id" :value="page.id">第 {{ page.position + 2 }} 页：{{ page.title }}</option>
+          </select>
         </label>
-        <p class="slide-instruction-hint">指令会按目标字段改写标题、核心结论或正文；下方输入框只需保留最终展示内容，两者留空其一即可。</p>
         <form v-if="editedSlide" @submit.prevent="saveSlide">
           <fieldset :disabled="savingSlide || !!savedVersion">
             <label>标题<input v-model="editedSlide.title" class="slide-title-input" maxlength="300" required></label>
@@ -186,19 +158,6 @@
             <button class="btn btn-primary quality-regenerate-btn" :disabled="savingSlide" type="submit">{{ savingSlide ? '正在创建导出任务...' : savedVersion ? '重试导出已保存版本' : '保存修改并导出整份新文件' }}</button>
           </div>
         </form>
-        <form v-else-if="directModifyAvailable" @submit.prevent="saveDirectModify">
-          <p class="slide-instruction-hint">说明当前成品没有可编辑大纲，修改会直接应用到所选页并导出新文件。</p>
-          <p v-if="editError" role="alert">{{ editError }}</p>
-          <div class="slide-edit-actions">
-            <button class="btn btn-primary quality-regenerate-btn" :disabled="savingSlide" type="submit">{{ savingSlide ? '正在创建导出任务...' : '按指令修改并导出新文件' }}</button>
-          </div>
-        </form>
-        <div v-if="exportTask" class="slide-export-status" role="status">
-          <p v-if="exportTask.status === 'completed'">新版本已导出，旧文件仍可下载。</p>
-          <p v-else-if="exportTask.status === 'failed'" role="alert">{{ exportTask.message || '导出失败，请重试' }}</p>
-          <p v-else>正在导出新版本：{{ exportTask.message || `${exportTask.progress ?? 0}%` }}</p>
-          <button v-if="exportTask.status === 'completed'" class="btn btn-primary slide-open-version" type="button" @click="openExportedVersion">查看新版本</button>
-        </div>
       </template>
     </section>
       </aside>
@@ -207,7 +166,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '@/utils/api/index'
 import { ElMessage } from 'element-plus'
@@ -230,18 +189,11 @@ const visualReviewDegraded = computed(() => !!qualityReport.value?.degraded_stag
   qualityReport.value?.issues?.some(issue => issue.issue_type === 'vision_review_unavailable'))
 const editableOutline = ref(null)
 const outlineError = ref('')
-const outlineLoading = ref(false)
-const deckSlides = ref([])
-const selectedPageKey = ref('')
+const selectedSlideId = ref('')
 const editedSlide = ref(null)
-const directModifyAvailable = computed(() => !!selectedPage.value && !editedSlide.value)
 const savingSlide = ref(false)
 const savedVersion = ref(null)
 const editError = ref('')
-const slideInstruction = ref('')
-const exportTask = ref(null)
-let exportTimer = null
-let exportTaskId = ''
 const editOptions = ref({ auto_images: true, enable_animation: true })
 
 const SLIDE_TYPE_LABELS = {
@@ -268,157 +220,33 @@ function formatSlideRef(slideId) {
   if (!slideId) return ''
   const text = String(slideId)
   if (/cover|title/i.test(text) && !/\d/.test(text)) return '封面'
-  // 大纲页 id 可能是 ``slide-3-2`` 这类去重后缀，尾数不等于成品页号。
-  // 成品由渲染器单独生成封面，因此内容页页号 = 大纲 position + 2。
-  const page = editableOutline.value?.slides?.find(item => item.id === text)
-  if (page && Number.isInteger(page.position)) return `第 ${page.position + 2} 页`
   const match = text.match(/(\d+)\s*$/)
   if (match) return `第 ${Number(match[1])} 页`
   return '该页'
 }
 
-const pageChoices = computed(() => {
-  const outlineByPage = new Map(
-    (editableOutline.value?.slides || []).map(page => [page.position + 2, page]),
-  )
-  if (deckSlides.value.length) {
-    const startsWithCover = deckSlides.value.some((slide, index) =>
-      slide.is_cover
-      || ['cover', 'title'].includes(String(slide.type || slide.slide_type || '').toLowerCase())
-      || Number(slide.page_number) === 1
-      || index === 0 && Number(slide.page_number) === 1,
-    )
-    return deckSlides.value.map((slide, index) => {
-      const pageNumber = Number(slide.page_number) || index + (startsWithCover ? 1 : 2)
-      return {
-        key: `page-${pageNumber}`,
-        pageNumber,
-        title: slide.title || `第 ${pageNumber} 页`,
-        outlineSlide: outlineByPage.get(pageNumber) || null,
-      }
-    })
-  }
-  return (editableOutline.value?.slides || []).map(page => ({
-    key: `page-${page.position + 2}`,
-    pageNumber: page.position + 2,
-    title: page.title || `第 ${page.position + 2} 页`,
-    outlineSlide: page,
-  }))
-})
-
-const selectedPage = computed(() =>
-  pageChoices.value.find(page => page.key === selectedPageKey.value) || null,
-)
-
-function selectPage(page) {
-  selectedPageKey.value = page.key
-  const slide = page.outlineSlide
+function selectSlide() {
+  const slide = editableOutline.value?.slides.find(page => page.id === selectedSlideId.value)
   editedSlide.value = slide ? JSON.parse(JSON.stringify(slide)) : null
-  slideInstruction.value = ''
   editError.value = ''
-}
-
-function ensurePageSelection() {
-  const current = pageChoices.value.find(page => page.key === selectedPageKey.value)
-  const page = current || pageChoices.value[0]
-  if (page) selectPage(page)
-}
-
-function stopExportPolling() {
-  if (exportTimer !== null) {
-    clearInterval(exportTimer)
-    exportTimer = null
-  }
-}
-
-function exportIdFromTask(task) {
-  const result = task?.result
-  if (!result) return ''
-  if (typeof result === 'string') {
-    try {
-      return JSON.parse(result).ppt_id || ''
-    } catch {
-      return ''
-    }
-  }
-  return result.ppt_id || (result.filename ? String(result.filename).replace('.pptx', '') : '')
-}
-
-async function refreshExportTask() {
-  if (!exportTaskId || typeof api.getTask !== 'function') return
-  const task = await api.getTask(exportTaskId)
-  if (!task) return
-  const status = String(task.status || '').toLowerCase()
-  exportTask.value = {
-    status: status === 'success' || status === 'completed' ? 'completed' : status === 'failed' || status === 'timeout' ? 'failed' : 'running',
-    progress: typeof task.progress === 'number' ? task.progress : exportTask.value?.progress,
-    message: task.progress_message || '',
-    previewId: exportIdFromTask(task) || (status === 'success' || status === 'completed' ? exportTaskId : ''),
-  }
-  if (exportTask.value.status !== 'running') {
-    stopExportPolling()
-    if (exportTask.value.status === 'completed') ElMessage.success('新版本已导出')
-  }
-}
-
-function startExportTracking(taskId) {
-  stopExportPolling()
-  exportTaskId = taskId
-  exportTask.value = { status: 'running', progress: 0, message: '已提交导出任务', previewId: '' }
-  if (typeof api.getTask !== 'function') return
-  refreshExportTask().catch(() => {})
-  exportTimer = setInterval(() => {
-    refreshExportTask().catch(() => {})
-  }, 3000)
-}
-
-function openExportedVersion() {
-  const previewId = exportTask.value?.previewId || exportTaskId
-  if (previewId) router.push(`/ppt-preview/${previewId}`)
 }
 
 async function loadEditableOutline() {
   outlineError.value = ''
-  outlineLoading.value = true
   try {
     const report = qualityReport.value
-    if (!report?.outline_id) return
     editableOutline.value = await api.ppt.getOutline(report.outline_id, report.outline_version)
-    ensurePageSelection()
+    selectedSlideId.value = editableOutline.value.slides[0]?.id || ''
+    selectSlide()
   } catch (error) {
-    outlineError.value = '对应大纲版本不可用，已切换为直接修改当前成品。'
-    editableOutline.value = null
-    ensurePageSelection()
-  } finally {
-    outlineLoading.value = false
-  }
-}
-
-async function loadDeckPages() {
-  loadError.value = ''
-  try {
-    const data = await api.ppt.getPPTSlides(pptId)
-    if (Array.isArray(data?.slides) && data.slides.length) {
-      deckSlides.value = data.slides
-      if (!slides.value.length) slides.value = data.slides
-      ensurePageSelection()
-    }
-  } catch (error) {
-    console.error('加载幻灯片失败：', error)
-    if (!slides.value.length) {
-      loadError.value = error?.message || '无法获取幻灯片数据'
-    }
-  } finally {
-    isLoading.value = false
+    outlineError.value = error.message
   }
 }
 
 async function saveSlide() {
   if (savingSlide.value || !editedSlide.value) return
   const slide = editedSlide.value
-  const instruction = slideInstruction.value.trim()
-  const hasBody = slide.content_blocks.some(block => block.content.trim())
-  if (!instruction && (!slide.title.trim() || !slide.key_message.trim() || !hasBody)) {
+  if (!slide.title.trim() || !slide.key_message.trim() || !slide.content_blocks.some(block => block.content.trim())) {
     editError.value = '请填写页面标题、核心结论和正文'
     return
   }
@@ -426,53 +254,13 @@ async function saveSlide() {
   editError.value = ''
   try {
     const report = qualityReport.value
-    const options = {
-      ...editOptions.value,
-      api_key_token: apiKeyStore.siliconflowKey?.token || null,
-      instruction: savedVersion.value ? '' : instruction,
-    }
+    const options = { ...editOptions.value, api_key_token: apiKeyStore.siliconflowKey?.token || null }
     const task = savedVersion.value
       ? await api.ppt.generateFromOutline(report.outline_id, report.quality_mode, savedVersion.value, options)
       : await api.ppt.regenerateOutlineSlide(report.outline_id, slide.id, report.quality_mode, slide, report.outline_version, options)
-    startExportTracking(task.task_id)
+    await router.push({ path: '/ppt-generate', query: { task_id: task.task_id } })
   } catch (error) {
     if (error.savedVersion) savedVersion.value = error.savedVersion
-    editError.value = error.message
-  } finally {
-    savingSlide.value = false
-  }
-}
-
-async function saveDirectModify() {
-  if (savingSlide.value || !selectedPage.value) return
-  const instruction = slideInstruction.value.trim()
-  if (!instruction) {
-    editError.value = '请输入修改指令'
-    return
-  }
-  savingSlide.value = true
-  editError.value = ''
-  try {
-    const pageNumber = selectedPage.value.pageNumber
-    const prompt = /第\s*\d+\s*页/.test(instruction)
-      ? instruction
-      : `第${pageNumber}页：${instruction}`
-    const result = await api.ppt.modifyPpt(
-      pptId,
-      prompt,
-      apiKeyStore.siliconflowKey?.token || null,
-      false,
-    )
-    if (!result?.success) throw new Error(result?.message || '修改失败')
-    exportTaskId = result.task_id || ''
-    exportTask.value = {
-      status: 'completed',
-      progress: 100,
-      message: result.message || '',
-      previewId: result.task_id || '',
-    }
-    ElMessage.success('新版本已导出，旧文件仍可下载')
-  } catch (error) {
     editError.value = error.message
   } finally {
     savingSlide.value = false
@@ -560,11 +348,29 @@ async function loadHtmlPreview() {
   return false
 }
 
+// 如果没有 HTML 预览，则加载传统幻灯片数据
+async function loadSlides() {
+  if (slides.value.length > 0) return
+
+  loadError.value = ''
+  try {
+    const data = await api.ppt.getPPTSlides(pptId)
+    if (data && data.slides) {
+      slides.value = data.slides
+    }
+  } catch (error) {
+    console.error('加载幻灯片失败：', error)
+    loadError.value = error?.message || '无法获取幻灯片数据'
+  } finally {
+    isLoading.value = false
+  }
+}
+
 async function retryLoad() {
   isLoading.value = true
   const hasPreview = await loadPdfPreview() || await loadHtmlPreview()
   if (!hasPreview) {
-    await loadDeckPages()
+    await loadSlides()
   } else {
     isLoading.value = false
   }
@@ -591,7 +397,7 @@ async function downloadPPTX() {
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
-  } catch {
+  } catch (error) {
     ElMessage.error('成品下载失败，请稍后重试或检查登录状态。')
   }
 }
@@ -620,25 +426,15 @@ function goBack() {
 
 onMounted(async () => {
   const quality = loadQualityReport()
-  await loadDeckPages()
-  await loadPdfPreview() || await loadHtmlPreview()
-  await quality
-  ensurePageSelection()
-  if (route.query.panel === 'edit') {
-    if (qualityReport.value || deckSlides.value.length) {
-      await nextTick()
-      const panel = document.querySelector('.slide-edit-panel')
-      panel?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
-      panel?.querySelector('.slide-instruction-input')?.focus?.()
-    } else {
-      ElMessage.info('没有找到可修改的页面数据，请稍后重试')
-    }
+  const hasPreview = await loadPdfPreview() || await loadHtmlPreview()
+  if (!hasPreview) {
+    await loadSlides()
   }
+  await quality
 })
 
 onBeforeUnmount(() => {
   disposed = true
-  stopExportPolling()
   if (pdfPreview.value) URL.revokeObjectURL(pdfPreview.value)
 })
 </script>
@@ -648,34 +444,9 @@ onBeforeUnmount(() => {
 .slide-edit-panel fieldset { padding: 0; border: 0; min-width: 0; }
 .slide-edit-panel input:not([type="checkbox"]),
 .slide-edit-panel textarea,
-.slide-edit-panel select { display: block; box-sizing: border-box; width: 100%; padding: 8px; color: var(--text-primary); background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: var(--radius-control); }
+.slide-edit-panel select { display: block; box-sizing: border-box; width: 100%; padding: 8px; color: var(--text-primary); background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 6px; }
 .slide-edit-panel textarea { min-height: 70px; resize: vertical; }
 .slide-edit-panel p { line-height: 1.6; overflow-wrap: break-word; }
-.slide-page-picker { margin: 12px 0; }
-.slide-page-picker-label { display: block; margin-bottom: 6px; font-size: 13px; color: var(--text-secondary); }
-.slide-page-picker-options { display: flex; flex-wrap: wrap; gap: 8px; }
-.slide-page-option {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  max-width: 100%;
-  padding: 7px 10px;
-  color: var(--text-secondary);
-  background: var(--bg-primary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-pill);
-  cursor: pointer;
-}
-.slide-page-option span { font-size: 12px; white-space: nowrap; }
-.slide-page-option strong { max-width: 190px; overflow: hidden; font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.slide-page-option.active { color: var(--primary-color, #409eff); border-color: var(--primary-color, #409eff); background: rgba(64, 158, 255, 0.1); }
-.slide-page-option:disabled { cursor: not-allowed; opacity: 0.6; }
-.slide-instruction-hint { margin: 4px 0 12px; font-size: 12px; color: var(--text-secondary); }
-.slide-outline-fallback { margin: 8px 0; padding: 8px 10px; font-size: 12px; color: var(--text-secondary); background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: var(--radius-control); }
-.slide-export-status { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-control); background: var(--bg-primary); }
-.slide-export-status p { margin: 0 0 8px; }
-.slide-export-status p:last-child { margin-bottom: 0; }
-.slide-open-version { width: 100%; }
 
 .slide-edit-actions {
   position: sticky;
@@ -690,7 +461,7 @@ onBeforeUnmount(() => {
   margin: 0 0 16px;
   padding: 16px 18px;
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-card);
+  border-radius: 12px;
   background: var(--bg-primary);
   overflow-wrap: break-word;
 }
@@ -725,7 +496,7 @@ onBeforeUnmount(() => {
 
 .quality-slide-scores span {
   padding: 4px 8px;
-  border-radius: var(--radius-pill);
+  border-radius: 999px;
   background: var(--bg-primary);
   color: var(--text-secondary);
   font-size: 12px;
@@ -758,7 +529,7 @@ onBeforeUnmount(() => {
   margin-top: 0;
   width: 100%;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: 8px;
   padding: 10px 14px;
   background: var(--color-primary);
   color: #fff;
@@ -779,13 +550,12 @@ onBeforeUnmount(() => {
 .page-header {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  min-height: 64px;
-  padding: 12px 24px;
-  background: var(--surface-app);
+  justify-content: space-between;
+  padding: 16px 24px;
+  background: var(--bg-secondary);
   border-bottom: 1px solid var(--border-color);
   flex-wrap: nowrap;
-  gap: 16px;
+  gap: 12px;
 }
 
 .back-btn {
@@ -794,8 +564,8 @@ onBeforeUnmount(() => {
   color: var(--text-primary);
   cursor: pointer;
   padding: 8px;
-  border-radius: var(--radius-control);
-  transition: background 150ms;
+  border-radius: 6px;
+  transition: background 0.2s;
 }
 
 .back-btn:hover {
@@ -806,44 +576,14 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 12px;
+  font-size: 18px;
+  font-weight: 600;
   color: var(--text-primary);
-  min-width: 0;
 }
 
-.title-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  flex-shrink: 0;
-  border-radius: var(--radius-card);
-  background: var(--bg-tertiary);
-  color: var(--accent-primary);
-}
-
-.title-icon svg {
+.header-title svg {
   width: 24px;
   height: 24px;
-}
-
-.title-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.title-name {
-  font-size: var(--font-h2-size);
-  line-height: var(--font-h2-line);
-  font-weight: 600;
-}
-
-.title-sub {
-  color: var(--text-tertiary);
-  font-size: var(--font-small-size);
-  line-height: var(--font-small-line);
 }
 
 .header-actions {
@@ -852,7 +592,6 @@ onBeforeUnmount(() => {
   gap: 12px;
   flex-wrap: nowrap;
   flex-shrink: 0;
-  margin-left: auto;
 }
 
 .header-actions .btn {
@@ -860,11 +599,11 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   padding: 8px 16px;
-  border-radius: var(--radius-control);
+  border-radius: 6px;
   font-weight: 500;
   cursor: pointer;
   border: none;
-  transition: all var(--motion-fast);
+  transition: all 0.2s;
 }
 
 .btn-primary {
@@ -968,9 +707,9 @@ onBeforeUnmount(() => {
 
 .slide-card {
   background: var(--bg-secondary);
-  border-radius: var(--radius-card);
+  border-radius: 12px;
   overflow: hidden;
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 2px 8px var(--shadow-color);
 }
 
 .slide-header {
@@ -991,7 +730,7 @@ onBeforeUnmount(() => {
   font-size: 12px;
   padding: 4px 8px;
   background: rgba(255, 255, 255, 0.2);
-  border-radius: var(--radius-control);
+  border-radius: 4px;
 }
 
 .slide-body {
@@ -1036,8 +775,6 @@ onBeforeUnmount(() => {
     flex-wrap: wrap;
     gap: 12px;
   }
-
-  .title-sub { display: none; }
 
   .quality-report-heading,
   .quality-report-meta {
