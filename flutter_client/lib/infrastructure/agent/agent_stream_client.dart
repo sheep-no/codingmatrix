@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../auth/cloud_auth_client.dart';
 import '../auth/credential_store.dart';
 import '../errors/failure_text.dart';
 
@@ -82,7 +83,15 @@ class AgentStreamClient {
         if (providerId != null) 'provider_id': providerId,
       });
 
-    final response = await httpClient.send(request);
+    final http.StreamedResponse response;
+    try {
+      response = await httpClient.send(request);
+    } on CloudAuthException catch (error) {
+      // AuthenticatedClient has already parsed the backend detail (for example
+      // a 507 disk-space rejection). Keep it instead of collapsing the failure
+      // into a generic "connection lost" message upstream.
+      throw AgentStreamException(error.message, statusCode: error.statusCode);
+    }
     if (response.statusCode != 200) {
       // Keep the backend message (for example "磁盘空间不足（可用：0.78 GB）").
       var body = '';
@@ -96,7 +105,7 @@ class AgentStreamClient {
       }
       final detail = serverFailureDetail(body);
       throw AgentStreamException(
-        'Agent ${detail == null ? httpFailureText(response.statusCode) : '$detail（HTTP ${response.statusCode}）'}，请确认任务状态后手动恢复',
+        'Agent ${mutationFailureText(response.statusCode, detail)}',
         statusCode: response.statusCode,
       );
     }

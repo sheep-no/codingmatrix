@@ -1,4 +1,5 @@
 import 'package:codingmatrix_desktop/application/auth_controller.dart';
+import 'package:codingmatrix_desktop/application/background_tasks.dart';
 import 'package:codingmatrix_desktop/application/capability_registry.dart';
 import 'package:codingmatrix_desktop/domain/models/auth_session.dart';
 import 'package:codingmatrix_desktop/infrastructure/settings/capability_preferences.dart';
@@ -29,7 +30,11 @@ class ShellAuth extends AuthController {
   }
 }
 
-Widget shell(ShellAuth auth, {List<Override> overrides = const <Override>[]}) {
+Widget shell(
+  ShellAuth auth, {
+  List<Override> overrides = const <Override>[],
+  VoidCallback? onExit,
+}) {
   return ProviderScope(
     overrides: [
       authControllerProvider.overrideWith((_) => auth),
@@ -38,7 +43,7 @@ Widget shell(ShellAuth auth, {List<Override> overrides = const <Override>[]}) {
       ),
       ...overrides,
     ],
-    child: const MaterialApp(home: WorkbenchPage()),
+    child: MaterialApp(home: WorkbenchPage(onExit: onExit)),
   );
 }
 
@@ -133,6 +138,93 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('根页面按返回只退出应用，不会清空导航栈', (tester) async {
+    useSize(tester, const Size(600, 900));
+    var exits = 0;
+    await tester.pumpWidget(
+      shell(
+        ShellAuth(Fixture())..switchAccount('alice'),
+        onExit: () => exits++,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(exits, 1);
+    expect(find.byType(AgentHomeView), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Agent 工作台'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('PPT 生成中按返回先确认且说明后台继续', (tester) async {
+    useSize(tester, const Size(600, 900));
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith(
+          (_) => ShellAuth(Fixture())..switchAccount('alice'),
+        ),
+        authenticatedClientProvider.overrideWithValue(
+          DeliveryApi((_, __, ___) async => <String, Object?>{}),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(home: WorkbenchPage(onExit: () {})),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('capabilityNav_ppt')));
+    await tester.tap(find.byKey(const Key('capabilityNav_ppt')));
+    await tester.pumpAndSettle();
+
+    container.read(pptGenerationBusyProvider.notifier).state = true;
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('pptBusyBackDialog')), findsOneWidget);
+    expect(find.text('PPT 仍在生成'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pptBusyStayButton')));
+    await tester.pumpAndSettle();
+    expect(find.byType(PptPage), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('PPT 后台生成时工作台显示返回入口', (tester) async {
+    useSize(tester, const Size(600, 900));
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith(
+          (_) => ShellAuth(Fixture())..switchAccount('alice'),
+        ),
+        authenticatedClientProvider.overrideWithValue(
+          DeliveryApi((_, __, ___) async => <String, Object?>{}),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(home: WorkbenchPage(onExit: () {})),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    container.read(pptGenerationBusyProvider.notifier).state = true;
+    await tester.pump();
+    expect(find.byKey(const Key('pptBackgroundBanner')), findsOneWidget);
+    expect(find.textContaining('PPT 正在后台生成'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('权限过滤隐藏高权限能力', (tester) async {
     useSize(tester, const Size(1200, 900));
     final auth = ShellAuth(Fixture())
@@ -208,6 +300,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Provider 授权与自定义 Provider 是独立页面', (tester) async {
+    useSize(tester, const Size(1200, 900));
+    await tester.pumpWidget(
+      shell(ShellAuth(Fixture())..switchAccount('alice')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key('capabilityNav_provider')));
+    await tester.tap(find.byKey(const Key('capabilityNav_provider')));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'Provider 授权'), findsOneWidget);
+    expect(find.text('为内置供应商提交 API Key，授权后可选择用于生成。'), findsOneWidget);
+
+    await tester.ensureVisible(
+      find.byKey(const Key('capabilityNav_dynamic_provider')),
+    );
+    await tester.tap(find.byKey(const Key('capabilityNav_dynamic_provider')));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, '自定义 Provider'), findsOneWidget);
+    expect(
+      find.text('添加自定义 Base URL 的模型供应商；内置供应商请使用「Provider 授权」。'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('全部能力页在多档视口下渲染无溢出', (tester) async {
     const sizes = <Size>[
       Size(1280, 720),
@@ -264,5 +382,23 @@ void main() {
         );
       }
     }
+  });
+
+  testWidgets('打开抽屉时收起输入法键盘', (tester) async {
+    useSize(tester, const Size(600, 900));
+    await tester.pumpWidget(
+      shell(ShellAuth(Fixture())..switchAccount('alice')),
+    );
+    await tester.pumpAndSettle();
+
+    // Focus the requirement field so the IME would be up.
+    await tester.tap(find.byKey(const Key('requirementField')));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isTrue);
+
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -67,4 +67,29 @@ void main() {
       throwsA(isA<CloudAuthException>()),
     );
   });
+
+  test('login surfaces gateway status codes and request paths', () async {
+    final auth = CloudAuthClient(
+      baseUrl: 'http://127.0.0.1:8080',
+      httpClient: MockClient(
+        (request) async =>
+            http.Response('<html>origin unreachable</html>', 530),
+      ),
+      credentialStore: CredentialStore(),
+    );
+
+    await expectLater(
+      () => auth.login(email: 'a@b.c', password: 'x'),
+      throwsA(
+        isA<CloudAuthException>()
+            .having((error) => error.statusCode, 'statusCode', 530)
+            .having((error) => error.message, 'message', contains('HTTP 530'))
+            .having(
+              (error) => error.message,
+              'message',
+              contains('/api/v1/csrf-token'),
+            ),
+      ),
+    );
+  });
 }

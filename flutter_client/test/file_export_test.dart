@@ -142,6 +142,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('导出成功后展示文件名而不是 SAF 文档 URI', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          fileExporterProvider.overrideWithValue(
+            FakeExporter((_) async => '/document/18'),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SavedFileActions(
+              path:
+                  '/data/user/0/com.codingmatrix.agent/app_flutter/project-1.zip',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('导出到...'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('已导出到你选择的位置：project-1.zip'), findsOneWidget);
+    expect(find.textContaining('/document/18'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('取消导出时不报错并提示已取消', (tester) async {
     await tester.pumpWidget(
       ProviderScope(

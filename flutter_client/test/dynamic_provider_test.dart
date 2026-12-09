@@ -26,8 +26,34 @@ const providerItem = {
   'models': ['glm-4'],
 };
 
+Map<String, dynamic> serviceStatus({
+  bool configured = false,
+  bool defaultAvailable = false,
+  String defaultName = 'DeepSeek R1',
+  int usableKeys = 0,
+  int invalidKeys = 0,
+  int dynamicProviders = 0,
+}) => {
+  'default_channel': {
+    'available': defaultAvailable,
+    'model_id': 'deepseek-r1',
+    'model_name': defaultName,
+  },
+  'user_channels': {
+    'dynamic_providers': dynamicProviders,
+    'usable_keys': usableKeys,
+    'invalid_keys': invalidKeys,
+  },
+  'configured': configured,
+};
+
 late RSAPrivateKey testPrivateKey;
 late String testPublicPem;
+
+// 供应商写操作（添加/停用/同步/测试/删除）后端要求管理员权限，写路径用例
+// 需要以管理员身份挂载页面；读路径用例保持默认普通账号即可。
+ModuleAuth adminAuth() =>
+    ModuleAuth(Fixture())..switchAccount('admin', level: 'admin');
 
 String decryptApiKey(String encrypted) {
   final cipher = OAEPEncoding.withSHA256(RSAEngine())
@@ -155,11 +181,71 @@ void main() {
     expect(find.textContaining('openai'), findsOneWidget);
   });
 
-  testWidgets('没有供应商时展示未配置模型服务引导', (tester) async {
+  testWidgets('默认通道可用时展示当前使用默认通道而不是未配置', (tester) async {
     final container = ProviderContainer(
       overrides: [
         authenticatedClientProvider.overrideWithValue(
-          DeliveryApi((_, __, ___) async => <Object?>[]),
+          DeliveryApi((path, _, __) async {
+            if (path == '/api/v1/models/service-status') {
+              return serviceStatus(configured: true, defaultAvailable: true);
+            }
+            return <Object?>[];
+          }),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: DynamicProviderPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('当前使用默认通道（DeepSeek R1）'), findsOneWidget);
+    expect(find.textContaining('未配置模型服务'), findsNothing);
+    expect(find.text('添加供应商'), findsOneWidget);
+  });
+
+  testWidgets('已提交 Key 校验失败时提示重新授权或使用默认通道', (tester) async {
+    final container = ProviderContainer(
+      overrides: [
+        authenticatedClientProvider.overrideWithValue(
+          DeliveryApi((path, _, __) async {
+            if (path == '/api/v1/models/service-status') {
+              return serviceStatus(invalidKeys: 1);
+            }
+            return <Object?>[];
+          }),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: DynamicProviderPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('已提交的 Key 校验失败'), findsOneWidget);
+    expect(find.textContaining('未配置模型服务'), findsNothing);
+  });
+
+  testWidgets('没有任何通道时展示未配置模型服务引导', (tester) async {
+    final container = ProviderContainer(
+      overrides: [
+        authenticatedClientProvider.overrideWithValue(
+          DeliveryApi((path, _, __) async {
+            if (path == '/api/v1/models/service-status') {
+              return serviceStatus();
+            }
+            return <Object?>[];
+          }),
         ),
       ],
     );
@@ -208,7 +294,10 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         authenticatedClientProvider.overrideWithValue(
-          DeliveryApi((_, __, ___) async {
+          DeliveryApi((path, _, __) async {
+            if (path == '/api/v1/models/service-status') {
+              return serviceStatus(configured: true, dynamicProviders: 1);
+            }
             calls++;
             if (calls == 1) return pending.future;
             return [providerItem];
@@ -225,7 +314,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('动态 Provider'), findsOneWidget);
+    expect(find.text('自定义 Provider'), findsOneWidget);
     expect(find.text('自定义 GLM'), findsNothing);
 
     await tester.pumpWidget(
@@ -301,7 +390,7 @@ void main() {
   });
 
   testWidgets('切换账号重置协议选择', (tester) async {
-    final auth = ModuleAuth(Fixture())..switchAccount('alice');
+    final auth = adminAuth();
     final container = ProviderContainer(
       overrides: [
         authControllerProvider.overrideWith((_) => auth),
@@ -340,7 +429,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final auth = ModuleAuth(Fixture())..switchAccount('alice');
+    final auth = adminAuth();
     final container = ProviderContainer(
       overrides: [
         authControllerProvider.overrideWith((_) => auth),
@@ -439,6 +528,9 @@ void main() {
             if (method == 'POST' && path == '/api/v1/providers') {
               return pending.future;
             }
+            if (path == '/api/v1/models/service-status') {
+              return serviceStatus(configured: true, dynamicProviders: 1);
+            }
             lists++;
             return [providerItem];
           }),
@@ -456,6 +548,11 @@ void main() {
     await tester.pump();
     await tester.pump();
     await tester.enterText(find.byType(TextField).at(0), 'custom');
+    await tester.enterText(
+      find.byType(TextField).at(1),
+      'https://llm.example.com',
+    );
+    await tester.enterText(find.byType(TextField).at(2), 'sk-test');
     await tester.tap(find.text('添加供应商'));
     await tester.pump();
 
@@ -485,7 +582,7 @@ void main() {
   });
 
   testWidgets('添加中切账号不会清空新账号输入的表单', (tester) async {
-    final auth = ModuleAuth(Fixture())..switchAccount('alice');
+    final auth = adminAuth();
     final pending = Completer<Object?>();
     final container = ProviderContainer(
       overrides: [
@@ -514,10 +611,15 @@ void main() {
     await tester.pump();
     await tester.pump();
     await tester.enterText(find.byType(TextField).at(0), 'alice-provider');
+    await tester.enterText(
+      find.byType(TextField).at(1),
+      'https://llm.example.com',
+    );
+    await tester.enterText(find.byType(TextField).at(2), 'sk-test');
     await tester.tap(find.text('添加供应商'));
     await tester.pump();
 
-    auth.switchAccount('bob');
+    auth.switchAccount('bob', level: 'admin');
     await tester.pump();
     await tester.pump();
     await tester.enterText(find.byType(TextField).at(0), 'bob-provider');
@@ -635,6 +737,9 @@ void main() {
         authenticatedClientProvider.overrideWithValue(
           DeliveryApi((path, method, _) async {
             if (path.contains('/toggle')) return pending.future;
+            if (path == '/api/v1/models/service-status') {
+              return serviceStatus(configured: true, dynamicProviders: 1);
+            }
             lists++;
             return [providerItem];
           }),
@@ -735,6 +840,9 @@ void main() {
         authenticatedClientProvider.overrideWithValue(
           DeliveryApi((path, method, _) async {
             if (path.contains('/sync')) return pending.future;
+            if (path == '/api/v1/models/service-status') {
+              return serviceStatus(configured: true, dynamicProviders: 1);
+            }
             lists++;
             return [providerItem];
           }),
@@ -834,6 +942,9 @@ void main() {
         authenticatedClientProvider.overrideWithValue(
           DeliveryApi((path, method, _) async {
             if (path.contains('/test')) return pending.future;
+            if (path == '/api/v1/models/service-status') {
+              return serviceStatus(configured: true, dynamicProviders: 1);
+            }
             lists++;
             return [providerItem];
           }),
@@ -933,6 +1044,9 @@ void main() {
         authenticatedClientProvider.overrideWithValue(
           DeliveryApi((path, method, _) async {
             if (method == 'DELETE') return pending.future;
+            if (path == '/api/v1/models/service-status') {
+              return serviceStatus(configured: true, dynamicProviders: 1);
+            }
             lists++;
             return [providerItem];
           }),
@@ -979,5 +1093,105 @@ void main() {
     expect(find.text('自定义 GLM'), findsOneWidget);
     expect(lists, 2);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('普通账号进页面即提示无管理员权限并禁用添加', (tester) async {
+    final auth = ModuleAuth(Fixture())..switchAccount('alice');
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith((_) => auth),
+        authenticatedClientProvider.overrideWithValue(
+          DeliveryApi((_, __, ___) async => [providerItem]),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: DynamicProviderPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.textContaining('当前账号无管理员权限'), findsOneWidget);
+    final button = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '添加供应商'),
+    );
+    expect(button.onPressed, isNull);
+  });
+
+  testWidgets('管理员空表单点添加不发请求并给出行内必填提示', (tester) async {
+    var addCalls = 0;
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith((_) => adminAuth()),
+        authenticatedClientProvider.overrideWithValue(
+          DeliveryApi((path, method, _) async {
+            if (method == 'POST' && path == '/api/v1/providers') addCalls++;
+            return <Object?>[];
+          }),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: DynamicProviderPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    await tester.tap(find.text('添加供应商'));
+    await tester.pump();
+
+    expect(addCalls, 0);
+    expect(find.text('请输入供应商名称'), findsOneWidget);
+    expect(find.text('请输入 Base URL'), findsOneWidget);
+    expect(find.text('请输入 API Key'), findsOneWidget);
+  });
+
+  testWidgets('管理员未填完时添加按钮半透明，填完后恢复', (tester) async {
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith((_) => adminAuth()),
+        authenticatedClientProvider.overrideWithValue(
+          DeliveryApi((_, __, ___) async => <Object?>[]),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: DynamicProviderPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    Opacity buttonOpacity() => tester.widget<Opacity>(
+      find.ancestor(
+        of: find.widgetWithText(FilledButton, '添加供应商'),
+        matching: find.byType(Opacity),
+      ),
+    );
+    expect(buttonOpacity().opacity, 0.5);
+
+    await tester.enterText(find.byType(TextField).at(0), 'custom');
+    await tester.enterText(
+      find.byType(TextField).at(1),
+      'https://llm.example.com',
+    );
+    await tester.enterText(find.byType(TextField).at(2), 'sk-test');
+    await tester.pump();
+
+    expect(buttonOpacity().opacity, 1);
   });
 }

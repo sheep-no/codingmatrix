@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:codingmatrix_desktop/infrastructure/agent/agent_stream_client.dart';
+import 'package:codingmatrix_desktop/infrastructure/auth/cloud_auth_client.dart';
 import 'package:codingmatrix_desktop/infrastructure/auth/credential_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -60,6 +61,32 @@ void main() {
           .generate(accessTokenRef: 'missing', requirement: 'build a dashboard')
           .toList(),
       throwsA(isA<AgentStreamException>()),
+    );
+  });
+
+  test('透传已解析的 507 磁盘空间错误', () async {
+    final store = CredentialStore();
+    final tokenRef = store.storeAccessToken('secret-token');
+    final streamClient = AgentStreamClient(
+      baseUrl: 'http://127.0.0.1:8080',
+      httpClient: MockClient(
+        (_) async => throw CloudAuthException(
+          '磁盘空间不足（可用：0.74 GB）（HTTP 507），请确认任务状态后手动恢复',
+          statusCode: 507,
+        ),
+      ),
+      credentialStore: store,
+    );
+
+    await expectLater(
+      streamClient
+          .generate(accessTokenRef: tokenRef, requirement: 'build a dashboard')
+          .toList(),
+      throwsA(
+        isA<AgentStreamException>()
+            .having((error) => error.message, 'message', contains('磁盘空间不足'))
+            .having((error) => error.statusCode, 'statusCode', 507),
+      ),
     );
   });
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,17 +19,18 @@ import 'package:codingmatrix_desktop/presentation/workbench_page.dart';
 import 'package:codingmatrix_desktop/presentation/ppt_page.dart';
 import 'package:codingmatrix_desktop/infrastructure/agent/agent_project_client.dart';
 import 'package:codingmatrix_desktop/infrastructure/github/github_client.dart';
+
 import 'agent_delivery_test.dart' show DeliveryApi;
 import 'auth_session_test.dart' show Fixture;
 import 'image_generation_test.dart' show key, pixel;
 
 class ModuleAuth extends AuthController {
   ModuleAuth(Fixture fixture) : super(fixture.auth, fixture.store);
-  void switchAccount(String id) {
+  void switchAccount(String id, {String level = 'normal'}) {
     state = AuthState(
       session: AuthSession(
         username: id,
-        permissionLevel: 'normal',
+        permissionLevel: level,
         accessTokenRef: id,
       ),
     );
@@ -72,59 +74,54 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
-  test(
-    'account change recreates all module states and ignores pending image result',
-    () async {
-      final auth = ModuleAuth(Fixture())..switchAccount('alice');
-      final pending = Completer<Object?>();
-      final container = ProviderContainer(
-        overrides: [
-          authControllerProvider.overrideWith((_) => auth),
-          authenticatedClientProvider.overrideWithValue(
-            DeliveryApi((_, __, ___) => pending.future),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-      final image = container.listen(
-        imageGenerationControllerProvider,
-        (_, __) {},
-      );
-      final workflow = container.listen(workflowControllerProvider, (_, __) {});
-      final github = container.listen(githubControllerProvider, (_, __) {});
-      final oldImage = container.read(
-        imageGenerationControllerProvider.notifier,
-      );
-      final oldWorkflow = container.read(workflowControllerProvider.notifier);
-      final oldGithub = container.read(githubControllerProvider.notifier);
-      final run = oldImage.generate(
-        const ImageGenerationInput(prompt: 'private'),
-        key,
-      );
-      auth.switchAccount('bob');
-      expect(image.read().images, isEmpty);
-      expect(image.read().busy, false);
-      expect(workflow.read().snapshot.id, isNull);
-      expect(github.read().binding, isNull);
-      expect(
-        identical(
-          oldWorkflow,
-          container.read(workflowControllerProvider.notifier),
+  test('account change recreates all module states and ignores pending image result', () async {
+    final auth = ModuleAuth(Fixture())..switchAccount('alice');
+    final pending = Completer<Object?>();
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith((_) => auth),
+        authenticatedClientProvider.overrideWithValue(
+          DeliveryApi((_, __, ___) => pending.future),
         ),
-        false,
-      );
-      expect(
-        identical(oldGithub, container.read(githubControllerProvider.notifier)),
-        false,
-      );
-      pending.complete({
-        'success': true,
-        'images': [pixel],
-      });
-      await run;
-      expect(image.read().images, isEmpty);
-    },
-  );
+      ],
+    );
+    addTearDown(container.dispose);
+    final image = container.listen(
+      imageGenerationControllerProvider,
+      (_, __) {},
+    );
+    final workflow = container.listen(workflowControllerProvider, (_, __) {});
+    final github = container.listen(githubControllerProvider, (_, __) {});
+    final oldImage = container.read(imageGenerationControllerProvider.notifier);
+    final oldWorkflow = container.read(workflowControllerProvider.notifier);
+    final oldGithub = container.read(githubControllerProvider.notifier);
+    final run = oldImage.generate(
+      const ImageGenerationInput(prompt: 'private'),
+      key,
+    );
+    auth.switchAccount('bob');
+    expect(image.read().images, isEmpty);
+    expect(image.read().busy, false);
+    expect(workflow.read().snapshot.id, isNull);
+    expect(github.read().binding, isNull);
+    expect(
+      identical(
+        oldWorkflow,
+        container.read(workflowControllerProvider.notifier),
+      ),
+      false,
+    );
+    expect(
+      identical(oldGithub, container.read(githubControllerProvider.notifier)),
+      false,
+    );
+    pending.complete({
+      'success': true,
+      'images': [pixel],
+    });
+    await run;
+    expect(image.read().images, isEmpty);
+  });
 
   testWidgets('account switch clears project files and loads the new account', (
     tester,
@@ -176,6 +173,86 @@ void main() {
     expect(find.text('old.txt'), findsNothing);
     expect(find.text('new.txt'), findsOneWidget);
     expect(files, 2);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('项目文件页顶部展示会话标题而不是内部路径', (tester) async {
+    final auth = ModuleAuth(Fixture())..switchAccount('alice');
+    final project = AgentProjectClient(
+      DeliveryApi((_, __, ___) async => {'files': []}),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWith((_) => auth),
+          agentProjectClientProvider.overrideWithValue(project),
+          githubClientProvider.overrideWithValue(
+            GithubClient(
+              DeliveryApi(
+                (_, __, ___) async => {
+                  'username': '',
+                  'use_github': false,
+                  'persisted': false,
+                  'has_token': false,
+                  'credential_state': 'missing',
+                  'verified': false,
+                },
+              ),
+            ),
+          ),
+        ],
+        child: const MaterialApp(
+          home: ProjectFilesPage(
+            project: '1/desktop-1795521330377',
+            title: '写一个 hello world',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('写一个 hello world'), findsOneWidget);
+    expect(find.text('1/desktop-1795521330377'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('项目文件页无标题时用创建时间替代内部路径', (tester) async {
+    final auth = ModuleAuth(Fixture())..switchAccount('alice');
+    final project = AgentProjectClient(
+      DeliveryApi((_, __, ___) async => {'files': []}),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWith((_) => auth),
+          agentProjectClientProvider.overrideWithValue(project),
+          githubClientProvider.overrideWithValue(
+            GithubClient(
+              DeliveryApi(
+                (_, __, ___) async => {
+                  'username': '',
+                  'use_github': false,
+                  'persisted': false,
+                  'has_token': false,
+                  'credential_state': 'missing',
+                  'verified': false,
+                },
+              ),
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          home: ProjectFilesPage(
+            project: '1/desktop-1795521330377',
+            createdAt: DateTime(2026, 11, 25, 12, 22),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('项目文件 · 创建于 12:22'), findsOneWidget);
+    expect(find.text('1/desktop-1795521330377'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

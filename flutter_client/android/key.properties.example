@@ -1,0 +1,10 @@
+# Copy this file to key.properties for local release builds. The real
+# key.properties and keystore are ignored by git.
+#
+# CI can provide the same values as environment variables instead:
+# CM_KEYSTORE_PATH, CM_KEYSTORE_PASSWORD, CM_KEY_ALIAS, CM_KEY_PASSWORD.
+# Paths are resolved relative to flutter_client/android/.
+storeFile=keystore/release.jks
+storePassword=change-me
+keyAlias=codingmatrix
+keyPassword=change-me

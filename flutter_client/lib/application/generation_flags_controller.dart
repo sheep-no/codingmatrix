@@ -42,6 +42,18 @@ class GenerationFlagsController extends StateNotifier<GenerationFlags> {
       }),
     );
   }
+
+  void enableAll() {
+    _touched = true;
+    state = GenerationFlags.defaults;
+    final scope = this.scope;
+    if (scope == null) return;
+    unawaited(
+      preferences.write(scope, state.toJson()).catchError((Object _) {
+        // The in-memory value still applies to this session.
+      }),
+    );
+  }
 }
 
 final generationFlagsControllerProvider =

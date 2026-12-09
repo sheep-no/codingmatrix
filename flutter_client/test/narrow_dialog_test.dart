@@ -36,8 +36,13 @@ void phone(WidgetTester tester) {
   addTearDown(tester.view.resetViewInsets);
 }
 
-Future<void> pumpPage(WidgetTester tester, Widget page, Handler handler) async {
-  final auth = ModuleAuth(Fixture())..switchAccount('alice');
+Future<void> pumpPage(
+  WidgetTester tester,
+  Widget page,
+  Handler handler, {
+  String level = 'normal',
+}) async {
+  final auth = ModuleAuth(Fixture())..switchAccount('alice', level: level);
   final container = ProviderContainer(
     overrides: [
       authControllerProvider.overrideWith((_) => auth),
@@ -150,6 +155,8 @@ void main() {
       tester,
       const AgentHistoryPage(),
       (_, __) async => {'sessions': <Object?>[]},
+      // 并发限制已对普通账号前置拦截，这里用管理员账号验证弹窗布局。
+      level: 'admin',
     );
 
     final error = await openThenKeyboard(tester, find.byIcon(Icons.tune));

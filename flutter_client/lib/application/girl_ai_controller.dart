@@ -45,6 +45,14 @@ class GirlAiState {
   // True after a turn failed in a way the user can retry without retyping.
   final bool canRetryTurn;
   final bool customCharactersLoading;
+  // Display name of the active role, falling back to the generic label before
+  // the character list has loaded.
+  String get characterName {
+    for (final c in characters) {
+      if (c.id == character) return c.name;
+    }
+    return '伴侣';
+  }
   GirlAiState copyWith({
     String? character,
     List<GirlHistory>? messages,
@@ -96,6 +104,13 @@ final girlAvatarProvider = FutureProvider.autoDispose.family<String, String>(
 );
 
 class GirlAiController extends Notifier<GirlAiState> {
+  GirlAiController({this.turnIdleTimeout = const Duration(seconds: 60)});
+
+  // The backend sends a heartbeat every 10 seconds while it waits for the
+  // provider. A per-event timeout therefore never fires, because every
+  // heartbeat resets it. Bound the total time since the stream started instead;
+  // heartbeats must not extend this deadline.
+  final Duration turnIdleTimeout;
   int _generation = 0;
   // Bumped when this notifier's scope is torn down (account switch or scope
   // disposal). Requests started under the previous scope must not write into
@@ -185,7 +200,15 @@ class GirlAiController extends Notifier<GirlAiState> {
             )
           : api.turnStream(text.trim(), state.character, turnId: requestTurnId);
       CompanionTurnResponse? response;
-      await for (final event in events.timeout(const Duration(seconds: 30))) {
+      // Drop heartbeats before applying the timeout: they keep the HTTP
+      // connection alive but must not reset the deadline. With them removed,
+      // `timeout` measures the wait for the first meaningful event, and it also
+      // catches a stream that goes completely silent.
+      final meaningful = events.where((event) {
+        final type = '${event['event'] ?? ''}';
+        return type != 'heartbeat' && type != 'accepted';
+      });
+      await for (final event in meaningful.timeout(turnIdleTimeout)) {
         if (g != _generation) return;
         final type = '${event['event'] ?? ''}';
         if (type == 'error') {
@@ -202,34 +225,78 @@ class GirlAiController extends Notifier<GirlAiState> {
       if (response == null) {
         throw const FormatException('响应提前结束，请点击重试');
       }
-      if (g == _generation) {
-        _retryText = null;
-        _retryTurnId = null;
-        state = state.copyWith(
-          loading: false,
-          canRetryTurn: false,
-          emotion: response.emotion,
-          intent: response.intent,
-          voiceInput: response.voiceInput,
-          memoryCandidates: response.memories,
-          messages: [
-            ...state.messages,
-            GirlHistory(
-              id: response.turnId ?? 'local',
-              role: 'assistant',
-              content: response.text,
-            ),
-          ],
-        );
-      }
+      _applyTurn(response, g);
     } catch (e) {
-      if (g == _generation) {
-        state = state.copyWith(
-          loading: false,
-          error: _turnFailureText(e),
-          canRetryTurn: true,
-        );
+      if (g != _generation) return;
+      // The stream can drop after the server already persisted the turn. Replay
+      // the same turn id once: the backend reservation returns the stored turn
+      // instead of generating a duplicate, so a completed reply is recovered
+      // without asking the user to reconcile manually.
+      if (_isUnknownOutcome(e) &&
+          await _reconcileTurn(text.trim(), requestTurnId, g)) {
+        return;
       }
+      if (g != _generation) return;
+      state = state.copyWith(
+        loading: false,
+        error: _turnFailureText(e),
+        canRetryTurn: true,
+      );
+    }
+  }
+
+  void _applyTurn(CompanionTurnResponse response, int g) {
+    if (g != _generation) return;
+    _retryText = null;
+    _retryTurnId = null;
+    // An empty reply would leave the user staring at their own bubble with no
+    // explanation, so surface it as a retryable failure instead.
+    if (response.text.trim().isEmpty) {
+      state = state.copyWith(
+        loading: false,
+        error: 'AI 未返回内容，请点击重试',
+        canRetryTurn: true,
+      );
+      return;
+    }
+    state = state.copyWith(
+      loading: false,
+      canRetryTurn: false,
+      emotion: response.emotion,
+      intent: response.intent,
+      voiceInput: response.voiceInput,
+      memoryCandidates: response.memories,
+      messages: [
+        ...state.messages,
+        GirlHistory(
+          id: response.turnId ?? 'local',
+          role: 'assistant',
+          content: response.text,
+          emotionLabel: response.emotion.displayLabel,
+          intentLabel: response.intent.isUnknown
+              ? null
+              : response.intent.displayLabel,
+          voiceReceived: response.voiceInput.status == 'received',
+        ),
+      ],
+    );
+  }
+
+  Future<bool> _reconcileTurn(String text, String turnId, int g) async {
+    try {
+      final response = await api.turn(
+        text,
+        state.character,
+        turnId: turnId,
+        // A completed or degraded turn is replayed immediately; this short
+        // limit only bounds the case where the original turn still runs.
+        timeout: const Duration(seconds: 12),
+      );
+      if (g != _generation) return false;
+      _applyTurn(response, g);
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -256,6 +323,15 @@ class GirlAiController extends Notifier<GirlAiState> {
       if (epoch != _epoch) return;
       state = state.copyWith(error: '$e');
     }
+  }
+
+  // Load a past conversation into the active chat so the user can keep talking
+  // from where it stopped. Records arrive newest-first, so reverse them.
+  void continueConversation(List<GirlHistory> records) {
+    state = state.copyWith(
+      messages: List.of(records.reversed),
+      error: null,
+    );
   }
 
   Future<void> confirmMemory(MemoryCandidate memory) async {
@@ -505,16 +581,57 @@ class GirlAiController extends Notifier<GirlAiState> {
 }
 
 String _turnFailureText(Object error) {
-  final text = '$error';
+  final text = _stripExceptionPrefix('$error');
+  // A slow provider is not a network drop. The backend wraps provider
+  // timeouts/retries and reports them as a service problem; surfacing that
+  // keeps the retry advice accurate instead of blaming the user's connection.
+  if (text.contains('TimeoutException') ||
+      text.contains('响应超时') ||
+      text.contains('请求超时') ||
+      text.contains('等待回复超时')) {
+    return '等待 AI 回复超时，服务可能繁忙，请点击重试';
+  }
   if (text.contains('SocketException') ||
       text.contains('connection lost') ||
       text.contains('连接中断') ||
-      text.contains('结果未知') ||
-      text.contains('TimeoutException') ||
-      text.contains('响应超时')) {
+      text.contains('结果未知')) {
     return '网络中断，请点击重试';
   }
-  if (text.contains('响应提前结束')) return '网络中断，请点击重试';
+  if (text.contains('响应提前结束')) return '回复传输中断，请点击重试';
+  if (text.contains('AI 服务暂时不可用') ||
+      text.contains('服务暂不可用') ||
+      text.contains('服务不可用')) {
+    // Keep the backend's wording when it already tells the user to retry;
+    // only add the missing retry hint to bare service errors.
+    return text.contains('重试') ? text : 'AI 服务暂时不可用，请稍后点击重试';
+  }
   if (text.contains('正在处理或已失败')) return '上一条回复仍在处理，请稍后再试';
   return text;
+}
+
+/// Dart's `StateError`/`Exception`/`FormatException` prefix `toString()` with
+/// "Bad state: ", "Exception: " and friends. The UI should show the server's
+/// message, so strip the wrapper before display.
+String _stripExceptionPrefix(String text) {
+  for (final prefix in const [
+    'Bad state: ',
+    'StateError: ',
+    'Exception: ',
+    'FormatException: ',
+  ]) {
+    if (text.startsWith(prefix)) return text.substring(prefix.length);
+  }
+  return text;
+}
+
+bool _isUnknownOutcome(Object error) {
+  final text = '$error';
+  return text.contains('SocketException') ||
+      text.contains('connection lost') ||
+      text.contains('连接中断') ||
+      text.contains('结果未知') ||
+      text.contains('响应连接中断') ||
+      text.contains('TimeoutException') ||
+      text.contains('响应超时') ||
+      text.contains('响应提前结束');
 }

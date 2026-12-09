@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../application/auth_controller.dart';
 import '../application/github_controller.dart';
 import 'shell_scaffold.dart';
@@ -84,7 +85,7 @@ class _GithubSettingsPageState extends ConsumerState<GithubSettingsPage> {
               labelText: 'Personal Access Token',
               helperText: state.binding?.configured == true
                   ? '留空保留同名账号的 Token；填写新 Token 可更新'
-                  : '令牌仅用于本次提交',
+                  : '令牌将加密保存，不会回显',
               helperMaxLines: 3,
             ),
           ),
@@ -116,15 +117,40 @@ class _GithubSettingsPageState extends ConsumerState<GithubSettingsPage> {
           const SizedBox(height: 8),
           OutlinedButton(
             key: const Key('githubVerify'),
-            onPressed: state.loading ? null : controller.verify,
+            onPressed: state.loading
+                ? null
+                : () => controller.verify(
+                    username: username.text,
+                    token: token.text,
+                  ),
             child: const Text('验证凭据'),
           ),
           const SizedBox(height: 8),
           OutlinedButton(
             key: const Key('githubListRepos'),
-            onPressed: state.loading ? null : controller.loadRepos,
+            onPressed: state.loading
+                ? null
+                : () => controller.loadRepos(
+                    username: username.text,
+                    token: token.text,
+                  ),
             child: const Text('读取仓库列表'),
           ),
+          if (state.error != null)
+            Container(
+              // 与登录页错误提示保持一致：红底圆角容器，而不是裸橙字。
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.errorContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                state.error!,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onErrorContainer,
+                ),
+              ),
+            ),
           Text(
             state.saved
                 ? '配置已保存'
@@ -177,11 +203,6 @@ class _GithubSettingsPageState extends ConsumerState<GithubSettingsPage> {
               subtitle: Text(
                 '${commit.sha.length >= 7 ? commit.sha.substring(0, 7) : commit.sha}  ${commit.author}',
               ),
-            ),
-          if (state.error != null)
-            Text(
-              state.error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           const SizedBox(height: 8),
           const Text('配置按当前登录账号保存。验证凭据后可读取仓库、分支和最近提交。'),

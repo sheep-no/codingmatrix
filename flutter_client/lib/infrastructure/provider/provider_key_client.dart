@@ -1,5 +1,6 @@
 import '../../domain/models/provider_key.dart';
 import '../auth/authenticated_client.dart';
+import '../auth/cloud_auth_client.dart';
 import 'rsa_encrypt.dart';
 
 const supportedProviders = <String>[
@@ -75,7 +76,14 @@ class ProviderKeyClient {
       method: 'POST',
       body: {'token': token},
     );
-    if ((result as Map)['success'] != true) throw StateError('Key 测试失败');
+    final data = result as Map;
+    if (data['success'] != true) {
+      final detail = data['message']?.toString().trim() ?? '';
+      throw CloudAuthException(
+        detail.isEmpty ? '连接测试未通过（HTTP 200）' : '$detail（HTTP 200）',
+        statusCode: 200,
+      );
+    }
   }
 
   Future<void> setEnabled(String token, bool enabled) async {

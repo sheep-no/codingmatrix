@@ -20,6 +20,21 @@ import 'package:codingmatrix_desktop/presentation/workbench_page.dart';
 import 'auth_session_test.dart' show Fixture;
 import 'module_lifecycle_test.dart' show ModuleAuth;
 
+class RotatingModuleAuth extends ModuleAuth {
+  RotatingModuleAuth(super.fixture);
+
+  void rotateToken() {
+    final current = state.session!;
+    state = AuthState(
+      session: AuthSession(
+        username: current.username,
+        permissionLevel: current.permissionLevel,
+        accessTokenRef: '${current.accessTokenRef}-rotated',
+      ),
+    );
+  }
+}
+
 class ExitWorkbenchController extends WorkbenchController {
   int stops = 0;
   int disconnects = 0;
@@ -93,11 +108,58 @@ void main() {
     await tester.tap(find.byKey(const Key('stopGenerationButton')));
     await tester.pumpAndSettle();
     expect(workbench.stops, 0);
+    expect(find.text('停止本次连接？'), findsOneWidget);
+    expect(find.text('停止并清理项目文件？'), findsNothing);
+    expect(find.textContaining('服务端尚未确认会话'), findsOneWidget);
     await tester.tap(find.text('继续任务'));
     await tester.pumpAndSettle();
     expect(workbench.stops, 0);
     await tester.tap(find.byKey(const Key('stopGenerationButton')));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('停止连接'));
+    await tester.pumpAndSettle();
+    expect(workbench.stops, 1);
+  });
+
+  testWidgets('bound session confirms project cleanup before stop', (
+    tester,
+  ) async {
+    final workbench = ExitWorkbenchController();
+    workbench.bindSession(
+      const Session(id: 'sess-1', userId: 1, module: 'agent'),
+    );
+    workbench.bindTask(
+      const Task(taskId: 'active', sessionId: 'sess-1', status: 'running'),
+    );
+    final store = CredentialStore();
+    final auth = AuthController(
+      CloudAuthClient(
+        baseUrl: 'https://example.com',
+        httpClient: MockClient((_) async => http.Response('', 500)),
+        credentialStore: store,
+      ),
+      store,
+      session: const AuthSession(
+        username: 'alice',
+        permissionLevel: 'normal',
+        accessTokenRef: 'ref',
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWith((_) => auth),
+          workbenchControllerProvider.overrideWith((_) => workbench),
+        ],
+        child: const CodingMatrixApp(),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('stopGenerationButton')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('停止并清理项目文件？'), findsOneWidget);
+    expect(find.textContaining('删除已生成的项目文件'), findsOneWidget);
     await tester.tap(find.text('停止并清理'));
     await tester.pumpAndSettle();
     expect(workbench.stops, 1);
@@ -137,7 +199,19 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('logoutButton')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('logoutConfirmDialog')), findsOneWidget);
     expect(workbench.stops, 0);
+    expect(workbench.disconnects, 0);
+
+    await tester.tap(find.byKey(const Key('logoutCancelButton')));
+    await tester.pumpAndSettle();
+    expect(workbench.disconnects, 0);
+    expect(find.byKey(const Key('logoutButton')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('logoutButton')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('logoutConfirmButton')));
+    await tester.pumpAndSettle();
     expect(workbench.disconnects, 1);
     expect(find.byKey(const Key('loginButton')), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -296,6 +370,46 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('令牌轮换保留工作台草稿而切换账号仍清空', (tester) async {
+    final auth = RotatingModuleAuth(Fixture())..switchAccount('alice');
+    final container = ProviderContainer(
+      overrides: [authControllerProvider.overrideWith((_) => auth)],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: WorkbenchPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.enterText(
+      find.byKey(const Key('requirementField')),
+      '刷新令牌时的需求',
+    );
+
+    auth.rotateToken();
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('requirementField')))
+          .controller
+          ?.text,
+      '刷新令牌时的需求',
+    );
+
+    auth.switchAccount('bob');
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('requirementField')))
+          .controller
+          ?.text,
+      isEmpty,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('空需求不会开始生成', (tester) async {
     final store = CredentialStore();
     await tester.pumpWidget(
@@ -312,7 +426,34 @@ void main() {
     await tester.tap(find.byKey(const Key('startGenerationButton')));
     await tester.pump();
     expect(find.byKey(const Key('startGenerationButton')), findsOneWidget);
-    expect(find.text('连接已断开，服务端任务状态待确认。可在「会话历史」中选择该会话恢复连接。'), findsNothing);
+    // A161: empty submit must no longer be silent; show the inline required hint.
+    expect(find.text('请输入任务描述'), findsOneWidget);
+    expect(
+      find.text('连接中断，未收到服务端会话确认。可点击「重新连接」重试。'),
+      findsNothing,
+    );
+  });
+
+  testWidgets('空需求提示在输入后即时消失', (tester) async {
+    final store = CredentialStore();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWith(
+            (_) => signedInAuth(store, 'ref'),
+          ),
+        ],
+        child: const MaterialApp(home: WorkbenchPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('startGenerationButton')));
+    await tester.pump();
+    expect(find.text('请输入任务描述'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('requirementField')), '做一个应用');
+    await tester.pump();
+    expect(find.text('请输入任务描述'), findsNothing);
   });
 
   testWidgets('事件流断开显示待确认不泄露连接细节', (tester) async {
@@ -342,9 +483,37 @@ void main() {
     await tester.tap(find.byKey(const Key('startGenerationButton')));
     await tester.pump();
     await tester.pump();
-    expect(find.text('连接已断开，服务端任务状态待确认。可在「会话历史」中选择该会话恢复连接。'), findsOneWidget);
+    expect(
+      find.text('连接中断，未收到服务端会话确认。可点击「重新连接」重试。'),
+      findsOneWidget,
+    );
     expect(find.textContaining('connection lost'), findsNothing);
-    expect(find.text('disconnected'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('agentOverviewCard')),
+        matching: find.text('连接断开'),
+      ),
+      findsOneWidget,
+    );
+    final overview = find.byKey(const Key('agentOverviewCard'));
+    expect(
+      find.descendant(
+        of: overview,
+        matching: find.text(workbench.state.task!.sessionId!),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('agentRunStageChip')),
+        matching: find.text('连接已断开'),
+      ),
+      findsOneWidget,
+    );
+    // The output pane used to keep saying "已提交，等待服务端流式输出…" after a
+    // rejected start, so users waited for output that would never arrive.
+    expect(find.text('任务未能启动，请查看上方错误后重试。'), findsOneWidget);
+    expect(find.text('已提交，等待服务端流式输出…'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -394,7 +563,10 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('连接已断开，服务端任务状态待确认。可在「会话历史」中选择该会话恢复连接。'), findsOneWidget);
+    expect(
+      find.text('连接中断，未收到服务端会话确认。可点击「重新连接」重试。'),
+      findsOneWidget,
+    );
     expect(find.textContaining('connection lost'), findsNothing);
     expect(
       tester
@@ -603,6 +775,38 @@ void main() {
       'progress',
     ]);
     expect(workbench.state.task?.progress, 10);
+    workbench.dispose();
+  });
+
+  test('事件流空结束保留会话 ID 并给出可操作原因', () async {
+    final store = CredentialStore();
+    final token = store.storeAccessToken('test-access');
+    final source = StreamController<List<int>>();
+    final workbench = WorkbenchController(
+      streamClient: AgentStreamClient(
+        baseUrl: 'https://example.com',
+        httpClient: MockClient.streaming(
+          (_, __) async => http.StreamedResponse(source.stream, 200),
+        ),
+        credentialStore: store,
+      ),
+    );
+    await workbench.startGeneration(
+      accessTokenRef: token,
+      requirement: '做一个应用',
+    );
+    final sessionId = workbench.state.task?.sessionId;
+    expect(sessionId, isNotNull);
+    expect(sessionId, isNotEmpty);
+
+    await source.close();
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(workbench.state.task?.status, 'disconnected');
+    expect(workbench.state.task?.sessionId, sessionId);
+    expect(workbench.state.actionError, contains('任务可能仍在服务端运行'));
+    expect(workbench.state.task?.errorJson['error'], contains('任务可能仍在服务端运行'));
     workbench.dispose();
   });
 

@@ -1,5 +1,8 @@
+@file:Suppress("DEPRECATION")
+
 import java.io.FileInputStream
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
@@ -18,6 +21,31 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+fun signingValue(envName: String, propertyName: String): String? =
+    System.getenv(envName)?.takeIf { it.isNotBlank() }
+        ?: keystoreProperties.getProperty(propertyName)?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = signingValue("CM_KEYSTORE_PATH", "storeFile")
+val releaseStorePassword = signingValue("CM_KEYSTORE_PASSWORD", "storePassword")
+val releaseKeyAlias = signingValue("CM_KEY_ALIAS", "keyAlias")
+val releaseKeyPassword = signingValue("CM_KEY_PASSWORD", "keyPassword")
+val hasReleaseSigning = listOf(
+    releaseStoreFile,
+    releaseStorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword,
+).all { it != null }
+val requireReleaseSigning =
+    (project.findProperty("requireReleaseSigning") as String?)?.toBoolean() == true
+
+if (requireReleaseSigning && !hasReleaseSigning) {
+    throw GradleException(
+        "Release signing is required but no keystore was configured. " +
+            "Provide android/key.properties or the CM_KEYSTORE_PATH, " +
+            "CM_KEYSTORE_PASSWORD, CM_KEY_ALIAS and CM_KEY_PASSWORD variables.",
+    )
+}
+
 android {
     namespace = "com.codingmatrix.agent"
     compileSdk = flutter.compileSdkVersion
@@ -28,10 +56,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_11.toString()
-    }
-
     defaultConfig {
         applicationId = "com.codingmatrix.agent"
         // You can update the following values to match your application needs.
@@ -40,27 +64,59 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // Plugin AARs ship every ABI by default. Without an explicit filter a
+        // split APK still advertises foreign ABIs and installs on the wrong
+        // device, then crashes when libflutter.so/libapp.so is missing.
+        val targetAbis = (project.findProperty("target-platform") as String?)
+            ?.split(',')
+            ?.map { it.trim() }
+            ?.mapNotNull {
+                when (it) {
+                    "android-arm" -> "armeabi-v7a"
+                    "android-arm64" -> "arm64-v8a"
+                    "android-x64" -> "x86_64"
+                    else -> null
+                }
+            }
+            .orEmpty()
+        if (targetAbis.isNotEmpty()) {
+            ndk {
+                abiFilters.clear()
+                abiFilters.addAll(targetAbis)
+            }
+        }
     }
 
     signingConfigs {
-        if (keystorePropertiesFile.exists()) {
+        if (hasReleaseSigning) {
             create("release") {
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
-                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                storeFile = rootProject.file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
             }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = if (keystorePropertiesFile.exists()) {
+            signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {
+                logger.warn(
+                    "Release signing is not configured; this APK uses the debug key " +
+                        "and cannot upgrade an install signed by the release key.",
+                )
                 signingConfigs.getByName("debug")
             }
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_11)
     }
 }
 

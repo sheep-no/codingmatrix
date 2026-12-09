@@ -51,8 +51,17 @@ class DeliveryApi extends AuthenticatedClient {
   }
 
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) {
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
     if (sendHandle != null) return sendHandle!(request);
+    // 图生图/局部重绘走 multipart 上传，路由到同一个 handle，测试可按
+    // 路径返回 JSON 结果。
+    if (request is http.MultipartRequest) {
+      final result = await handle(request.url.path, request.method, null);
+      return http.StreamedResponse(
+        Stream.value(utf8.encode(jsonEncode(result))),
+        200,
+      );
+    }
     return Future.value(
       http.StreamedResponse(
         stream ?? Stream.value([0x50, 0x4b, 5, 6, ...List.filled(18, 0)]),
@@ -81,6 +90,7 @@ class _ScriptedDownloadClient extends AgentProjectClient {
     String project,
     void Function(int) progress, {
     bool Function()? active,
+    String? fileName,
   }) => script();
 }
 
@@ -210,6 +220,37 @@ void main() {
     controller.dispose();
   });
 
+  test('interleaved duplicate progress frames are collapsed', () async {
+    // 回归 A86：完整性校验通过 85 与文件已生成 85 交替出现时，
+    // 只比较相邻帧会漏掉重复，导致同一条进度出现两次。
+    final controller = WorkbenchController(
+      projectClient: AgentProjectClient(
+        DeliveryApi((_, __, ___) async => {'status': 'ok'}),
+      ),
+    );
+    controller.bindTask(
+      const Task(taskId: 't', sessionId: 's', status: 'running'),
+    );
+    Map<String, dynamic> progress(String stage, int percentage) => {
+      'type': 'progress',
+      'step': stage,
+      'percentage': percentage,
+    };
+    controller.ingestSseChunk(event('progress', progress('integrity_validated', 85)));
+    controller.ingestSseChunk(event('progress', progress('file_generated', 85)));
+    controller.ingestSseChunk(event('progress', progress('integrity_validated', 85)));
+
+    final progressEvents = controller.state.events
+        .where((e) => e.type == 'progress')
+        .toList();
+    expect(progressEvents, hasLength(2));
+    expect(
+      progressEvents.where((e) => e.data?['step'] == 'integrity_validated'),
+      hasLength(1),
+    );
+    controller.dispose();
+  });
+
   test(
     'awaiting_user_decision progress frame keeps decisions pending',
     () async {
@@ -278,6 +319,47 @@ void main() {
     expect(bytes, 22);
   });
 
+  test('压缩代理更改长度声明时完整 ZIP 仍可保存', () async {
+    final directory = await Directory.systemTemp.createTemp('delivery-gzip-');
+    late String encoding;
+    final client = AgentProjectClient(
+      DeliveryApi(
+        (_, __, ___) async => {},
+        sendHandle: (request) async {
+          encoding = request.headers['Accept-Encoding'] ?? '';
+          return http.StreamedResponse(
+            Stream.value([0x50, 0x4b, 5, 6, ...List.filled(18, 0)]),
+            200,
+            contentLength: 12,
+            headers: const {'content-encoding': 'gzip'},
+          );
+        },
+      ),
+      directory: () async => directory,
+    );
+    final path = await client.download('42/project', (_) {});
+    expect(encoding, 'identity');
+    expect(await File(path).length(), 22);
+  });
+
+  test('代理仍返回 gzip 流时客户端按魔数解压后保存', () async {
+    final directory = await Directory.systemTemp.createTemp('delivery-gzip-');
+    final zip = <int>[0x50, 0x4b, 5, 6, ...List.filled(18, 0)];
+    final client = AgentProjectClient(
+      DeliveryApi(
+        (_, __, ___) async => {},
+        sendHandle: (_) async => http.StreamedResponse(
+          Stream.value(gzip.encode(zip)),
+          200,
+          headers: const {'content-encoding': 'gzip'},
+        ),
+      ),
+      directory: () async => directory,
+    );
+    final path = await client.download('42/project', (_) {});
+    expect(await File(path).readAsBytes(), zip);
+  });
+
   test('interrupted download never produces a completed ZIP', () async {
     final directory = await Directory.systemTemp.createTemp(
       'delivery-failure-',
@@ -321,6 +403,53 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 10));
     expect(controller.state.task?.status, 'disconnected');
     controller.dispose();
+  });
+
+  test('会话完成但流未收尾时按服务端状态收敛为成功', () async {
+    final store = CredentialStore();
+    final token = store.storeAccessToken('test-access');
+    final streamController = StreamController<List<int>>();
+    addTearDown(streamController.close);
+    final controller = WorkbenchController(
+      // A proxy can hold the SSE response open after the run finished, so the
+      // final `done` frame never arrives. The watchdog must converge on the
+      // persisted session status instead of leaving the UI at 66%.
+      reconcileInterval: const Duration(milliseconds: 20),
+      projectClient: AgentProjectClient(
+        DeliveryApi((path, method, body) async {
+          expect(path, '/api/v1/agent/sessions/desktop-live');
+          return {
+            'status': 'completed',
+            'files_generated': 4,
+            'output_dir': '1/desktop-live',
+          };
+        }),
+      ),
+      streamClient: AgentStreamClient(
+        baseUrl: 'https://example.com',
+        httpClient: MockClient.streaming(
+          (_, __) async =>
+              http.StreamedResponse(streamController.stream, 200),
+        ),
+        credentialStore: store,
+      ),
+    );
+    addTearDown(controller.dispose);
+    await controller.startGeneration(
+      accessTokenRef: token,
+      requirement: 'project',
+      resumeSessionId: 'desktop-live',
+    );
+    controller.ingestSseChunk(
+      event('progress', {'step': 'running', 'percentage': 66}),
+    );
+    expect(controller.state.task?.status, 'running');
+
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+
+    expect(controller.state.task?.status, 'success');
+    expect(controller.state.task?.progress, 100);
+    expect(controller.state.projectPath, '1/desktop-live');
   });
 
   testWidgets('decision page submits defaults and removes accepted form', (
@@ -751,6 +880,49 @@ void main() {
     await tester.pump();
     expect(find.text('文件列表加载失败，请重试'), findsOneWidget);
     expect(find.textContaining('connection lost'), findsNothing);
+    expect(find.byKey(const Key('projectFilesRetryButton')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('文件列表加载中显示进度说明，点击重试后恢复', (tester) async {
+    var calls = 0;
+    final pending = Completer<Object?>();
+    final client = AgentProjectClient(
+      DeliveryApi((path, _, __) async {
+        calls += 1;
+        if (calls == 1) return pending.future;
+        return {
+          'files': [
+            {'path': 'src/main.dart'},
+          ],
+        };
+      }),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          agentProjectClientProvider.overrideWithValue(client),
+          githubClientProvider.overrideWithValue(missingGithub()),
+        ],
+        child: const MaterialApp(home: ProjectFilesPage(project: '42/project')),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('正在读取项目文件…'), findsOneWidget);
+
+    pending.completeError(const SocketException('connection lost'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('文件列表加载失败，请重试'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('projectFilesRetryButton')));
+    await tester.pump();
+    await tester.pump();
+    // The tree groups by folder, so the top level shows "src" after a retry.
+    expect(find.text('src'), findsOneWidget);
+    expect(find.text('文件列表加载失败，请重试'), findsNothing);
+    expect(calls, 2);
     expect(tester.takeException(), isNull);
   });
 
@@ -1016,7 +1188,7 @@ void main() {
     await tester.tap(find.text('下载 ZIP 到应用文档'));
     await tester.pump();
     await tester.pump();
-    expect(find.text('下载未完成，请重试；单个项目包上限 200 MB'), findsOneWidget);
+    expect(find.text('下载未完成，请重试'), findsOneWidget);
     expect(find.textContaining('connection lost'), findsNothing);
     expect(find.textContaining('已保存'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -1048,8 +1220,35 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.textContaining('已保存'), findsNothing);
-    expect(find.text('下载未完成，请重试；单个项目包上限 200 MB'), findsOneWidget);
+    expect(find.text('下载未完成，请重试'), findsOneWidget);
     expect(find.textContaining('connection lost'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('下载完成后展示应用文档文件名而不是私有绝对路径', (tester) async {
+    final client = _ScriptedDownloadClient(
+      () async =>
+          '/data/user/0/com.codingmatrix.agent/app_flutter/project-1795426680672142.zip',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          agentProjectClientProvider.overrideWithValue(client),
+          githubClientProvider.overrideWithValue(missingGithub()),
+        ],
+        child: const MaterialApp(home: ProjectFilesPage(project: '42/project')),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('下载 ZIP 到应用文档'));
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.text('已保存到应用文档：project-1795426680672142.zip'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('/data/user/0'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -1155,7 +1354,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('下载 ZIP 到应用文档'), findsOneWidget);
-    expect(find.text('下载未完成，请重试；单个项目包上限 200 MB'), findsNothing);
+    expect(find.text('下载未完成，请重试'), findsNothing);
     expect(find.textContaining('connection lost'), findsNothing);
     expect(sends, 1);
   });

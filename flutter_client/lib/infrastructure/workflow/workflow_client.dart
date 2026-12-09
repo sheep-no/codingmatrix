@@ -116,6 +116,13 @@ class WorkflowClient {
             const [])
       Map<String, dynamic>.from(x),
   ];
+  Future<Map<String, dynamic>> historyDetail(String id) async =>
+      Map<String, dynamic>.from(
+        await api.requestJson(
+              '/api/v1/workflow/history/${Uri.encodeComponent(id)}',
+            )
+            as Map,
+      );
   Future<void> deleteHistory(String id) async => api.requestJson(
     '/api/v1/workflow/history/${Uri.encodeComponent(id)}',
     method: 'DELETE',
