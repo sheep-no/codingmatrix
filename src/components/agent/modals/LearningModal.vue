@@ -23,9 +23,23 @@ defineEmits(['update:modelValue'])
 
 <style scoped>
 .learning-stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
-.learning-stat-card { background: var(--bg-tertiary); padding: 16px; border-radius: 8px; text-align: center; }
+.learning-stat-card { background: var(--bg-tertiary); padding: 16px; border-radius: var(--radius-control); text-align: center; }
 .learning-stat-label { font-size: 12px; color: var(--text-secondary); }
 .learning-stat-value { font-size: 24px; font-weight: 800; margin-top: 4px; }
 .perf-success { color: var(--success); }
 .empty-learning { text-align: center; color: var(--text-secondary); padding: 16px; }
+.learning-source-note,
+.learning-fixture-note { margin: 12px 0 0; font-size: 12px; color: var(--text-secondary); line-height: 1.6; }
+.learning-errors-section { margin-top: 18px; }
+.learning-errors-section h4 { margin: 0 0 8px; font-size: 13px; }
+.learning-errors-list { display: flex; flex-direction: column; gap: 8px; max-height: 240px; overflow: auto; }
+.learning-error-item { display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: var(--radius-control); background: var(--bg-tertiary); }
+.learning-error-message {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.learning-error-meta { flex: none; font-size: 12px; color: var(--text-secondary); }
 </style>

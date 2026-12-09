@@ -16,7 +16,8 @@ export function createProjectClient(baseClient) {
     },
 
     async generateProjectStream(data) {
-      const response = await client.post('/agent/orchestrate/stream', data)
+      // 该接口的 429 表示并发会话已满，由调用方展示会话选择弹窗。
+      const response = await client.post('/agent/orchestrate/stream', data, { notifyRateLimit: false })
       if (response.ok) {
         return response
       }

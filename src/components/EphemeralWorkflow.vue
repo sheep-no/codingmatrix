@@ -513,7 +513,7 @@
     width: 100%;
     padding: 12px;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 14px;
     resize: vertical;
     background: var(--bg-secondary);
@@ -573,15 +573,15 @@
     position: relative;
     height: 8px;
     background: var(--bg-tertiary);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     overflow: hidden;
   }
 
   .progress-bar {
     height: 100%;
     background: linear-gradient(90deg, var(--primary-color), var(--success-color));
-    border-radius: 4px;
-    transition: width 0.3s ease;
+    border-radius: var(--radius-control);
+    transition: width 200ms ease;
   }
 
   .progress-text {
@@ -589,7 +589,7 @@
     right: 8px;
     top: 50%;
     transform: translateY(-50%);
-    font-size: 10px;
+    font-size: 12px;
     color: var(--text-primary);
     font-weight: 500;
   }
@@ -603,7 +603,7 @@
   .task-node {
     padding: 12px;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: var(--bg-secondary);
   }
 
@@ -647,7 +647,7 @@
   .node-status {
     margin-left: auto;
     padding: 2px 8px;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-size: 12px;
   }
 
@@ -675,7 +675,7 @@
     margin: 0;
     padding: 8px;
     background: var(--bg-primary);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-size: 12px;
     overflow-x: auto;
   }
@@ -694,7 +694,7 @@
     margin-left: 4px;
     padding: 2px 6px;
     background: var(--bg-tertiary);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-family: monospace;
   }
 
@@ -714,7 +714,7 @@
     margin: 0;
     padding: 8px;
     background: rgba(40, 167, 69, 0.1);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-size: 12px;
     overflow-x: auto;
   }
@@ -723,7 +723,7 @@
     margin: 0;
     padding: 8px;
     background: rgba(220, 53, 69, 0.1);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-size: 12px;
     overflow-x: auto;
     color: var(--danger-color);
@@ -733,7 +733,7 @@
     margin: 0;
     padding: 12px;
     background: var(--bg-secondary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 12px;
     overflow-x: auto;
     max-height: 400px;
@@ -748,9 +748,9 @@
   .history-item {
     padding: 10px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
-    transition: background 0.2s;
+    transition: background 150ms;
   }
 
   .history-item:hover {
@@ -797,8 +797,8 @@
     max-width: 600px;
     padding: 20px;
     background: var(--bg-primary);
-    border-radius: 12px;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-md);
   }
 
   .dialog-content h3 {
@@ -811,7 +811,7 @@
     width: 100%;
     padding: 12px;
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     font-family: monospace;
     resize: vertical;

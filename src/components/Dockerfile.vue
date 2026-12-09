@@ -518,6 +518,12 @@
           <div class="preview-header">
             <h3>配置预览</h3>
             <div class="preview-actions">
+              <button class="action-btn" title="本地验证" @click="validateConfig">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+                <span>本地验证</span>
+              </button>
               <button class="action-btn" title="复制配置" @click="copyConfig">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
@@ -535,6 +541,14 @@
               </button>
             </div>
           </div>
+          <p
+            v-if="validationMessage"
+            class="validation-message"
+            :class="{ 'validation-error': validationMessage.startsWith('✗') }"
+            role="status"
+          >
+            {{ validationMessage }}
+          </p>
           <pre class="config-content">{{ generatedConfig }}</pre>
         </div>
       </div>
@@ -1150,13 +1164,43 @@
   })
 
   // 生成完整的 Docker Compose
+  // Compose 服务名只能用字母、数字、点、下划线和短横线，中文展示名需转换为合法 key。
+  const toServiceKey = (name, index) => {
+    const slug = String(name || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+    if (slug) return slug
+    const byType = { web: 'frontend', api: 'backend', database: 'db' }
+    return byType[services.value[index]?.appType] || `service-${index + 1}`
+  }
+
+  const buildServiceKeyMap = () => {
+    const keys = new Map()
+    const used = new Set()
+    services.value.forEach((service, index) => {
+      const base = toServiceKey(service.name, index)
+      let key = base
+      let suffix = 2
+      while (used.has(key)) {
+        key = `${base}-${suffix}`
+        suffix += 1
+      }
+      used.add(key)
+      keys.set(service, key)
+    })
+    return keys
+  }
+
   const generateDockerCompose = () => {
     let compose = `version: "${projectInfo.value.version}"\n\n`
+    const serviceKeys = buildServiceKeyMap()
 
     // 生成服务
     compose += `services:\n`
     services.value.forEach(service => {
-      compose += `  ${service.name || 'service'}:\n`
+      compose += `  ${serviceKeys.get(service)}:\n`
       compose += `    image: ${service.image}`
       if (service.imageTag) {
         compose += `:${service.imageTag}`
@@ -1200,7 +1244,21 @@
 
       if (service.dependsOn && service.dependsOn.length > 0) {
         compose += `    depends_on:\n`
-        compose += `      - ${service.dependsOn.join('\n      - ')}\n`
+        const dependencyKeys = service.dependsOn.map(dep => {
+          const target = services.value.find(item => item.name === dep)
+          return target ? serviceKeys.get(target) : toServiceKey(dep, 0)
+        })
+        compose += `      - ${dependencyKeys.join('\n      - ')}\n`
+      }
+
+      const serviceNetworks = projectInfo.value.networkMode
+        ? ['default']
+        : (service.networks || [])
+      if (serviceNetworks.length > 0) {
+        compose += `    networks:\n`
+        serviceNetworks.forEach(net => {
+          compose += `      - ${net}\n`
+        })
       }
 
       if (service.restart && service.restart !== 'no') {
@@ -1242,20 +1300,6 @@
         })
       }
 
-      // 为每个服务分配网络
-      services.value.forEach(service => {
-        if (projectInfo.value.networkMode) {
-          compose += `  ${service.name}:\n`
-          compose += `    networks:\n`
-          compose += `      - default\n`
-        } else if (service.networks && service.networks.length > 0) {
-          compose += `  ${service.name}:\n`
-          compose += `    networks:\n`
-          service.networks.forEach(net => {
-            compose += `      - ${net}\n`
-          })
-        }
-      })
       compose += `\n`
     }
 
@@ -1371,6 +1415,63 @@
     return dockerfile
   }
 
+  // 页面内校验生成结果，避免用户下载后才发现 compose 结构有问题。
+  const validateConfig = () => {
+    const errors = []
+
+    if (outputMode.value === 'compose') {
+      if (services.value.length === 0) {
+        errors.push('至少需要添加一个服务')
+      }
+      const seenNames = new Set()
+      services.value.forEach((service, index) => {
+        const label = service.name?.trim() || `服务 ${index + 1}`
+        if (!service.image?.trim()) {
+          errors.push(`${label} 缺少镜像`)
+        }
+        if (service.name?.trim()) {
+          if (seenNames.has(service.name.trim())) {
+            errors.push(`服务名重复：${service.name.trim()}`)
+          }
+          seenNames.add(service.name.trim())
+        }
+        const ports = service.ports || []
+        ports.forEach((port, portIndex) => {
+          const host = Number(port.host)
+          const container = Number(port.container)
+          if (!Number.isInteger(host) || host < 1 || host > 65535) {
+            errors.push(`${label} 第 ${portIndex + 1} 个端口映射的主机端口无效`)
+          }
+          if (!Number.isInteger(container) || container < 1 || container > 65535) {
+            errors.push(`${label} 第 ${portIndex + 1} 个端口映射的容器端口无效`)
+          }
+        })
+        const dependencies = service.dependsOn || []
+        dependencies.forEach(dependency => {
+          if (dependency && !services.value.some(item => item.name === dependency)) {
+            errors.push(`${label} 依赖不存在的服务：${dependency}`)
+          }
+        })
+      })
+    } else if (!activeService.value) {
+      errors.push('请先选择一个服务')
+    } else if (!activeService.value.image?.trim()) {
+      errors.push('服务缺少镜像')
+    }
+
+    if (errors.length > 0) {
+      validationMessage.value = `✗ 验证失败：${errors.slice(0, 5).join('；')}`
+      scheduleMessageClear(6000)
+      return false
+    }
+
+    validationMessage.value = outputMode.value === 'compose'
+      ? `✓ 验证通过：共 ${services.value.length} 个服务`
+      : '✓ 验证通过'
+    scheduleMessageClear(3000)
+    return true
+  }
+
   // 复制配置
   const copyConfig = async () => {
     try {
@@ -1479,14 +1580,14 @@
 
   .docker-config-modal {
     background: var(--bg-primary);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     width: 95%;
     max-width: 1400px;
     max-height: 95vh;
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    box-shadow: var(--shadow-md);
   }
 
   .modal-header {
@@ -1516,10 +1617,10 @@
     background: rgba(255, 255, 255, 0.15);
     border: 1px solid rgba(255, 255, 255, 0.3);
     color: white;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
-    transition: all 0.3s;
+    transition: all 200ms;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -1528,7 +1629,6 @@
   .import-btn:hover,
   .export-btn:hover {
     background: rgba(255, 255, 255, 0.25);
-    transform: translateY(-1px);
   }
 
   .close-btn {
@@ -1545,8 +1645,8 @@
     align-items: center;
     justify-content: center;
     transition:
-      background-color 0.2s ease,
-      opacity 0.2s ease;
+      background-color 150ms ease,
+      opacity 150ms ease;
     outline: none;
     padding: 0;
     margin: 0;
@@ -1589,10 +1689,10 @@
     padding: 12px 24px;
     border: 2px solid var(--border-color);
     background: var(--bg-primary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
-    transition: all 0.3s;
+    transition: all 200ms;
     font-weight: 500;
   }
 
@@ -1646,11 +1746,11 @@
     background: #059669;
     color: #fff;
     border: 2px solid #047857;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
     font-weight: 500;
-    transition: all 0.3s;
+    transition: all 200ms;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -1659,8 +1759,7 @@
 
   .add-service-btn:hover {
     background: #047857;
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+    box-shadow: var(--shadow-sm);
   }
 
   .apply-template-btn {
@@ -1668,11 +1767,11 @@
     background: var(--bg-primary);
     border: 2px solid var(--text-secondary);
     color: var(--text-secondary);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
     font-weight: 500;
-    transition: all 0.3s;
+    transition: all 200ms;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -1686,7 +1785,7 @@
   /* 模板选择器 */
   .templates-selector {
     background: var(--gradient-primary);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     padding: 20px;
     margin-bottom: 20px;
   }
@@ -1721,16 +1820,15 @@
     background: rgba(255, 255, 255, 0.15);
     border: none;
     color: white;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
-    transition: all 0.2s;
+    transition: all 150ms;
     text-align: left;
   }
 
   .template-buttons button:hover {
     background: rgba(255, 255, 255, 0.25);
-    transform: translateY(-2px);
   }
 
   /* 服务卡片 */
@@ -1744,16 +1842,15 @@
   .service-card {
     background: var(--bg-primary);
     border: 2px solid var(--border-color);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     cursor: pointer;
-    transition: all 0.3s;
+    transition: all 200ms;
     overflow: hidden;
   }
 
   .service-card:hover {
     border-color: var(--primary);
-    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.15);
-    transform: translateY(-2px);
+    box-shadow: var(--shadow-sm);
   }
 
   .service-card.dragging {
@@ -1763,7 +1860,7 @@
 
   .service-card.active {
     border-color: var(--primary);
-    box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.1);
+    box-shadow: none;
   }
 
   .service-card-header {
@@ -1789,7 +1886,7 @@
   .service-icon {
     width: 28px;
     height: 28px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     flex-shrink: 0;
     background: #64748b;
   }
@@ -1815,7 +1912,7 @@
     padding: 4px 10px;
     background: var(--gradient-primary);
     color: white;
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     font-size: 12px;
     font-weight: 500;
     flex-shrink: 0;
@@ -1834,13 +1931,13 @@
     height: 32px;
     background: var(--bg-primary);
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 16px;
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .icon-btn:hover {
@@ -1881,7 +1978,7 @@
     background: var(--bg-primary);
     color: var(--text-primary);
     padding: 4px 10px;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-family: 'Courier New', monospace;
     font-size: 12px;
   }
@@ -1897,7 +1994,7 @@
   .service-detail-panel {
     background: var(--bg-secondary);
     border: 2px solid var(--border-color);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     margin-bottom: 20px;
   }
 
@@ -1926,10 +2023,10 @@
     padding: 6px 12px;
     background: var(--bg-primary);
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 13px;
-    transition: all 0.3s;
+    transition: all 200ms;
   }
 
   .toggle-accordion-btn:hover {
@@ -1940,7 +2037,7 @@
   .detail-content {
     max-height: 0;
     overflow: hidden;
-    transition: max-height 0.3s ease-out;
+    transition: max-height 200ms ease-out;
   }
 
   .detail-content.expanded {
@@ -1994,16 +2091,15 @@
     width: 100%;
     padding: 10px 12px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 14px;
-    transition: all 0.3s;
+    transition: all 200ms;
   }
 
   .form-group input:focus,
   .form-group select:focus {
     outline: none;
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
   }
 
   .wide-input {
@@ -2031,7 +2127,7 @@
   .ports-config {
     background: var(--bg-secondary);
     padding: 15px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .port-item {
@@ -2061,7 +2157,7 @@
     width: 100%;
     padding: 8px;
     border: 1px solid var(--border-color);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-size: 13px;
   }
 
@@ -2076,7 +2172,7 @@
     background: var(--primary);
     color: white;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 12px;
     align-self: center;
@@ -2095,7 +2191,7 @@
   .env-config {
     background: var(--bg-secondary);
     padding: 15px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .env-row {
@@ -2129,7 +2225,7 @@
     background: var(--danger);
     color: white;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     padding: 4px 8px;
     font-size: 14px;
@@ -2140,7 +2236,7 @@
     background: var(--success);
     color: white;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     margin-top: 10px;
   }
@@ -2153,7 +2249,7 @@
   .volumes-config {
     background: var(--bg-secondary);
     padding: 15px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .volume-row {
@@ -2183,7 +2279,7 @@
     background: var(--danger);
     color: white;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     padding: 4px 8px;
     font-size: 14px;
@@ -2194,7 +2290,7 @@
     background: var(--success);
     color: white;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     margin-top: 10px;
   }
@@ -2207,7 +2303,7 @@
   .depends-config {
     background: var(--bg-secondary);
     padding: 15px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .dependencies-list {
@@ -2224,7 +2320,7 @@
     padding: 6px 12px;
     background: var(--gradient-primary);
     color: white;
-    border-radius: 16px;
+    border-radius: var(--radius-dialog);
     font-size: 13px;
   }
 
@@ -2253,7 +2349,7 @@
     flex: 1;
     padding: 8px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
   }
 
   .add-dep-btn {
@@ -2261,7 +2357,7 @@
     background: var(--success);
     color: white;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
   }
@@ -2270,7 +2366,7 @@
   .project-config-section {
     background: var(--gradient-bg);
     border: 2px solid var(--border-color);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     padding: 20px;
     margin-bottom: 20px;
   }
@@ -2317,14 +2413,14 @@
     width: 100%;
     padding: 8px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
   }
 
   .remove-network-btn {
     background: var(--danger);
     color: white;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     padding: 4px 8px;
     font-size: 14px;
@@ -2335,7 +2431,7 @@
     background: var(--success);
     color: white;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     margin-top: 10px;
   }
@@ -2385,16 +2481,31 @@
     gap: 8px;
   }
 
+  .validation-message {
+    margin: 0 0 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--success, #67c23a);
+    border-radius: var(--radius-control);
+    background: rgba(103, 194, 58, 0.1);
+    color: var(--text-primary);
+    font-size: 13px;
+  }
+
+  .validation-message.validation-error {
+    border-color: var(--danger, #f56c6c);
+    background: rgba(245, 108, 108, 0.1);
+  }
+
   .action-btn {
     padding: 8px 16px;
     background: var(--gradient-primary);
     color: white;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
     font-weight: 500;
-    transition: all 0.3s;
+    transition: all 200ms;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -2402,15 +2513,14 @@
 
   .action-btn:hover {
     background: linear-gradient(135deg, #5a67d8 0%, #6b4190 100%);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+    box-shadow: var(--shadow-sm);
   }
 
   .config-content {
     background: var(--bg-primary);
     color: var(--text-primary);
     padding: 20px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-family: 'Courier New', monospace;
     font-size: 13px;
     line-height: 1.6;
@@ -2428,13 +2538,13 @@
   .modal-body::-webkit-scrollbar-track,
   .config-content::-webkit-scrollbar-track {
     background: var(--bg-tertiary);
-    border-radius: 5px;
+    border-radius: var(--radius-control);
   }
 
   .modal-body::-webkit-scrollbar-thumb,
   .config-content::-webkit-scrollbar-thumb {
     background: #888;
-    border-radius: 5px;
+    border-radius: var(--radius-control);
   }
 
   .modal-body::-webkit-scrollbar-thumb:hover,

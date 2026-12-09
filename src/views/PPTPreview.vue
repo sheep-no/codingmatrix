@@ -9,14 +9,19 @@
         返回
       </button>
       <div class="header-title">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-          <polyline points="14 2 14 8 20 8"/>
-          <line x1="16" y1="13" x2="8" y2="13"/>
-          <line x1="16" y1="17" x2="8" y2="17"/>
-          <polyline points="10 9 9 9 8 9"/>
-        </svg>
-        <span>PPT 预览</span>
+        <span class="title-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="16" y1="13" x2="8" y2="13"/>
+            <line x1="16" y1="17" x2="8" y2="17"/>
+            <polyline points="10 9 9 9 8 9"/>
+          </svg>
+        </span>
+        <span class="title-text">
+          <span class="title-name">PPT 预览</span>
+          <span class="title-sub">核对页面结构并下载成品</span>
+        </span>
       </div>
       <div class="header-actions">
         <!-- 下载按钮 -->
@@ -444,9 +449,34 @@ onBeforeUnmount(() => {
 .slide-edit-panel fieldset { padding: 0; border: 0; min-width: 0; }
 .slide-edit-panel input:not([type="checkbox"]),
 .slide-edit-panel textarea,
-.slide-edit-panel select { display: block; box-sizing: border-box; width: 100%; padding: 8px; color: var(--text-primary); background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 6px; }
+.slide-edit-panel select { display: block; box-sizing: border-box; width: 100%; padding: 8px; color: var(--text-primary); background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: var(--radius-control); }
 .slide-edit-panel textarea { min-height: 70px; resize: vertical; }
 .slide-edit-panel p { line-height: 1.6; overflow-wrap: break-word; }
+.slide-page-picker { margin: 12px 0; }
+.slide-page-picker-label { display: block; margin-bottom: 6px; font-size: 13px; color: var(--text-secondary); }
+.slide-page-picker-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.slide-page-option {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+  padding: 7px 10px;
+  color: var(--text-secondary);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+.slide-page-option span { font-size: 12px; white-space: nowrap; }
+.slide-page-option strong { max-width: 190px; overflow: hidden; font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.slide-page-option.active { color: var(--primary-color, #409eff); border-color: var(--primary-color, #409eff); background: rgba(64, 158, 255, 0.1); }
+.slide-page-option:disabled { cursor: not-allowed; opacity: 0.6; }
+.slide-instruction-hint { margin: 4px 0 12px; font-size: 12px; color: var(--text-secondary); }
+.slide-outline-fallback { margin: 8px 0; padding: 8px 10px; font-size: 12px; color: var(--text-secondary); background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: var(--radius-control); }
+.slide-export-status { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-control); background: var(--bg-primary); }
+.slide-export-status p { margin: 0 0 8px; }
+.slide-export-status p:last-child { margin-bottom: 0; }
+.slide-open-version { width: 100%; }
 
 .slide-edit-actions {
   position: sticky;
@@ -461,7 +491,7 @@ onBeforeUnmount(() => {
   margin: 0 0 16px;
   padding: 16px 18px;
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--bg-primary);
   overflow-wrap: break-word;
 }
@@ -496,7 +526,7 @@ onBeforeUnmount(() => {
 
 .quality-slide-scores span {
   padding: 4px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--bg-primary);
   color: var(--text-secondary);
   font-size: 12px;
@@ -529,7 +559,7 @@ onBeforeUnmount(() => {
   margin-top: 0;
   width: 100%;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 10px 14px;
   background: var(--color-primary);
   color: #fff;
@@ -550,12 +580,13 @@ onBeforeUnmount(() => {
 .page-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 16px 24px;
-  background: var(--bg-secondary);
+  justify-content: flex-start;
+  min-height: 64px;
+  padding: 12px 24px;
+  background: var(--surface-app);
   border-bottom: 1px solid var(--border-color);
   flex-wrap: nowrap;
-  gap: 12px;
+  gap: 16px;
 }
 
 .back-btn {
@@ -564,8 +595,8 @@ onBeforeUnmount(() => {
   color: var(--text-primary);
   cursor: pointer;
   padding: 8px;
-  border-radius: 6px;
-  transition: background 0.2s;
+  border-radius: var(--radius-control);
+  transition: background 150ms;
 }
 
 .back-btn:hover {
@@ -576,14 +607,44 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 18px;
-  font-weight: 600;
   color: var(--text-primary);
+  min-width: 0;
 }
 
-.header-title svg {
+.title-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: var(--radius-card);
+  background: var(--bg-tertiary);
+  color: var(--accent-primary);
+}
+
+.title-icon svg {
   width: 24px;
   height: 24px;
+}
+
+.title-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.title-name {
+  font-size: var(--font-h2-size);
+  line-height: var(--font-h2-line);
+  font-weight: 600;
+}
+
+.title-sub {
+  color: var(--text-tertiary);
+  font-size: var(--font-small-size);
+  line-height: var(--font-small-line);
 }
 
 .header-actions {
@@ -592,6 +653,7 @@ onBeforeUnmount(() => {
   gap: 12px;
   flex-wrap: nowrap;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .header-actions .btn {
@@ -599,11 +661,11 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   padding: 8px 16px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   font-weight: 500;
   cursor: pointer;
   border: none;
-  transition: all 0.2s;
+  transition: all var(--motion-fast);
 }
 
 .btn-primary {
@@ -707,9 +769,9 @@ onBeforeUnmount(() => {
 
 .slide-card {
   background: var(--bg-secondary);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   overflow: hidden;
-  box-shadow: 0 2px 8px var(--shadow-color);
+  box-shadow: var(--shadow-sm);
 }
 
 .slide-header {
@@ -730,7 +792,7 @@ onBeforeUnmount(() => {
   font-size: 12px;
   padding: 4px 8px;
   background: rgba(255, 255, 255, 0.2);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 .slide-body {
@@ -775,6 +837,8 @@ onBeforeUnmount(() => {
     flex-wrap: wrap;
     gap: 12px;
   }
+
+  .title-sub { display: none; }
 
   .quality-report-heading,
   .quality-report-meta {

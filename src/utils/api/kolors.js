@@ -4,7 +4,18 @@
  */
 async function readError(response, fallback) {
   const payload = await response.json().catch(() => ({}))
-  return new Error(payload.detail || payload.message || fallback)
+  const message = payload.detail || payload.message || fallback
+  const internalLimit = response.status === 429
+    && (payload.code === 'RATE_LIMITED' || /^(全局|IP|用户|端点)限制：\d+次\/\d+秒$/.test(message))
+  if (internalLimit) {
+    const retryAfter = Number.parseInt(response.headers?.get?.('Retry-After'), 10)
+    const wait = Number.isFinite(retryAfter) && retryAfter > 0 ? `${retryAfter} 秒后` : '稍后'
+    const error = new Error(`请求过于频繁，请 ${wait}重试`)
+    error.status = 429
+    error.retryAfter = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null
+    return error
+  }
+  return new Error(message)
 }
 
 export function createKolorsClient(client) {

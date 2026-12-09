@@ -317,9 +317,9 @@ export const useAgentSessionStore = defineStore('agentSession', () => {
 
   function getPlaceholder(hasFiles) {
     if (hasFiles) {
-      return '描述你需要修改或新增的内容，例如：\n\n添加用户权限验证功能...\n优化登录页面UI...\n新增数据导出功能...\n\n或者描述遇到的问题：\n\n用户登录时出现500错误...\n数据保存失败...'
+      return '描述修改内容，例如：添加权限验证…'
     }
-    return '描述你想要生成的项目，例如：\n\n一个带用户登录功能的 Vue 3 + FastAPI 项目...'
+    return '描述项目，例如：待办清单网页…'
   }
 
   // Initialize

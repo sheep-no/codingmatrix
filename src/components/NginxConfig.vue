@@ -8,10 +8,16 @@
       <div class="modal-header">
         <h2>Nginx 配置工具</h2>
         <div class="header-actions">
-          <button class="import-btn" title="导入配置" @click="importConfig">
-            导入
+          <button
+            class="import-btn"
+            data-testid="nginx-config-import-button"
+            title="导入本工具导出的 JSON 配置项目"
+            aria-label="导入 Nginx 配置项目"
+            @click.stop="importConfig"
+          >
+            导入项目
           </button>
-          <button class="export-btn" title="导出配置" @click="exportConfig">
+          <button class="export-btn" title="导出当前配置项目" @click="exportConfig">
             导出
           </button>
           <button v-if="!embedded" class="close-btn" @click="$emit('close')">×</button>
@@ -956,8 +962,9 @@
     <!-- 隐藏的文件输入，用于导入配置 -->
     <input
       ref="fileInput"
+      data-testid="nginx-config-import-input"
       type="file"
-      accept=".conf,.json"
+      accept=".json,application/json"
       style="display: none"
       @change="handleFileImport"
     />
@@ -967,6 +974,7 @@
 <script setup>
   import { ref, computed, watch, onUnmounted } from 'vue'
   import { api } from '@/utils/api/index'
+  import { responseErrorDetail } from '@/utils/api/admin'
   import { ElMessage, ElMessageBox } from 'element-plus'
 
   const API_BASE_URL = import.meta.env.VITE_API_BASE || '/api/v1'
@@ -1651,23 +1659,7 @@
     }
   }
 
-  const downloadConfig = () => {
-    const blob = new Blob([generatedConfig.value], { type: 'text/plain' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'nginx.conf'
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    URL.revokeObjectURL(url)
-
-    validationMessage.value = '✓ 配置文件已下载'
-    validationStatus.value = 'success'
-    scheduleMessageClear(3000)
-  }
-
-  const validateConfig = () => {
+  const getConfigErrors = () => {
     const config = generatedConfig.value
     const errors = []
 
@@ -1685,14 +1677,43 @@
       errors.push('后端服务器列表不能为空')
     }
 
-    // 简单的语法检查
     if (!config.includes('server {') || !config.includes('}')) {
       errors.push('配置缺少 server 块的大括号')
     }
-
     if (!config.includes('http {') || !config.includes('}')) {
       errors.push('配置缺少 http 块的大括号')
     }
+
+    return errors
+  }
+
+  const downloadConfig = () => {
+    const errors = getConfigErrors()
+    if (errors.length > 0) {
+      validationMessage.value = '✗ 无法下载：' + errors.join('；')
+      validationStatus.value = 'error'
+      scheduleMessageClear(5000)
+      return
+    }
+
+    const blob = new Blob([generatedConfig.value], { type: 'text/plain' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'nginx.conf'
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    // 部分浏览器在 click 后同步回收 Blob URL 会中断下载，延迟释放。
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+
+    validationMessage.value = '✓ 配置文件已下载'
+    validationStatus.value = 'success'
+    scheduleMessageClear(3000)
+  }
+
+  const validateConfig = () => {
+    const errors = getConfigErrors()
 
     if (errors.length > 0) {
        validationMessage.value = '✗ 验证失败：' + errors.join('；')
@@ -1769,7 +1790,19 @@
           isApiValidating.value = false
           return
         }
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`)
+        const detail = await responseErrorDetail(
+          response,
+          response.statusText || '服务端未返回错误详情'
+        )
+        apiValidationStatus.value = 'error'
+        apiValidationOutput.value = `API 验证失败（HTTP ${response.status}）：${detail}`
+        apiValidationSuggestions.value = [
+          '请优先根据上方服务端返回的原始错误信息处理',
+          '若提示 nginx 命令未安装，请在服务器安装 nginx 并确认 nginx 可执行文件位于 PATH',
+          '若提示权限不足，请检查后端运行账户对 nginx 可执行文件和配置目录的权限'
+        ]
+        isApiValidating.value = false
+        return
       }
 
       const contentType = response.headers.get('content-type')
@@ -1846,7 +1879,7 @@
     } catch (error) {
       console.error('API 验证错误:', error)
       apiValidationStatus.value = 'error'
-       apiValidationOutput.value = `验证请求失败：${error.message}`
+      apiValidationOutput.value = `验证请求失败：${error.message}`
       apiValidationSuggestions.value = [
         '检查网络连接是否正常',
         '确认后端服务是否运行',
@@ -1889,7 +1922,7 @@
 
   // 导入配置
   const importConfig = () => {
-    fileInput.value.click()
+    fileInput.value?.click()
   }
 
   // 处理文件导入
@@ -1897,34 +1930,72 @@
     const file = event.target.files[0]
     if (!file) return
 
+    const resetFileInput = () => {
+      if (fileInput.value) fileInput.value.value = ''
+    }
+    const showImportError = message => {
+      validationMessage.value = `✗ 导入失败：${message}`
+      validationStatus.value = 'error'
+      ElMessage.error(`配置项目导入失败：${message}`)
+      scheduleMessageClear(5000)
+      resetFileInput()
+    }
+    const fileName = file.name.toLowerCase()
+
+    if (fileName.endsWith('.conf')) {
+      showImportError('不支持直接导入 .conf 文件，请选择本工具“导出”生成的 JSON 配置项目')
+      return
+    }
+    if (!fileName.endsWith('.json')) {
+      showImportError('仅支持导入本工具导出的 JSON 配置项目')
+      return
+    }
+
     const reader = new FileReader()
     reader.onload = e => {
       const content = e.target.result
 
       try {
-        // 尝试解析为 JSON
-        if (file.name.endsWith('.json')) {
-          const importedData = JSON.parse(content)
-          formData.value = { ...formData.value, ...importedData.formData }
-          nginxInstallPath.value = importedData.nginxInstallPath || nginxInstallPath.value
-          currentPlatform.value = importedData.currentPlatform || currentPlatform.value
-
-          validationMessage.value = '✓ 配置导入成功'
-          validationStatus.value = 'success'
-        } else {
-          // 对于 .conf 文件，只显示导入成功提示，但不解析
-          validationMessage.value = '✓ 配置文件导入成功（仅支持 JSON 格式的配置导入）'
-          validationStatus.value = 'success'
+        let importedData
+        try {
+          importedData = JSON.parse(content)
+        } catch {
+          throw new Error('JSON 文件格式无效')
         }
+
+        if (
+          !importedData ||
+          !importedData.formData ||
+          typeof importedData.formData !== 'object' ||
+          Array.isArray(importedData.formData)
+        ) {
+          throw new Error('文件中缺少配置项目，请选择本工具“导出”生成的 JSON 文件')
+        }
+
+        formData.value = { ...formData.value, ...importedData.formData }
+        if (typeof importedData.nginxInstallPath === 'string') {
+          nginxInstallPath.value = importedData.nginxInstallPath
+        }
+        if (importedData.currentPlatform) {
+          currentPlatform.value = importedData.currentPlatform
+        }
+        if (importedData.currentType) {
+          currentType.value = importedData.currentType
+        }
+        if (importedData.accordions && typeof importedData.accordions === 'object') {
+          accordions.value = { ...accordions.value, ...importedData.accordions }
+        }
+
+        const importedName = formData.value.serverName || '未命名站点'
+        validationMessage.value = `✓ 已导入配置项目“${file.name}”（${importedName}）`
+        validationStatus.value = 'success'
+        ElMessage.success(`配置项目已导入：${file.name}`)
+        scheduleMessageClear(5000)
       } catch (error) {
-         validationMessage.value = '✗ 导入失败：' + error.message
-        validationStatus.value = 'error'
+        showImportError(error.message)
       }
 
-      scheduleMessageClear(3000)
-
-      // 清空文件输入
-      fileInput.value.value = ''
+      resetFileInput()
     }
 
     reader.readAsText(file)
@@ -1932,11 +2003,31 @@
 
   // 导出配置
   const exportConfig = () => {
+    const errors = []
+    // 安装路径留空时使用当前平台的默认路径，避免用户已填完服务信息仍无法导出。
+    const installPath =
+      String(nginxInstallPath.value || '').trim() ||
+      (currentPlatform.value === 'windows' ? 'C:/nginx' : '/etc/nginx')
+    if (!String(formData.value.serverName || '').trim()) {
+      errors.push('服务器名称不能为空')
+    }
+    const port = Number(formData.value.port)
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      errors.push('端口需为 1-65535 的整数')
+    }
+    if (errors.length > 0) {
+      validationMessage.value = '✗ 无法导出：' + errors.join('；')
+      validationStatus.value = 'error'
+      ElMessage.error('无法导出：' + errors.join('；'))
+      scheduleMessageClear(5000)
+      return
+    }
+
     const exportData = {
       version: '1.0',
       timestamp: new Date().toISOString(),
       currentPlatform: currentPlatform.value,
-      nginxInstallPath: nginxInstallPath.value,
+      nginxInstallPath: installPath,
       currentType: currentType.value,
       formData: formData.value,
       accordions: accordions.value
@@ -1950,11 +2041,13 @@
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
-    URL.revokeObjectURL(url)
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 
-    validationMessage.value = '✓ 配置已导出为 JSON 文件'
+    validationMessage.value =
+      '✓ 配置已导出为 nginx-config-export.json，可通过“导入项目”还原'
     validationStatus.value = 'success'
-    scheduleMessageClear(3000)
+    ElMessage.success('配置已导出为 nginx-config-export.json，可通过“导入项目”还原')
+    scheduleMessageClear(5000)
   }
 
   // 监听平台变化
@@ -1967,7 +2060,7 @@
   .api-validation-result {
     background: var(--bg-secondary);
     border: 2px solid var(--slate-300);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     margin-bottom: 20px;
     overflow: hidden;
   }
@@ -2030,7 +2123,7 @@
     background: var(--bg-primary);
     color: var(--text-primary);
     padding: 15px;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     margin-bottom: 15px;
   }
 
@@ -2047,7 +2140,7 @@
     background: var(--warning-bg);
     border-left: 4px solid #eab308;
     padding: 15px;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
   }
 
   .validation-suggestions h4 {
@@ -2071,7 +2164,7 @@
   .platform-selector {
     background: var(--bg-secondary);
     padding: 20px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     margin-bottom: 20px;
   }
 
@@ -2093,7 +2186,7 @@
     cursor: pointer;
     font-size: 14px;
     color: var(--text-primary);
-    transition: all 0.3s;
+    transition: all 200ms;
   }
 
   .radio-label:hover {
@@ -2110,12 +2203,12 @@
     border: 2px solid var(--border-color);
     border-radius: 50%;
     position: relative;
-    transition: all 0.3s;
+    transition: all 200ms;
   }
 
   .radio-label input[type='radio']:checked + .radio-custom {
     border-color: var(--color-primary);
-    background: linear-gradient(135deg, var(--color-primary) 0%, var(--teal-400) 100%);
+    background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-400) 100%);
   }
 
   .radio-label input[type='radio']:checked + .radio-custom::after {
@@ -2133,7 +2226,7 @@
   .nginx-path-selector {
     background: var(--bg-secondary);
     padding: 20px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     margin-bottom: 20px;
     border: 1px solid var(--border-color);
   }
@@ -2162,16 +2255,15 @@
     flex: 1;
     padding: 12px 16px;
     border: 2px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 14px;
     font-family: 'Courier New', monospace;
-    transition: all 0.3s;
+    transition: all 200ms;
   }
 
   .path-input:focus {
     outline: none;
     border-color: var(--color-primary);
-    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
   }
 
   .path-input::placeholder {
@@ -2182,12 +2274,12 @@
     padding: 8px 16px;
     background: var(--bg-primary);
     border: 2px solid var(--color-primary);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 13px;
     font-weight: 500;
     color: var(--color-primary);
-    transition: all 0.3s;
+    transition: all 200ms;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -2197,8 +2289,7 @@
   .path-hint-btn:hover {
     background: var(--color-primary);
     color: white;
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+    box-shadow: var(--shadow-sm);
   }
 
   .path-description {
@@ -2207,7 +2298,7 @@
     gap: 8px;
     padding: 12px;
     background: var(--bg-secondary);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     margin-top: 12px;
   }
 
@@ -2222,10 +2313,10 @@
   }
 
   .path-description code {
-    background: var(--slate-100);
-    color: #e11d48;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
     padding: 2px 8px;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-family: 'Courier New', monospace;
     font-size: 12px;
   }
@@ -2242,7 +2333,7 @@
   .accordion-item {
     background: var(--bg-primary);
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     margin-bottom: 10px;
     overflow: hidden;
   }
@@ -2254,7 +2345,7 @@
     padding: 15px 20px;
     cursor: pointer;
     background: var(--bg-secondary);
-    transition: all 0.3s;
+    transition: all 200ms;
     user-select: none;
   }
 
@@ -2270,7 +2361,7 @@
   }
 
   .accordion-icon {
-    transition: transform 0.3s;
+    transition: transform 200ms;
     font-size: 12px;
     color: var(--text-secondary);
   }
@@ -2282,7 +2373,7 @@
   .accordion-content {
     max-height: 0;
     overflow: hidden;
-    transition: max-height 0.3s ease-out;
+    transition: max-height 200ms ease-out;
     background: var(--bg-primary);
   }
 
@@ -2305,7 +2396,7 @@
     padding: 15px;
     background: var(--warning-bg);
     border: 1px solid #fcd34d;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     color: #92400e;
     font-size: 14px;
   }
@@ -2318,16 +2409,15 @@
     width: 100%;
     padding: 10px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 14px;
-    transition: border-color 0.3s;
+    transition: border-color 200ms;
     font-family: 'Courier New', monospace;
   }
 
   .wide-input:focus {
     outline: none;
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
   }
 
   .help-text {
@@ -2359,7 +2449,7 @@
     width: 100%;
     max-width: none;
     max-height: none;
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     box-shadow: none;
     overflow: visible;
   }
@@ -2371,30 +2461,32 @@
 
   .nginx-config-modal {
     background: var(--bg-primary);
-    border-radius: 12px;
+    border-radius: var(--radius-dialog);
     width: 90%;
     max-width: 1200px;
     max-height: 90vh;
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    box-shadow: var(--shadow-md);
   }
 
   .modal-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 20px 30px;
+    min-height: 64px;
+    padding: 0 24px;
     border-bottom: 1px solid var(--border-color);
-    background: var(--gradient-primary);
-    color: white;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
     flex-shrink: 0;
   }
 
   .modal-header h2 {
     margin: 0;
-    font-size: 24px;
+    font-size: 18px;
+    font-weight: 700;
   }
 
   .header-actions {
@@ -2406,13 +2498,13 @@
   .import-btn,
   .export-btn {
     padding: 8px 16px;
-    background: rgba(255, 255, 255, 0.15);
-    border: 1px solid rgba(255, 255, 255, 0.3);
-    color: white;
-    border-radius: 6px;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
-    transition: all 0.3s;
+    transition: all 200ms;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -2420,14 +2512,15 @@
 
   .import-btn:hover,
   .export-btn:hover {
-    background: rgba(255, 255, 255, 0.25);
-    transform: translateY(-1px);
+    background: var(--bg-tertiary);
+    border-color: var(--primary);
+    color: var(--primary);
   }
 
   .close-btn {
-    background: rgba(255, 255, 255, 0.15);
-    border: none;
-    color: white;
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--text-secondary);
     font-size: 24px;
     line-height: 1;
     cursor: pointer;
@@ -2438,19 +2531,20 @@
     align-items: center;
     justify-content: center;
     transition:
-      background-color 0.2s ease,
-      opacity 0.2s ease;
+      background-color 150ms ease,
+      opacity 150ms ease;
     outline: none;
     padding: 0;
     margin: 0;
   }
 
   .close-btn:hover {
-    background: rgba(255, 255, 255, 0.3);
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
   }
 
   .close-btn:active {
-    background: rgba(255, 255, 255, 0.1);
+    background: var(--border-color);
   }
 
   .modal-body {
@@ -2477,10 +2571,10 @@
     padding: 10px 20px;
     border: 2px solid var(--border-color);
     background: var(--bg-primary);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 14px;
-    transition: all 0.3s;
+    transition: all 200ms;
   }
 
   .type-buttons button:hover {
@@ -2496,7 +2590,7 @@
 
   .config-form {
     padding: 20px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
 
   .form-group {
@@ -2515,16 +2609,15 @@
     width: 100%;
     padding: 10px;
     border: 1px solid var(--border-color);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 14px;
-    transition: border-color 0.3s;
+    transition: border-color 200ms;
   }
 
   .form-group input:focus,
   .form-group select:focus {
     outline: none;
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
   }
 
   .advanced-options {
@@ -2594,11 +2687,11 @@
     background: var(--gradient-primary);
     color: white;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 13px;
     font-weight: 500;
-    transition: all 0.3s;
+    transition: all 200ms;
     white-space: nowrap;
     display: flex;
     align-items: center;
@@ -2607,15 +2700,14 @@
 
   .action-btn:hover {
     background: linear-gradient(135deg, #5a67d8 0%, #6b4190 100%);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+    box-shadow: var(--shadow-sm);
   }
 
   .config-content {
     background: var(--bg-primary);
     color: var(--text-primary);
     padding: 20px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-family: 'Courier New', monospace;
     font-size: 13px;
     line-height: 1.6;
@@ -2626,7 +2718,7 @@
 
   .validation-message {
     padding: 10px 15px;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     margin-top: 10px;
     font-size: 14px;
   }
@@ -2680,17 +2772,16 @@
     background: var(--bg-primary);
     border: 2px solid var(--primary);
     color: var(--primary);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     font-size: 13px;
-    transition: all 0.3s;
+    transition: all 200ms;
   }
 
   .template-buttons button:hover {
     background: var(--primary);
     color: white;
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+    box-shadow: var(--shadow-sm);
   }
 
   /* 滚动条样式 */
@@ -2702,13 +2793,13 @@
   .modal-body::-webkit-scrollbar-track,
   .config-content::-webkit-scrollbar-track {
     background: var(--bg-tertiary);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
   }
 
   .modal-body::-webkit-scrollbar-thumb,
   .config-content::-webkit-scrollbar-thumb {
     background: #888;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
   }
 
   .modal-body::-webkit-scrollbar-thumb:hover,
@@ -2728,7 +2819,7 @@
     }
 
     .modal-header h2 {
-      font-size: 20px;
+      font-size: 17px;
     }
 
     .modal-body {

@@ -73,8 +73,8 @@
 
   .modal-container {
     background: var(--bg-primary);
-    border-radius: var(--radius-xl);
-    box-shadow: var(--shadow-xl);
+    border-radius: var(--radius-dialog);
+    box-shadow: var(--shadow-md);
     max-height: 90vh;
     overflow: hidden;
     display: flex;
@@ -154,12 +154,12 @@
   /* Transitions */
   .modal-enter-active,
   .modal-leave-active {
-    transition: all var(--transition-slow);
+    transition: opacity var(--motion-base);
   }
 
   .modal-enter-active .modal-container,
   .modal-leave-active .modal-container {
-    transition: all var(--transition-slow);
+    transition: opacity var(--motion-base), transform var(--motion-base);
   }
 
   .modal-enter-from,
@@ -170,6 +170,6 @@
   .modal-enter-from .modal-container,
   .modal-leave-to .modal-container {
     opacity: 0;
-    transform: scale(0.96) translateY(8px);
+    transform: translateY(8px);
   }
 </style>

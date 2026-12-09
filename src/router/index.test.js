@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import router, { resolveRouteAccess } from './index'
 
+describe('legacy PPT route', () => {
+  it('redirects /ppt to /ppt-generate', () => {
+    const legacyRoute = router.options.routes.find(route => route.path === '/ppt')
+    expect(legacyRoute?.redirect).toBe('/ppt-generate')
+  })
+})
+
 describe('resolveRouteAccess', () => {
   it('redirects anonymous users and keeps the requested destination', () => {
     expect(resolveRouteAccess(

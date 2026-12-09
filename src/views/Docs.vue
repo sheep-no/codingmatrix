@@ -34,13 +34,14 @@
         </div>
       </aside>
 
-      <main ref="mainRef" class="docs-main">
+      <main id="main-content" ref="mainRef" class="docs-main" tabindex="-1">
         <!-- Hero -->
         <section id="overview" class="section">
           <div class="hero-card">
             <div class="hero-kicker">工作台指南</div>
             <h1 class="hero-heading">CodingMatrix 智能工作台</h1>
             <p class="hero-desc">首页对话、联网检索、Agent 项目、PPT 成片、绘画和图表都在同一套工作台完成。</p>
+            <p class="hero-note">适用版本 v5.15.0。功能与配额以当前部署的服务端配置为准。</p>
             <div class="hero-stats">
               <div class="stat">
                 <div class="stat-num">对话</div>
@@ -56,7 +57,7 @@
               </div>
               <div class="stat">
                 <div class="stat-num">工具</div>
-                <div class="stat-text">绘画 / 虚拟姬 / 图表</div>
+                <div class="stat-text">绘画 / 虚拟角色 / 图表</div>
               </div>
             </div>
           </div>
@@ -69,12 +70,7 @@
           </div>
           <div class="card-list">
             <div v-for="f in features" :key="f.id" class="expand-card" :class="{ open: openId === f.id }">
-              <button
-                class="expand-trigger"
-                type="button"
-                :aria-expanded="openId === f.id ? 'true' : 'false'"
-                v-on="featurePressHandlers(f.id)"
-              >
+              <button class="expand-trigger" @click="openId = openId === f.id ? null : f.id">
                 <span class="expand-icon">{{ f.icon }}</span>
                 <span class="expand-info">
                   <span class="expand-title">{{ f.title }}</span>
@@ -123,7 +119,18 @@
               <div class="timeline-content">
                 <h4>{{ s.title }}</h4>
                 <p>{{ s.text }}</p>
-                <pre v-if="s.code"><code>{{ s.code }}</code></pre>
+                <div v-if="s.code" class="code-block">
+                  <button
+                    type="button"
+                    class="copy-code-btn"
+                    :class="{ copied: isCopied(`step-${i}`), failed: copyFailed(`step-${i}`) }"
+                    :aria-label="copyAriaLabel(`step-${i}`)"
+                    @click="copyCode(s.code, `step-${i}`)"
+                  >
+                    {{ copyLabel(`step-${i}`) }}
+                  </button>
+                  <pre><code>{{ s.code }}</code></pre>
+                </div>
               </div>
             </div>
           </div>
@@ -136,12 +143,13 @@
           </div>
           <div class="content-card">
             <p>对话、PPT、绘画和 Agent 都走你在设置里提交的硅基流动 Key/密钥。原始 Key/密钥只在浏览器提交，经 RSA 加密后由服务端写入 Redis，不会写进仓库。</p>
+            <p>供应商页面的「已配置」状态会同时检查供应商配置、服务端全局 Key 和你在本页提交的 Key，三处任一可用即显示已配置。</p>
             <div class="two-col">
               <div>
                 <h4>安全机制</h4>
                 <ul>
                   <li>RSA 公钥加密传输</li>
-                  <li>服务端 Redis 存储，支持 TTL</li>
+                  <li>服务端 Redis 存储，按提交时选择的 TTL 过期；界面默认 24 小时，可选 1 小时到 10 年</li>
                   <li>前端只保留 Token/令牌与元数据，不回显原始 Key/密钥</li>
                   <li>聊天刷新续流时也不会把 Key/密钥写入本地快照</li>
                 </ul>
@@ -215,7 +223,7 @@
                   <li>导出进度走 WebSocket，刷新后按任务 ID 续看</li>
                   <li>成片主区显示进度条和页清单</li>
                   <li>删除前确认后立即清文件</li>
-                  <li>生成物默认保留 30 天</li>
+                  <li>PPT 与绘画产物按 GENERATED_ASSET_RETENTION_DAYS 清理，默认 30 天，由后端每日定时任务执行</li>
                 </ul>
               </div>
             </div>
@@ -234,7 +242,7 @@
                   <li>打开工具集「项目」，进入 Agent 工作台</li>
                   <li>输入需求并发送，云端以 SSE 流式返回思考和文件</li>
                   <li>需要本地执行时，Agent Host/主机会话会弹出审批</li>
-                  <li>工作区展示进度、文件树、验证结果和待决策项</li>
+                  <li>工作区展示进度、文件树、验证结果和待决策项；验证结果会标出静态校验结论，运行时测试未执行时显示「测试未运行」</li>
                   <li>完成后可预览、下载或继续改需求</li>
                 </ol>
               </div>
@@ -254,7 +262,7 @@
         <section id="tools" class="section">
           <div class="section-head">
             <h2>工具集</h2>
-            <p class="section-sub">侧栏「工具集」入口，菜单可滚动</p>
+            <p class="section-sub">侧栏「工具集」入口，菜单可滚动；工作台页面在当前标签内跳转</p>
           </div>
           <div class="content-card">
             <div class="two-col">
@@ -262,19 +270,21 @@
                 <h4>工作台与创作</h4>
                 <ul>
                   <li>项目 / 能力 / 文档 / 设置：进入对应页面</li>
-                  <li>PPT 生成、AI 绘画、虚拟姬、图表编辑器</li>
+                  <li>PPT 生成、AI 绘画、虚拟角色、图表编辑器</li>
                   <li>图表支持 XLSX / XLS / CSV / JSON，导出 PNG</li>
+                  <li>项目、能力、文档、设置、图表编辑器、PPT 生成、AI 绘画为站内路由；Nginx 与虚拟角色在当前页打开面板</li>
                 </ul>
               </div>
               <div>
                 <h4>工程与历史</h4>
                 <ul>
-                  <li>Docker 配置、临时工作流</li>
+                  <li>Nginx 配置：反向代理与站点配置</li>
                   <li>搜索历史：按关键词筛选侧栏对话，请求 POST /api/v1/history</li>
                   <li>能力中心五个面板：视觉工具、知识库、代码沙箱、Skills/技能、Agent Host/主机会话</li>
-                  <li>超级用户可从工具集打开管理员面板；admin 也可访问 /admin</li>
-                  <li>管理后台：监控、日志、用户、Nginx、服务管理、资源配置；超级管理员另有模型管理与并发仪表板</li>
-                  <li>外观支持白天、夜晚、随系统</li>
+                  <li>工具集里的「管理员面板」仅超级用户可见；admin 可直接访问 /admin</li>
+                  <li>管理后台：监控、日志、用户、Nginx、服务管理、资源配置；模型管理与并发仪表板仅超级管理员可见</li>
+                  <li>工具入口也可用 /?tool=nginxConfig、/?tool=virtualGirl、/?tool=searchHistory 直达，未登录会先弹登录</li>
+                  <li>外观支持浅色、深色、跟随系统</li>
                 </ul>
               </div>
             </div>
@@ -291,7 +301,7 @@
             <div class="layer" style="--layer-color: #818cf8">
               <div class="layer-badge" style="background: rgba(129,140,248,0.12); color: #818cf8">云端</div>
               <h4>编排与流式输出</h4>
-              <p>需求经 /api/v1/agent/orchestrate/stream 流式返回思考、步骤和生成文件。会话可暂停、恢复和取消。</p>
+              <p>需求经 /api/v1/agent/orchestrate/stream 流式返回思考、步骤和生成文件。会话支持取消与审批恢复，暂停用于等待人工确认。</p>
             </div>
             <div class="layer" style="--layer-color: #34d399">
               <div class="layer-badge" style="background: rgba(52,211,153,0.12); color: #34d399">本地</div>
@@ -360,23 +370,33 @@
               </div>
               <div>
                 <h4>本地开发</h4>
-                <pre><code># 后端
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
-
-# 前端
-cd src && npm install && npm run dev
-
-# PPT 成片（可选）
-celery -A app.celery_app worker --loglevel=info</code></pre>
+                <div class="code-block">
+                  <button
+                    type="button"
+                    class="copy-code-btn"
+                    :class="{ copied: isCopied('local-dev'), failed: copyFailed('local-dev') }"
+                    :aria-label="copyAriaLabel('local-dev')"
+                    @click="copyCode(localDevCode, 'local-dev')"
+                  >
+                    {{ copyLabel('local-dev') }}
+                  </button>
+                  <pre><code>{{ localDevCode }}</code></pre>
+                </div>
               </div>
             </div>
             <h4>生产部署</h4>
-            <pre><code># 构建前端
-cd src && npm run build
-
-# 启动（自动服务静态文件）
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4</code></pre>
+            <div class="code-block">
+              <button
+                type="button"
+                class="copy-code-btn"
+                :class="{ copied: isCopied('production'), failed: copyFailed('production') }"
+                :aria-label="copyAriaLabel('production')"
+                @click="copyCode(productionCode, 'production')"
+              >
+                {{ copyLabel('production') }}
+              </button>
+              <pre><code>{{ productionCode }}</code></pre>
+            </div>
             <p>生产环境可用 Docker Compose 编排 Redis、Celery、Nginx 反向代理和健康检查。PPT 在 PPT_USE_CELERY=true 时由 Celery worker 导出成片。</p>
           </div>
         </section>
@@ -441,12 +461,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4</code></pre>
           </div>
           <div class="card-list">
             <div v-for="f in faqs" :key="f.q" class="expand-card" :class="{ open: openFaq === f.q }">
-              <button
-                class="expand-trigger"
-                type="button"
-                :aria-expanded="openFaq === f.q ? 'true' : 'false'"
-                v-on="faqPressHandlers(f.q)"
-              >
+              <button class="expand-trigger" @click="openFaq = openFaq === f.q ? null : f.q">
                 <span class="expand-info">
                   <span class="expand-title">{{ f.q }}</span>
                 </span>
@@ -471,24 +486,99 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4</code></pre>
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import { useAccordion } from '@/composables/useDisclosure'
 
 const search = ref('')
 const active = ref('overview')
 const mainRef = ref(null)
-const { activeKey: openId, pressHandlersFor: featurePressHandlers } = useAccordion()
-const { activeKey: openFaq, pressHandlersFor: faqPressHandlers } = useAccordion()
+const openId = ref(null)
+const openFaq = ref(null)
+const copyState = ref({ key: '', ok: false })
+let copyTimer = null
+
+const isCopied = key => copyState.value.key === key && copyState.value.ok
+const copyFailed = key => copyState.value.key === key && !copyState.value.ok
+const copyLabel = key => {
+  if (copyState.value.key !== key) return '复制'
+  return copyState.value.ok ? '已复制' : '复制失败'
+}
+const copyAriaLabel = key => {
+  if (copyState.value.key !== key) return '复制代码'
+  return copyState.value.ok ? '代码已复制' : '复制失败，请重试'
+}
+
+const copyCode = async (code, key) => {
+  if (!code) return
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(code)
+    } else {
+      const textarea = document.createElement('textarea')
+      textarea.value = code
+      textarea.setAttribute('readonly', '')
+      textarea.style.position = 'fixed'
+      textarea.style.opacity = '0'
+      document.body.appendChild(textarea)
+      textarea.select()
+      const copied = document.execCommand('copy')
+      textarea.remove()
+      if (!copied) throw new Error('copy command failed')
+    }
+    copyState.value = { key, ok: true }
+  } catch {
+    copyState.value = { key, ok: false }
+  }
+  clearTimeout(copyTimer)
+  copyTimer = setTimeout(() => {
+    if (copyState.value.key === key) copyState.value = { key: '', ok: false }
+  }, 2500)
+}
+
+const replaceHash = (id) => {
+  if (!id) return
+  const nextHash = `#${id}`
+  if (window.location.hash === nextHash) return
+  window.history.replaceState(null, '', nextHash)
+}
+
+const scrollToId = (id, behavior = 'smooth') => {
+  const el = document.getElementById(id)
+  const container = mainRef.value
+  if (!el || !container) return false
+  const top = el.getBoundingClientRect().top
+    - container.getBoundingClientRect().top
+    + container.scrollTop
+  container.scrollTo({ top: Math.max(top - 8, 0), behavior })
+  active.value = id
+  return true
+}
 
 const go = (id) => {
-  const el = document.getElementById(id)
-  if (!el || !mainRef.value) return
-  mainRef.value.scrollTo({ top: el.offsetTop - mainRef.value.offsetTop + 4, behavior: 'smooth' })
+  if (!scrollToId(id)) return
+  replaceHash(id)
+}
+
+const scrollToCurrentHash = (behavior = 'auto') => {
+  const raw = window.location.hash.slice(1)
+  if (!raw) return false
+  let id = raw
+  try {
+    id = decodeURIComponent(raw)
+  } catch {
+    id = raw
+  }
+  return scrollToId(id, behavior)
 }
 
 let obs = null
+
+const onHashChange = () => {
+  scrollToCurrentHash('smooth')
+}
+
 onMounted(() => {
   nextTick(() => {
     if (!mainRef.value) return
+    scrollToCurrentHash('auto')
     const secs = mainRef.value.querySelectorAll('.section[id]')
     obs = new IntersectionObserver(
       (entries) => {
@@ -500,8 +590,14 @@ onMounted(() => {
     )
     secs.forEach(s => obs.observe(s))
   })
+  window.addEventListener('hashchange', onHashChange)
 })
-onBeforeUnmount(() => { if (obs) obs.disconnect() })
+
+onBeforeUnmount(() => {
+  if (obs) obs.disconnect()
+  clearTimeout(copyTimer)
+  window.removeEventListener('hashchange', onHashChange)
+})
 
 const nav = [
   { label: '介绍', items: [
@@ -560,16 +656,16 @@ const features = [
   { id: 'projgen', icon: '04', title: 'PPT 与成片', brief: '流式大纲、审阅改稿、WebSocket 导出',
     blocks: [
       { title: '流程', text: '主题 → 流式大纲 → 增删重排 → 导出。页数默认自动。' },
-      { title: '进度', text: '起草和导出刷新后都能续上。历史删除立即清文件，产物默认保留 30 天。' },
+      { title: '进度', text: '起草和导出刷新后都能续上。历史删除立即清文件；产物按服务端保留天数清理，默认 30 天。' },
     ]},
   { id: 'keym', icon: '05', title: 'API Key/接口密钥管理', brief: 'RSA 加密提交，Redis 存储 Token/令牌',
     blocks: [
       { title: '安全机制', text: '浏览器提交原始 Key/密钥，服务端只存加密结果和 Token/令牌。刷新续流不会把 Key/密钥写入本地。' },
       { title: '入口', text: '设置 → API Key/接口密钥管理。未配置密钥时对话会引导到设置页。' },
     ]},
-  { id: 'more', icon: '06', title: '工具与能力', brief: '绘画、虚拟姬、图表、知识库和沙箱',
+  { id: 'more', icon: '06', title: '工具与能力', brief: '绘画、虚拟角色、图表、知识库和沙箱',
     blocks: [
-      { title: '工具集', list: ['AI 绘画 — Kolors/可图 文生图', '虚拟姬 — 回合式陪伴对话', '图表编辑器 — 表格导入与 PNG 导出', 'Docker 配置 — 多服务容器编排', 'Nginx 配置 — 反向代理与站点配置', '能力中心 — 视觉、知识库、沙箱、Skills/技能、Agent Host/主机会话', '搜索历史 — 按关键词筛选侧栏对话', '管理员面板 — 监控、日志、用户与系统配置'] },
+      { title: '工具集', list: ['AI 绘画 — Kolors/可图 文生图', '虚拟角色 — 回合式陪伴对话', '图表编辑器 — 表格导入与 PNG 导出', 'Nginx 配置 — 反向代理与站点配置', '能力中心 — 视觉、知识库、沙箱、Skills/技能、Agent Host/主机会话', '搜索历史 — 按关键词筛选侧栏对话', '管理员面板 — 监控、日志、用户与系统配置'] },
     ]},
 ]
 
@@ -578,26 +674,40 @@ const providers = [
   { name: '自定义供应商', desc: '设置里填写 OpenAI 兼容接口地址', models: '按你接入的服务而定' },
 ]
 
+const localDevCode = `# 后端
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+
+# 前端
+cd src && npm install && npm run dev
+
+# PPT 成片（可选）
+celery -A app.celery_app worker --loglevel=info`
+
+const productionCode = `# 构建前端
+cd src && npm run build
+
+# 启动（自动服务静态文件）
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 4`
+
 const steps = [
   { title: '登录工作台', text: '打开首页，用已有账号登录。未登录时发送消息会弹出登录。' },
-  { title: '配置硅基流动密钥', text: '进入「设置 → API Key/接口密钥管理」，提交密钥。系统用 RSA 加密上传。' },
+  { title: '配置 AI 供应商', text: '默认进入「设置 → API Key/接口密钥管理」提交硅基流动密钥；也可在设置里接入自定义供应商。' },
   { title: '先在首页提问', text: '需要查资料时打开联网。按需模式由模型判断；搜索或回答中刷新会自动续上。' },
-  { title: '按任务打开工具', text: 'PPT、绘画、虚拟姬、图表、Docker、Nginx、项目都在侧栏工具集。能力页管理视觉、知识库、沙箱、Skills/技能和 Agent Host/主机会话。搜索历史用来筛选侧栏对话。超级用户可从工具集打开管理员面板，admin 也可访问 /admin。' },
+  { title: '按任务打开工具', text: 'PPT、绘画、虚拟角色、图表、Nginx、项目都在侧栏工具集，未登录时工具项置灰并提示先登录。能力页管理视觉、知识库、沙箱、Skills/技能和 Agent Host/主机会话。搜索历史用来筛选侧栏对话。工具集的管理员面板仅超级用户可见，admin 也可直接访问 /admin。' },
   { title: '查看结果', text: '对话在首页继续；PPT 和绘画可看历史；Agent 在工作台预览文件。删除都是永久删除。' },
 ]
 
 const specials = [
   { title: 'PPT 生成', desc: '流式大纲、审阅改稿、导出成片，刷新不丢进度' },
-  { title: 'AI 绘画', desc: 'Kolors/可图 文生图，历史可删，产物默认保留 30 天' },
-  { title: '虚拟姬', desc: '回合式陪伴对话，使用当前用户的 API Key/接口密钥' },
+  { title: 'AI 绘画', desc: 'Kolors/可图 文生图，历史可删；产物按服务端保留策略清理，默认 30 天' },
+  { title: '虚拟角色', desc: '回合式陪伴对话，使用当前用户的 API Key/接口密钥' },
   { title: '知识库', desc: '在能力中心上传文档，供检索增强' },
-  { title: 'Docker 配置', desc: '工具集里打开容器相关配置' },
   { title: 'Nginx 配置', desc: '工具集里打开反向代理与站点配置' },
   { title: '图表编辑器', desc: '导入表格数据，六类图表，导出 PNG' },
   { title: '能力中心', desc: '视觉、知识库、沙箱、Skills/技能与 Agent Host/主机会话' },
   { title: '搜索历史', desc: '按提示词关键词筛选侧栏对话，清除后恢复全部记录' },
   { title: '管理员面板', desc: '监控、日志、用户、Nginx、服务与资源配置；超级管理员另有模型管理与并发仪表板' },
-  { title: '临时工作流', desc: '短任务编排，状态与重试跟 Agent 同一套反馈' },
 ]
 
 const stack = [
@@ -610,7 +720,7 @@ const stack = [
 const langs = ['Rust', 'Java', 'C/C++', 'PHP', 'Ruby', 'Swift', 'Kotlin', 'C#', 'TypeScript', 'Shell', 'SQL', 'HTML/CSS']
 
 const faqs = [
-  { q: '为什么一提问就让我去设置？', a: ['对话、PPT 和绘画都要先有硅基流动密钥。', '打开「设置 → API Key/接口密钥管理」提交后即可。'] },
+  { q: '为什么一提问就让我去设置？', a: ['对话、PPT 和绘画都要先配置可用的 AI 供应商。', '可在「设置」提交硅基流动密钥，或接入自定义供应商后使用。'] },
   { q: '按需联网会不会每句都搜？', a: ['按需模式由快模型判断。空消息和打招呼会跳过。', '需要稳定检索时把联网改成开启；只要模型时改成关闭。'] },
   { q: '搜索或回答到一半刷新会丢吗？', a: ['不会。首页会恢复当前阶段并自动再请求。', 'PPT 大纲起草和成片导出同样会按本地会话续上。'] },
   { q: 'PPT 一定要指定页数吗？', a: ['默认自动。需要大致篇幅时再选约 8 / 12 / 16 / 20 页。'] },
@@ -650,9 +760,9 @@ const faqs = [
   justify-content: center;
   width: 32px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   color: var(--text-secondary, #64748b);
-  transition: all 0.15s;
+  transition: all 150ms;
 }
 .topbar-back:hover {
   background: var(--bg-tertiary, #f1f5f9);
@@ -690,11 +800,11 @@ const faqs = [
   padding: 6px 10px 6px 30px;
   background: var(--bg-secondary, #f8fafc);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   color: var(--text-primary);
   font-size: 13px;
   outline: none;
-  transition: border-color 0.15s;
+  transition: border-color 150ms;
   box-sizing: border-box;
 }
 .topbar-search input::placeholder { color: var(--text-tertiary, #94a3b8); }
@@ -716,7 +826,7 @@ const faqs = [
   flex-shrink: 0;
 }
 .docs-aside::-webkit-scrollbar { width: 3px; }
-.docs-aside::-webkit-scrollbar-thumb { background: var(--border-color, #e2e8f0); border-radius: 2px; }
+.docs-aside::-webkit-scrollbar-thumb { background: var(--border-color, #e2e8f0); border-radius: var(--radius-control); }
 .aside-inner { padding: 16px 0; }
 .aside-empty {
   margin: 8px 16px 0;
@@ -725,7 +835,7 @@ const faqs = [
 }
 .aside-group { margin-bottom: 20px; }
 .aside-label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-tertiary, #94a3b8);
   text-transform: uppercase;
@@ -742,7 +852,7 @@ const faqs = [
   color: var(--text-secondary, #64748b);
   text-decoration: none;
   cursor: pointer;
-  transition: all 0.12s;
+  transition: all 150ms;
   border-left: 2px solid transparent;
 }
 .aside-link:hover {
@@ -761,7 +871,7 @@ const faqs = [
   border-radius: 50%;
   background: var(--border-color, #e2e8f0);
   flex-shrink: 0;
-  transition: background 0.12s;
+  transition: background 150ms;
 }
 .aside-link.active .aside-dot { background: var(--primary, #14b8a6); }
 
@@ -773,7 +883,7 @@ const faqs = [
   scroll-behavior: smooth;
 }
 .docs-main::-webkit-scrollbar { width: 5px; }
-.docs-main::-webkit-scrollbar-thumb { background: var(--border-color, #e2e8f0); border-radius: 3px; }
+.docs-main::-webkit-scrollbar-thumb { background: var(--border-color, #e2e8f0); border-radius: var(--radius-control); }
 
 .section {
   margin-bottom: 48px;
@@ -784,7 +894,7 @@ const faqs = [
 .hero-card {
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   padding: 32px;
   position: relative;
   overflow: hidden;
@@ -799,7 +909,7 @@ const faqs = [
   background: var(--gradient-primary, linear-gradient(90deg, #14b8a6, #0d9488));
 }
 .hero-kicker {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 1px;
@@ -818,6 +928,13 @@ const faqs = [
   color: var(--text-secondary, #64748b);
   line-height: 1.7;
   margin: 0 0 24px 0;
+  max-width: 560px;
+}
+.hero-note {
+  font-size: 13px;
+  color: var(--text-secondary, #64748b);
+  line-height: 1.7;
+  margin: -12px 0 24px 0;
   max-width: 560px;
 }
 .hero-stats {
@@ -862,9 +979,9 @@ const faqs = [
 .expand-card {
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   overflow: hidden;
-  transition: border-color 0.15s;
+  transition: border-color 150ms;
 }
 .expand-card.open { border-color: var(--primary, #14b8a6); }
 .expand-trigger {
@@ -904,7 +1021,7 @@ const faqs = [
 .expand-arrow {
   color: var(--text-tertiary, #94a3b8);
   flex-shrink: 0;
-  transition: transform 0.2s;
+  transition: transform 150ms;
 }
 .expand-card.open .expand-arrow { transform: rotate(180deg); }
 .expand-body {
@@ -937,7 +1054,7 @@ const faqs = [
 .content-card {
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   padding: 20px 24px;
 }
 .content-card > p {
@@ -961,18 +1078,48 @@ const faqs = [
   padding-left: 18px;
 }
 .content-card li { margin-bottom: 3px; }
-.content-card pre {
+.code-block {
+  position: relative;
+  margin: 10px 0;
+}
+.code-block pre {
   background: var(--bg-secondary, #f8fafc);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 8px;
-  padding: 12px 16px;
-  margin: 10px 0;
+  border-radius: var(--radius-control);
+  padding: 12px 68px 12px 16px;
+  margin: 0;
   overflow-x: auto;
 }
-.content-card code {
+.code-block code {
   font-size: 12px;
   color: var(--primary, #14b8a6);
   font-family: 'JetBrains Mono', 'Fira Code', monospace;
+}
+.copy-code-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 4px 9px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: var(--radius-control);
+  background: var(--bg-primary, #fff);
+  color: var(--text-secondary, #64748b);
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: all 150ms;
+}
+.copy-code-btn:hover {
+  border-color: var(--primary, #14b8a6);
+  color: var(--primary, #14b8a6);
+}
+.copy-code-btn.copied {
+  border-color: var(--success, #16a34a);
+  color: var(--success, #16a34a);
+}
+.copy-code-btn.failed {
+  border-color: var(--danger, #dc2626);
+  color: var(--danger, #dc2626);
 }
 .two-col {
   display: grid;
@@ -994,8 +1141,8 @@ const faqs = [
   padding: 12px 18px;
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 8px;
-  transition: border-color 0.12s;
+  border-radius: var(--radius-control);
+  transition: border-color 150ms;
 }
 .provider-row:hover { border-color: var(--primary, #14b8a6); }
 .provider-name {
@@ -1008,11 +1155,11 @@ const faqs = [
   color: var(--text-tertiary, #94a3b8);
 }
 .provider-tag {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--primary, #14b8a6);
   background: var(--bg-secondary, #f0fdfa);
   padding: 3px 10px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -1058,7 +1205,7 @@ const faqs = [
 .timeline-content {
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   padding: 16px 20px;
   flex: 1;
 }
@@ -1085,17 +1232,17 @@ const faqs = [
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
   border-left: 3px solid var(--layer-color, #94a3b8);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 16px 20px;
 }
 .layer-badge {
   display: inline-block;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.5px;
   padding: 2px 8px;
-  border-radius: 3px;
+  border-radius: var(--radius-control);
   margin-bottom: 6px;
 }
 .layer h4 {
@@ -1120,15 +1267,15 @@ const faqs = [
 .icon-card {
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   padding: 18px;
   text-align: left;
-  transition: all 0.15s;
+  transition: all 150ms;
 }
 .icon-card:hover {
   border-color: var(--primary, #14b8a6);
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px var(--shadow-color, rgba(0,0,0,0.06));
+  box-shadow: var(--shadow-md);
 }
 .icon-card-title {
   font-size: 13px;
@@ -1137,7 +1284,7 @@ const faqs = [
   margin-bottom: 4px;
 }
 .icon-card-desc {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-tertiary, #94a3b8);
   line-height: 1.5;
 }
@@ -1146,7 +1293,7 @@ const faqs = [
 .stack-table {
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   overflow: hidden;
 }
 .stack-row {
@@ -1157,12 +1304,12 @@ const faqs = [
 }
 .stack-row:not(:last-child) { border-bottom: 1px solid var(--border-color, #e2e8f0); }
 .stack-layer {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--primary, #14b8a6);
   background: var(--bg-secondary, #f0fdfa);
   padding: 3px 10px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   width: 56px;
   text-align: center;
   flex-shrink: 0;
@@ -1187,7 +1334,7 @@ const faqs = [
 .info-card {
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   padding: 18px 20px;
 }
 .info-card h4 {
@@ -1212,15 +1359,15 @@ const faqs = [
   gap: 10px;
   padding: 14px 18px;
   background: var(--warning-bg);
-  border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent);
-  border-radius: 10px;
+  border: 1px solid #fde68a;
+  border-radius: var(--radius-card);
   margin-bottom: 16px;
   font-size: 13px;
-  color: var(--notice-fg, #92400e);
+  color: #92400e;
   line-height: 1.6;
 }
 .notice-box svg { color: #f59e0b; flex-shrink: 0; margin-top: 1px; }
-.notice-box strong { color: var(--notice-fg, #92400e); }
+.notice-box strong { color: #92400e; }
 
 /* ── Lang Chips ── */
 .lang-chips {
@@ -1233,13 +1380,13 @@ const faqs = [
   padding: 5px 12px;
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   color: var(--text-secondary, #64748b);
 }
 .chip-ok {
-  border-color: color-mix(in srgb, var(--success) 45%, transparent);
+  border-color: #86efac;
   background: var(--success-bg);
-  color: var(--chip-ok-fg, #166534);
+  color: #166534;
   font-weight: 500;
 }
 

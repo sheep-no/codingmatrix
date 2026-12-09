@@ -10,7 +10,7 @@
           </svg>
         </button>
         <div class="title-block">
-          <h1>图表编辑器</h1>
+          <h2>图表编辑器</h2>
           <span class="subtitle">导入数据 · 配置字段 · 一键导出</span>
         </div>
         <div v-if="charts.length > 0" class="header-stats">
@@ -85,7 +85,7 @@
               <div class="data-item-info">
                 <span class="data-name">{{ source.name }}</span>
                 <span class="data-meta">
-                  <template v-if="source.needsRelink">需要重新选择文件 · </template>
+                  <template v-if="source.needsRelink">刷新后需重新上传文件 · </template>
                   <template v-else>{{ source.data.length }} 行 · </template>{{ source.fields.length }} 字段
                   <template v-if="source.missingValues"> · {{ source.missingValues }} 处缺失</template>
                 </span>
@@ -137,23 +137,26 @@
         <!-- 字段配置 -->
         <div v-if="currentDataSource" class="panel-card">
           <h3 class="card-title">字段配置</h3>
+          <p v-if="sourceNeedsRelink" class="field-relink-hint">
+            文件内容只在本次页面有效，刷新后需重新上传原始文件才能继续配置字段。
+          </p>
           <div class="field-group">
             <label for="chart-xAxis">X 轴</label>
-            <select id="chart-xAxis" v-model="config.xAxis" @change="updateChart">
+            <select id="chart-xAxis" v-model="config.xAxis" :disabled="sourceNeedsRelink" @change="updateChart">
               <option value="">选择字段</option>
               <option v-for="field in availableFields" :key="field" :value="field">{{ field }}</option>
             </select>
           </div>
           <div class="field-group">
             <label for="chart-yAxis">Y 轴</label>
-            <select id="chart-yAxis" v-model="config.yAxis" @change="updateChart">
+            <select id="chart-yAxis" v-model="config.yAxis" :disabled="sourceNeedsRelink" @change="updateChart">
               <option value="">选择字段</option>
               <option v-for="field in availableFields" :key="field" :value="field">{{ field }}</option>
             </select>
           </div>
           <div class="field-group">
             <label for="chart-aggregate">聚合</label>
-            <select id="chart-aggregate" v-model="config.aggregate" @change="updateChart">
+            <select id="chart-aggregate" v-model="config.aggregate" :disabled="sourceNeedsRelink" @change="updateChart">
               <option value="sum">求和</option>
               <option value="avg">平均值</option>
               <option value="count">计数</option>
@@ -258,7 +261,7 @@
       <div class="toolbar-center">
         <button
           class="toolbar-btn toolbar-btn-primary"
-          :disabled="!currentDataSource || !config.xAxis || !config.yAxis"
+          :disabled="!currentDataSource || sourceNeedsRelink || !config.xAxis || !config.yAxis"
           aria-label="添加图表"
           @click="addChart"
         >
@@ -291,6 +294,13 @@
         >
           <span>导出项目</span>
         </button>
+        <label
+          class="toolbar-check"
+          title="将表格数据写入项目文件，便于换设备或分享；文件体积会变大"
+        >
+          <input v-model="includeProjectData" type="checkbox" :disabled="!hasEmbeddableData" />
+          <span>内嵌数据</span>
+        </label>
         <button class="toolbar-btn" aria-label="导入项目配置" @click="projectFileInput?.click()">
           <input ref="projectFileInput" type="file" accept="application/json,.json" style="display: none" @change="handleProjectImport" />
           <span>导入项目</span>
@@ -352,6 +362,7 @@ const selectedDataSourceIndex = ref(null)
 const selectedChartIndex = ref(null)
 const charts = ref([])
 const chartRefs = ref([])
+const includeProjectData = ref(false)
 let chartIdCounter = 0
 let dataSourceIdCounter = 0
 let chartInstances = {}
@@ -384,6 +395,32 @@ const toFiniteNumber = value => {
   return Number.isFinite(number) ? number : null
 }
 
+// SheetJS 在 type: 'array' 下按 Windows-1252 解码 CSV，中文表头会变成乱码。
+// 文本类文件先用严格 UTF-8 解码，失败再回退 GB18030（兼容 GBK/GB2312）。
+const decodeTextBuffer = buffer => {
+  let bytes = new Uint8Array(buffer)
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    bytes = bytes.subarray(3)
+  } else if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder('utf-16le').decode(bytes.subarray(2))
+  } else if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    try {
+      return new TextDecoder('utf-16be').decode(bytes.subarray(2))
+    } catch {
+      // 少数环境不提供 utf-16be，继续按 UTF-8 严格解码。
+    }
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    try {
+      return new TextDecoder('gb18030').decode(bytes)
+    } catch {
+      return new TextDecoder('utf-8').decode(bytes)
+    }
+  }
+}
+
 const config = ref({
   chartType: 'bar',
   title: '',
@@ -412,8 +449,15 @@ const canRedo = computed(() => historyIndex.value >= 0 && historyIndex.value < h
 
 const availableFields = computed(() => selectedChart.value?.fields || currentDataSource.value?.fields || [])
 
+const sourceNeedsRelink = computed(() => Boolean(currentDataSource.value?.needsRelink))
+
+const hasEmbeddableData = computed(() => dataSources.value.some(source =>
+  !source.needsRelink && Array.isArray(source.data) && source.data.length > 0
+))
+
 const statusText = computed(() => {
   if (dataSources.value.length === 0) return '请先导入数据'
+  if (sourceNeedsRelink.value) return '数据文件已失效，请重新上传同名文件'
   if (charts.value.length === 0) return '配置字段后点击"添加图表"'
   return `已创建 ${charts.value.length} 个图表`
 })
@@ -499,16 +543,25 @@ const downloadJson = (payload, fileName) => {
   URL.revokeObjectURL(url)
 }
 
+const showError = message => {
+  ElMessage.error({
+    message: String(message || '操作失败'),
+    duration: 5000,
+    showClose: true
+  })
+}
+
 const exportProject = () => {
   if (dataSources.value.length === 0) return
-  const state = createSerializableState({ includeData: false })
+  const embedData = includeProjectData.value && hasEmbeddableData.value
+  const state = createSerializableState({ includeData: embedData })
   downloadJson({
     type: 'chart-editor-project',
     version: PROJECT_VERSION,
     exportedAt: Date.now(),
     ...state
   }, 'chart-editor-project.json')
-  ElMessage.success('项目配置已导出')
+  ElMessage.success(embedData ? '项目配置与内嵌数据已导出' : '项目配置已导出')
 }
 
 const handleProjectImport = e => {
@@ -517,10 +570,10 @@ const handleProjectImport = e => {
   if (!file) return
 
   const reader = new FileReader()
-  reader.onerror = () => ElMessage.error('项目配置读取失败')
+  reader.onerror = () => showError('项目配置读取失败')
   reader.onload = event => {
     try {
-      const project = JSON.parse(event.target.result)
+      const project = JSON.parse(decodeTextBuffer(event.target.result))
       if (
         project.type !== 'chart-editor-project' ||
         project.version !== PROJECT_VERSION ||
@@ -530,54 +583,69 @@ const handleProjectImport = e => {
         throw new Error('项目配置格式不兼容')
       }
 
+      const hasEmbeddedData = project.dataSources.some(source =>
+        Array.isArray(source.data) && source.data.length > 0
+      )
       flushPendingHistory()
       applySerializableState({
         ...project,
-        dataSources: project.dataSources.map(source => ({ ...source, data: [], needsRelink: true }))
+        dataSources: project.dataSources.map(source => {
+          const data = Array.isArray(source.data) ? source.data : []
+          return { ...source, data, needsRelink: data.length === 0 }
+        })
       })
       resetHistory()
       saveDraft()
-      ElMessage.success('项目配置已导入，请重新选择原始数据文件')
+      ElMessage.success(hasEmbeddedData
+        ? '项目配置与内嵌数据已导入，刷新后需重新上传原始文件'
+        : '项目配置已导入，请重新上传原始数据文件（刷新后文件内容不会保留）')
     } catch (error) {
-      ElMessage.error(error instanceof SyntaxError ? '项目配置 JSON 解析失败' : error.message)
+      showError(error instanceof SyntaxError ? '项目配置 JSON 解析失败' : error.message)
     }
   }
-  reader.readAsText(file)
+  reader.readAsArrayBuffer(file)
 }
 
 const processFile = async file => {
   const ext = file.name.split('.').pop().toLowerCase()
   if (!SUPPORTED_FILE_TYPES.has(ext)) {
-    ElMessage.error(`不支持的文件格式：.${ext}`)
+    showError(`不支持的文件格式：.${ext}`)
+    return
+  }
+  if (file.size === 0) {
+    showError(`${file.name} 是空文件，请选择包含数据的文件`)
     return
   }
   if (file.size > MAX_FILE_SIZE) {
-    ElMessage.error(`${file.name} 超过 2 MB，请精简后重试`)
+    showError(`${file.name} 超过 2 MB，请精简后重试`)
     return
   }
 
   const reader = new FileReader()
-  reader.onerror = () => ElMessage.error(`无法读取 ${file.name}`)
+  reader.onerror = () => showError(`无法读取 ${file.name}`)
 
   if (ext === 'json') {
     reader.onload = e => {
       try {
-        const data = JSON.parse(e.target.result)
+        const data = JSON.parse(decodeTextBuffer(e.target.result))
         addDataSource(file.name, Array.isArray(data) ? data : [data])
       } catch (error) {
-        ElMessage.error(error instanceof SyntaxError ? 'JSON 解析失败' : error.message)
+        showError(error instanceof SyntaxError ? 'JSON 解析失败' : error.message)
       }
     }
-    reader.readAsText(file)
+    reader.readAsArrayBuffer(file)
   } else {
     reader.onload = e => {
       try {
-        const wb = XLSX.read(e.target.result, { type: 'array' })
+        // CSV 必须显式解码：SheetJS 的 array 模式按 Windows-1252 读，中文表头会乱码。
+        const wb = ext === 'csv'
+          ? XLSX.read(decodeTextBuffer(e.target.result), { type: 'string' })
+          : XLSX.read(e.target.result, { type: 'array' })
         const ws = wb.Sheets[wb.SheetNames[0]]
         const data = XLSX.utils.sheet_to_json(ws)
         addDataSource(file.name, data)
       } catch (error) {
-        ElMessage.error(error.message || '文件解析失败')
+        showError(error.message || '文件解析失败')
       }
     }
     reader.readAsArrayBuffer(file)
@@ -651,6 +719,10 @@ const addChart = () => {
     ElMessage.warning('请先导入数据')
     return
   }
+  if (currentDataSource.value.needsRelink) {
+    ElMessage.warning('数据文件已失效，请重新上传原始文件')
+    return
+  }
   if (!config.value.xAxis || !config.value.yAxis) {
     ElMessage.warning('请先选择 X 轴和 Y 轴字段')
     return
@@ -708,7 +780,7 @@ const removeChart = index => {
 const clearAllCharts = async () => {
   if (charts.value.length === 0) return
   try {
-    await ElMessageBox.confirm(`确定要清空全部 ${charts.value.length} 个图表吗？`, '清空图表', {
+    await ElMessageBox.confirm(`确定要清空全部 ${charts.value.length} 个图表吗？数据源将保留。`, '清空图表', {
       confirmButtonText: '清空',
       cancelButtonText: '取消',
       type: 'warning'
@@ -727,6 +799,7 @@ const clearAllCharts = async () => {
 const updateChart = event => {
   const chart = selectedChart.value
   if (!chart) return
+  if (sourceNeedsRelink.value) return
 
   if (config.value.aggregate !== 'count') {
     const source = dataSources.value.find(item => item.id === chart.dataSourceId)
@@ -1048,7 +1121,7 @@ const restoreDraft = () => {
       dataSources: draft.dataSources.map(source => ({ ...source, data: [], needsRelink: true }))
     })
     if (draft.dataSources.length > 0) {
-      ElMessage.warning('图表配置已恢复，请重新选择原始数据文件')
+      ElMessage.warning('图表配置已恢复，请重新上传原始数据文件（刷新后文件内容不会保留）')
     }
   } catch {
     ElMessage.warning('本地草稿读取失败，新修改仍可正常保存')
@@ -1166,11 +1239,11 @@ onBeforeUnmount(() => {
   width: 36px;
   height: 36px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-primary);
   color: var(--text-secondary);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
   flex-shrink: 0;
 }
 
@@ -1192,18 +1265,18 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-.title-block h1 {
+.title-block h2 {
   margin: 0;
-  font-size: 18px;
-  font-weight: 700;
+  font-size: var(--font-h2-size);
+  line-height: var(--font-h2-line);
+  font-weight: 600;
   color: var(--text-primary);
-  line-height: 1.2;
 }
 
 .subtitle {
-  font-size: 12px;
+  font-size: var(--font-small-size);
   color: var(--text-tertiary);
-  line-height: 1.2;
+  line-height: var(--font-small-line);
 }
 
 .header-stats {
@@ -1217,7 +1290,7 @@ onBeforeUnmount(() => {
 .stat-badge {
   padding: 4px 10px;
   background: var(--bg-tertiary);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   font-size: 12px;
   color: var(--text-secondary);
   white-space: nowrap;
@@ -1237,11 +1310,11 @@ onBeforeUnmount(() => {
   width: 36px;
   height: 36px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-primary);
   color: var(--text-secondary);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
 }
 
 .header-btn:hover:not(:disabled) {
@@ -1284,7 +1357,7 @@ onBeforeUnmount(() => {
 .panel-card {
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   padding: 16px;
 }
 
@@ -1302,9 +1375,9 @@ onBeforeUnmount(() => {
   align-items: center;
   padding: 20px;
   border: 2px dashed var(--border-color);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
   text-align: center;
 }
 
@@ -1348,9 +1421,9 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
 }
 
 .data-item:hover { background: var(--bg-secondary); }
@@ -1358,7 +1431,7 @@ onBeforeUnmount(() => {
 
 .data-item-info { display: flex; flex-direction: column; }
 .data-name { font-size: 13px; font-weight: 500; color: var(--text-primary); }
-.data-meta { font-size: 11px; color: var(--text-tertiary); }
+.data-meta { font-size: 12px; color: var(--text-tertiary); }
 
 .data-remove {
   display: flex;
@@ -1367,12 +1440,12 @@ onBeforeUnmount(() => {
   width: 24px;
   height: 24px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-tertiary);
   cursor: pointer;
   opacity: 0;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
 }
 
 .data-item:hover .data-remove { opacity: 1; }
@@ -1393,9 +1466,9 @@ onBeforeUnmount(() => {
   gap: 6px;
   padding: 12px 8px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
 }
 
 .chart-type-card:hover { border-color: var(--color-primary-300); }
@@ -1425,7 +1498,7 @@ onBeforeUnmount(() => {
 .field-group select, .field-group input[type="text"] {
   padding: 8px 10px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-secondary);
   color: var(--text-primary);
   font-size: 13px;
@@ -1434,6 +1507,21 @@ onBeforeUnmount(() => {
 .field-group select:focus, .field-group input:focus {
   outline: none;
   border-color: var(--color-primary-500);
+}
+
+.field-group select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.field-relink-hint {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-warning, #f59e0b) 14%, transparent);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 /* 颜色选择器 */
@@ -1447,7 +1535,7 @@ onBeforeUnmount(() => {
   width: 32px;
   height: 32px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   padding: 0;
 }
@@ -1476,9 +1564,9 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
   background: var(--bg-tertiary);
-  border-radius: 11px;
+  border-radius: var(--radius-card);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
 }
 
 .toggle-slider::before {
@@ -1490,7 +1578,7 @@ onBeforeUnmount(() => {
   bottom: 3px;
   background: var(--bg-primary);
   border-radius: 50%;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
 }
 
 .toggle-switch input:checked + .toggle-slider { background: var(--color-primary-500); }
@@ -1530,13 +1618,13 @@ onBeforeUnmount(() => {
 .chart-preview-item {
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   overflow: hidden;
 }
 
 .chart-preview-item.active {
   border-color: var(--color-primary-400);
-  box-shadow: 0 0 0 3px var(--color-primary-100);
+  box-shadow: none;
 }
 
 .chart-preview-header {
@@ -1566,11 +1654,11 @@ onBeforeUnmount(() => {
   width: 28px;
   height: 28px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-tertiary);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
 }
 
 .chart-action:hover { background: var(--color-primary-100); color: var(--color-primary-600); }
@@ -1592,7 +1680,7 @@ onBeforeUnmount(() => {
   background: var(--bg-secondary);
   flex-shrink: 0;
   gap: 16px;
-  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--shadow-sm);
   overflow-x: auto;
 }
 
@@ -1611,7 +1699,7 @@ onBeforeUnmount(() => {
   padding: 6px 12px;
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 16px;
+  border-radius: var(--radius-dialog);
   font-size: 12px;
   color: var(--text-secondary);
 }
@@ -1624,8 +1712,8 @@ onBeforeUnmount(() => {
 }
 
 .status-idle { background: var(--text-tertiary); }
-.status-warn { background: var(--warning); box-shadow: 0 0 6px var(--warning); }
-.status-ready { background: var(--success); box-shadow: 0 0 6px var(--success); }
+.status-warn { background: var(--warning); box-shadow: none; }
+.status-ready { background: var(--success); box-shadow: none; }
 
 .status-text { white-space: nowrap; }
 
@@ -1651,25 +1739,19 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 8px 16px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-primary);
   color: var(--text-primary);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all var(--motion-fast);
   white-space: nowrap;
 }
 
 .toolbar-btn:hover:not(:disabled) {
   border-color: var(--color-primary-300);
   background: var(--bg-tertiary);
-  transform: translateY(-1px);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
-}
-
-.toolbar-btn:active:not(:disabled) {
-  transform: translateY(0);
 }
 
 .toolbar-btn:disabled {
@@ -1711,14 +1793,38 @@ onBeforeUnmount(() => {
   padding: 2px 6px;
   margin-left: 4px;
   background: rgba(255, 255, 255, 0.2);
-  border-radius: 4px;
-  font-size: 10px;
+  border-radius: var(--radius-control);
+  font-size: 12px;
   font-family: ui-monospace, SFMono-Regular, monospace;
   line-height: 1;
 }
 
 .toolbar-btn:not(.toolbar-btn-primary) .toolbar-kbd {
   background: var(--bg-tertiary);
+}
+
+.toolbar-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.toolbar-check input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--color-primary-500);
+  cursor: pointer;
+}
+
+.toolbar-check input:disabled,
+.toolbar-check input:disabled + span {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 /* 暗色模式 */
@@ -1741,7 +1847,7 @@ onBeforeUnmount(() => {
 }
 
 .dark-theme .editor-bottom-toolbar {
-  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-sm);
 }
 
 /* 响应式 */
@@ -1760,7 +1866,7 @@ onBeforeUnmount(() => {
 
 @media (max-width: 600px) {
   .editor-header { padding: 8px 12px; height: 56px; }
-  .title-block h1 { font-size: 16px; }
+  .title-block h2 { font-size: 16px; }
   .subtitle { display: none; }
   .header-stats { display: none; }
   .toolbar-btn span:not(.toolbar-kbd) { display: none; }

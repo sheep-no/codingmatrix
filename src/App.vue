@@ -26,11 +26,13 @@
   // 任何依赖挂起或失败都不能让用户失去可操作性。
   const MAX_OVERLAY_MS = 3000
   const INIT_TIMEOUT_MS = 8000
+  const RATE_LIMIT_NOTIFY_INTERVAL_MS = 3000
   let initStarted = false
   let initSettled = false
   let initAttempt = 0
   let overlayTimer = null
   let initTimer = null
+  let lastRateLimitAt = 0
 
   const handleSessionExpired = (event) => {
     showError(event?.detail?.message || '会话已过期，请重新登录')
@@ -69,6 +71,18 @@
     }
     hideOverlay()
     if (status === 'error') showError(message)
+  }
+
+  const handleRateLimited = (event) => {
+    const now = Date.now()
+    if (now - lastRateLimitAt < RATE_LIMIT_NOTIFY_INTERVAL_MS) return
+    lastRateLimitAt = now
+
+    const retryAfter = Number(event?.detail?.retryAfter)
+    const waitHint = Number.isFinite(retryAfter) && retryAfter > 0
+      ? `，请 ${retryAfter} 秒后重试`
+      : '，请稍后重试'
+    showError(`请求过于频繁${waitHint}`)
   }
 
   const initialize = async (isRetry = false) => {
@@ -123,6 +137,7 @@
     window.addEventListener('pointerdown', dismissLoadingOverlay, { capture: true, passive: true })
     window.addEventListener('touchstart', dismissLoadingOverlay, { capture: true, passive: true })
     window.addEventListener('keydown', dismissLoadingOverlay, { capture: true })
+    window.addEventListener('api-rate-limited', handleRateLimited)
   })
   onBeforeUnmount(() => {
     appLoadingRef.value?.reset()
@@ -132,6 +147,7 @@
     window.removeEventListener('pointerdown', dismissLoadingOverlay, { capture: true })
     window.removeEventListener('touchstart', dismissLoadingOverlay, { capture: true })
     window.removeEventListener('keydown', dismissLoadingOverlay, { capture: true })
+    window.removeEventListener('api-rate-limited', handleRateLimited)
   })
 </script>
 

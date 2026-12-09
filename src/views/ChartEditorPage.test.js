@@ -6,7 +6,8 @@ const mocks = vi.hoisted(() => ({
   routerPush: vi.fn(),
   success: vi.fn(),
   warning: vi.fn(),
-  error: vi.fn()
+  error: vi.fn(),
+  confirm: vi.fn(() => Promise.resolve())
 }))
 
 vi.mock('vue-router', () => ({
@@ -20,7 +21,7 @@ vi.mock('element-plus', () => ({
     error: mocks.error
   },
   ElMessageBox: {
-    confirm: vi.fn(() => Promise.resolve())
+    confirm: mocks.confirm
   }
 }))
 
@@ -83,6 +84,7 @@ describe('ChartEditorPage', () => {
     mocks.success.mockClear()
     mocks.warning.mockClear()
     mocks.error.mockClear()
+    mocks.confirm.mockClear()
     localStorage.clear()
   })
 
@@ -318,6 +320,29 @@ describe('ChartEditorPage', () => {
     click.mockRestore()
   })
 
+  it('exports embedded table data when the portability option is enabled', async () => {
+    const wrapper = mount(ChartEditorPage)
+    const rows = [{ month: 'Jan', sales: 10 }, { month: 'Feb', sales: 20 }]
+    await uploadJson(wrapper, 'sales.json', rows)
+    await addChart(wrapper)
+
+    await wrapper.get('.toolbar-check input').setValue(true)
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:embedded')
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    await wrapper.get('[aria-label="导出项目配置"]').trigger('click')
+
+    const blob = createObjectURL.mock.calls[0][0]
+    const exportedPayload = JSON.parse(await blob.text())
+    expect(exportedPayload.dataSources[0].data).toEqual(rows)
+    expect(exportedPayload.dataSources[0].needsRelink).toBe(false)
+    expect(mocks.success).toHaveBeenCalledWith('项目配置与内嵌数据已导出')
+
+    createObjectURL.mockRestore()
+    revokeObjectURL.mockRestore()
+    click.mockRestore()
+  })
+
   it('restores chart configuration from an imported project file', async () => {
     const wrapper = mount(ChartEditorPage)
     const project = {
@@ -351,6 +376,47 @@ describe('ChartEditorPage', () => {
     expect(wrapper.get('.chart-preview-title').text()).toBe('导入的图表')
   })
 
+  it('restores embedded table data from an imported project file', async () => {
+    const wrapper = mount(ChartEditorPage)
+    const project = {
+      type: 'chart-editor-project',
+      version: 1,
+      exportedAt: Date.now(),
+      dataSources: [{
+        id: 4,
+        name: 'embedded.json',
+        fields: ['month', 'sales'],
+        data: [{ month: 'Jan', sales: 10 }, { month: 'Feb', sales: 20 }],
+        needsRelink: false
+      }],
+      charts: [{
+        id: 8,
+        dataSourceId: 4,
+        dataSourceName: 'embedded.json',
+        fields: ['month', 'sales'],
+        chartType: 'line',
+        title: '内嵌数据图表',
+        xAxis: 'month',
+        yAxis: 'sales',
+        color: '#22c55e',
+        showLegend: true,
+        showLabel: false,
+        smooth: true,
+        aggregate: 'sum'
+      }]
+    }
+    const input = wrapper.get('[aria-label="导入项目配置"] input')
+    const file = new File([JSON.stringify(project)], 'chart-editor-project.json', { type: 'application/json' })
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+    await input.trigger('change')
+    await vi.waitFor(() => expect(wrapper.findAll('.data-item')).toHaveLength(1))
+
+    expect(wrapper.get('.data-meta').text()).toContain('2 行 · 2 字段')
+    expect(wrapper.get('.data-meta').text()).not.toContain('刷新后需重新上传文件')
+    expect(wrapper.get('.chart-preview-title').text()).toBe('内嵌数据图表')
+    expect(mocks.success).toHaveBeenCalledWith('项目配置与内嵌数据已导入，刷新后需重新上传原始文件')
+  })
+
   it('rejects files larger than the import limit', async () => {
     const wrapper = mount(ChartEditorPage)
     const input = wrapper.get('input[type="file"]')
@@ -360,7 +426,63 @@ describe('ChartEditorPage', () => {
     await input.trigger('change')
 
     expect(wrapper.findAll('.data-item')).toHaveLength(0)
-    expect(mocks.error).toHaveBeenCalledWith('large.csv 超过 2 MB，请精简后重试')
+    expect(mocks.error).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'large.csv 超过 2 MB，请精简后重试',
+      duration: 5000,
+      showClose: true
+    }))
+  })
+
+  it('reports an empty file instead of silently ignoring it', async () => {
+    const wrapper = mount(ChartEditorPage)
+    const input = wrapper.get('input[type="file"]')
+    const file = new File([''], 'empty.csv', { type: 'text/csv' })
+    Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+
+    await input.trigger('change')
+    await flushPromises()
+
+    expect(wrapper.findAll('.data-item')).toHaveLength(0)
+    expect(mocks.error).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'empty.csv 是空文件，请选择包含数据的文件'
+    }))
+  })
+
+  it('decodes a UTF-8 CSV header without a BOM instead of falling back to Latin-1', async () => {
+    const wrapper = mount(ChartEditorPage)
+    const csv = '月份,销售额,利润\n1月,1200,300\n2月,1500,420\n'
+    await uploadRaw(wrapper, 'sales.csv', new TextEncoder().encode(csv), 'text/csv')
+    await vi.waitFor(() => expect(wrapper.findAll('.data-item')).toHaveLength(1))
+
+    expect(wrapper.get('.data-meta').text()).toContain('2 行 · 3 字段')
+    const options = wrapper.get('#chart-xAxis').findAll('option').map(option => option.text())
+    expect(options).toEqual(['选择字段', '月份', '销售额', '利润'])
+    expect(wrapper.get('#chart-xAxis').findAll('option')[1].text()).toBe('月份')
+  })
+
+  it('strips a UTF-8 BOM before parsing a CSV', async () => {
+    const wrapper = mount(ChartEditorPage)
+    const body = new TextEncoder().encode('月份,销售额\n1月,1200\n')
+    const bytes = new Uint8Array([0xef, 0xbb, 0xbf, ...body])
+    await uploadRaw(wrapper, 'bom.csv', bytes, 'text/csv')
+    await vi.waitFor(() => expect(wrapper.findAll('.data-item')).toHaveLength(1))
+
+    const options = wrapper.get('#chart-xAxis').findAll('option').map(option => option.text())
+    expect(options).toEqual(['选择字段', '月份', '销售额'])
+  })
+
+  it('falls back to GB18030 for a GBK-encoded CSV', async () => {
+    const wrapper = mount(ChartEditorPage)
+    // 月份,销售额\n1月,100\n —— GBK 字节
+    const bytes = new Uint8Array([
+      0xd4, 0xc2, 0xb7, 0xdd, 0x2c, 0xcf, 0xfa, 0xca, 0xdb, 0xb6, 0xee, 0x0a,
+      0x31, 0xd4, 0xc2, 0x2c, 0x31, 0x30, 0x30, 0x0a
+    ])
+    await uploadRaw(wrapper, 'gbk.csv', bytes, 'text/csv')
+    await vi.waitFor(() => expect(wrapper.findAll('.data-item')).toHaveLength(1))
+
+    const options = wrapper.get('#chart-xAxis').findAll('option').map(option => option.text())
+    expect(options).toEqual(['选择字段', '月份', '销售额'])
   })
 
   it('rejects empty structured data', async () => {
@@ -373,7 +495,11 @@ describe('ChartEditorPage', () => {
     await flushPromises()
 
     expect(wrapper.findAll('.data-item')).toHaveLength(0)
-    await vi.waitFor(() => expect(mocks.error).toHaveBeenCalledWith('文件中没有可用数据'))
+    await vi.waitFor(() => expect(mocks.error).toHaveBeenCalledWith(expect.objectContaining({
+      message: '文件中没有可用数据',
+      duration: 5000,
+      showClose: true
+    })))
   })
 
   it('undoes and redoes chart removal', async () => {
@@ -424,6 +550,23 @@ describe('ChartEditorPage', () => {
     await vi.waitFor(() => expect(wrapper.get('[aria-label="重做"]').attributes('disabled')).toBeDefined())
 
     expect(wrapper.get('.chart-preview-title').text()).toBe('新的历史分支')
+  })
+
+  it('explains that clearing charts keeps the imported data sources', async () => {
+    const wrapper = mount(ChartEditorPage)
+    await uploadJson(wrapper, 'sales.json', [{ month: 'Jan', sales: 10 }])
+    await addChart(wrapper)
+
+    await wrapper.get('[aria-label="清空所有图表"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.confirm).toHaveBeenCalledWith(
+      '确定要清空全部 1 个图表吗？数据源将保留。',
+      '清空图表',
+      expect.objectContaining({ type: 'warning' })
+    )
+    expect(wrapper.findAll('.chart-preview-item')).toHaveLength(0)
+    expect(wrapper.findAll('.data-item')).toHaveLength(1)
   })
 
   it('flushes the draft immediately on pagehide so a refresh keeps the latest title', async () => {

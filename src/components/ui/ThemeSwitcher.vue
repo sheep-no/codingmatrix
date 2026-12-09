@@ -6,8 +6,8 @@
       role="radio"
       :aria-checked="currentTheme === 'theme-light'"
       :class="{ active: currentTheme === 'theme-light' }"
-      title="白天"
-      aria-label="白天"
+      title="浅色"
+      aria-label="浅色"
       @click="setTheme('theme-light')"
     >
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -21,6 +21,7 @@
         <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
         <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
       </svg>
+      <span>浅色</span>
     </button>
     <button
       class="theme-btn"
@@ -28,13 +29,14 @@
       role="radio"
       :aria-checked="currentTheme === 'theme-dark'"
       :class="{ active: currentTheme === 'theme-dark' }"
-      title="夜晚"
-      aria-label="夜晚"
+      title="深色"
+      aria-label="深色"
       @click="setTheme('theme-dark')"
     >
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
         <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
       </svg>
+      <span>深色</span>
     </button>
     <button
       class="theme-btn"
@@ -42,8 +44,8 @@
       role="radio"
       :aria-checked="currentTheme === 'theme-auto'"
       :class="{ active: currentTheme === 'theme-auto' }"
-      title="随系统"
-      aria-label="随系统"
+      title="跟随系统"
+      aria-label="跟随系统"
       @click="setTheme('theme-auto')"
     >
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -51,6 +53,7 @@
         <path d="M12 2a10 10 0 0 1 0 20" />
         <path d="M12 8v4l2 2" />
       </svg>
+      <span>跟随</span>
     </button>
   </div>
 </template>
@@ -59,18 +62,17 @@
   import { ref, onMounted } from 'vue'
   import { applyTheme, getStoredTheme, initTheme } from '@/utils/theme'
 
-  const currentTheme = ref('theme-light')
+  const currentTheme = ref(getStoredTheme())
 
   const setTheme = themeId => {
     currentTheme.value = themeId
-    applyTheme(themeId, true)
+    applyTheme(themeId, true, { persistPreference: true })
     initTheme()
   }
 
   onMounted(() => {
-    const saved = getStoredTheme()
-    currentTheme.value = saved
     initTheme()
+    currentTheme.value = getStoredTheme()
   })
 </script>
 
@@ -80,22 +82,24 @@
     gap: 4px;
     padding: 6px;
     background: var(--bg-secondary);
-    border-radius: 10px;
+    border-radius: var(--radius-card);
     border: 1px solid var(--border-color);
   }
 
   .theme-btn {
-    width: 36px;
+    min-width: 0;
+    padding: 0 7px;
     height: 36px;
     display: flex;
     align-items: center;
     justify-content: center;
+    gap: 4px;
     background: transparent;
     border: 2px solid transparent;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     color: var(--text-secondary);
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
   }
 
   .theme-btn:hover {
@@ -104,13 +108,26 @@
   }
 
   .theme-btn.active {
-    background: color-mix(in srgb, var(--accent-primary) 16%, var(--bg-secondary));
+    background: var(--accent-primary);
     border-color: var(--accent-primary);
-    color: var(--accent-primary);
+    color: #ffffff;
+    box-shadow: none;
+  }
+
+  .theme-btn.active:hover {
+    background: var(--accent-primary-hover);
+    color: #ffffff;
   }
 
   .theme-btn svg {
-    width: 20px;
-    height: 20px;
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+  }
+
+  .theme-btn span {
+    font-size: 12px;
+    line-height: 1;
+    white-space: nowrap;
   }
 </style>

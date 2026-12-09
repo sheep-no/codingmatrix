@@ -8,11 +8,11 @@ vi.mock('element-plus', () => ({
 
 import { useAgentBackend } from './useAgentBackend'
 
-function createBackend(projectApi) {
+function createBackend(projectApi, generatedFiles = []) {
   return useAgentBackend(
     projectApi,
     { addLog: vi.fn() },
-    { generatedFiles: { value: [] }, selectedFile: { value: null } },
+    { generatedFiles: { value: generatedFiles }, selectedFile: { value: null } },
     { workflowStages: { value: [] } }
   )
 }
@@ -35,5 +35,20 @@ describe('useAgentBackend 快照回滚（FRESCAN-58）', () => {
       'snapshot-v2',
       { deleteBranch: false }
     )
+  })
+
+  it('seeds an initial local version so version history is not empty', () => {
+    localStorage.clear()
+    const backend = createBackend({}, [
+      { path: 'main.py', content: 'print("hello")' }
+    ])
+
+    expect(backend.ensureInitialFileVersions('session-1')).toBe(true)
+    expect(backend.fileVersions['main.py'][0]).toMatchObject({
+      content: 'print("hello")',
+      label: 'v1',
+      source: 'generated'
+    })
+    expect(JSON.parse(localStorage.getItem('file_versions_session-1'))['main.py']).toHaveLength(1)
   })
 })

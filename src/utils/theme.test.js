@@ -44,8 +44,38 @@ describe('theme utilities', () => {
     expect(document.documentElement.classList.contains('theme-light')).toBe(true)
   })
 
-  it('cycles daytime, night and system follow', () => {
+  it('follows the system color scheme when no preference is stored', () => {
+    stubMatchMedia(true)
+
+    expect(getStoredTheme()).toBe('theme-auto')
+    initTheme()
+
+    expect(document.documentElement.classList.contains('theme-dark')).toBe(true)
+    expect(document.documentElement.classList.contains('theme-light')).toBe(false)
+  })
+
+  it('migrates a legacy light theme to system follow once', () => {
     localStorage.setItem('app-theme', 'theme-light')
+    stubMatchMedia(true)
+
+    initTheme()
+
+    expect(localStorage.getItem('app-theme')).toBe('theme-auto')
+    expect(document.documentElement.classList.contains('theme-dark')).toBe(true)
+  })
+
+  it('keeps an explicit light preference after migration', () => {
+    applyTheme('theme-light', false, { persistPreference: true })
+    stubMatchMedia(true)
+
+    initTheme()
+
+    expect(getStoredTheme()).toBe('theme-light')
+    expect(document.documentElement.classList.contains('theme-light')).toBe(true)
+  })
+
+  it('cycles daytime, night and system follow', () => {
+    applyTheme('theme-light', false, { persistPreference: true })
 
     initTheme()
     expect(cycleTheme()).toBe('theme-dark')

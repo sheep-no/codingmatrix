@@ -454,6 +454,123 @@ describe('PPTGenerate workflow', () => {
     wrapper.unmount()
   })
 
+  it('explains fast renders that reuse an approved outline', async () => {
+    sessionStorage.setItem('ppt-generate-session-v1', JSON.stringify({
+      workflowStep: 3,
+      topic: '已批准的周报',
+      generating: false,
+      currentTaskId: 'task-fast',
+      outlineSlides: validSlides,
+      generatedFileUrl: '/api/v1/pptx/download/task-fast',
+      generatedSlides: [],
+      generationSource: 'approved_outline',
+      progressState: { progress: 1, step: 'complete', message: '已按批准大纲渲染完成' },
+    }))
+    const wrapper = mount(PPTGenerate, { attachTo: document.body })
+    await flushPromises()
+
+    expect(wrapper.find('.generation-source-note').text()).toContain('按已批准的大纲渲染页面')
+    wrapper.unmount()
+  })
+
+  it('parses an explicit page count from the topic and sends it as num_slides', async () => {
+    createOutline.mockResolvedValue({ id: 'outline-4', version: 1, slide_limit: 4, slides: [validSlides[0], validSlides[1], validSlides[0]] })
+    const wrapper = mount(PPTGenerate, { attachTo: document.body })
+    await wrapper.find('.form-group textarea').setValue('一份 4 页的 Python 入门培训 PPT')
+    await wrapper.find('.generate-btn').trigger('click')
+    await flushPromises()
+
+    expect(createOutline.mock.calls[0][0].num_slides).toBe(4)
+    expect(wrapper.find('.outline-count-notice').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('warns when the topic exceeds 2000 characters and keeps generation disabled', async () => {
+    const wrapper = mount(PPTGenerate)
+    await flushPromises()
+
+    await wrapper.find('.form-group textarea').setValue('字'.repeat(3150))
+
+    const counter = wrapper.get('.char-count')
+    expect(counter.classes()).toContain('is-over-limit')
+    expect(counter.text()).toContain('3150 / 2000')
+    expect(counter.text()).toContain('超出 1150 字')
+    expect(wrapper.get('.char-warning').text()).toContain('主题最多 2000 字')
+    expect(wrapper.get('.char-warning').text()).toContain('精简 1150 字')
+    expect(wrapper.get('.form-group textarea').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get('.generate-btn').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('tells the user when the generated length differs from the requested pages', async () => {
+    createOutline.mockResolvedValue({ id: 'outline-short', version: 1, slide_limit: 4, slides: validSlides })
+    const wrapper = mount(PPTGenerate, { attachTo: document.body })
+    await wrapper.find('.form-group textarea').setValue('一份 4 页的 Python 入门培训 PPT')
+    await wrapper.find('.generate-btn').trigger('click')
+    await flushPromises()
+
+    const notice = wrapper.find('.outline-count-notice')
+    expect(notice.exists()).toBe(true)
+    expect(notice.text()).toContain('已按主题优化为总页数 3（含封面）')
+
+    expect(notice.text()).toContain('与要求的 4 页不同')
+    wrapper.unmount()
+  })
+
+  it('shows an indeterminate progress bar and a live elapsed timer instead of a frozen 8%', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    updateOutline.mockImplementation(async (id, payload) => ({ id, version: 2, slides: payload.slides }))
+    approveOutline.mockImplementation(async id => ({ id, version: 2, slides: validSlides }))
+    generateFromOutline.mockResolvedValue({ task_id: 'task-progress-1' })
+    const wrapper = mount(PPTGenerate, { attachTo: document.body })
+    await wrapper.find('.form-group textarea').setValue('进度测试')
+    await wrapper.find('.generate-btn').trigger('click')
+    await flushPromises()
+    await wrapper.find('.outline-approve-btn').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.progress-bar').classes()).toContain('indeterminate')
+    expect(wrapper.find('.progress-percentage').text()).toBe('生成中')
+    vi.advanceTimersByTime(65000)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.progress-elapsed').text()).toBe('已用时 1:05')
+    vi.useRealTimers()
+    wrapper.unmount()
+  })
+
+  it('falls back to REST polling when the websocket cannot deliver progress', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    const socket = { close: vi.fn() }
+    vi.stubGlobal('WebSocket', vi.fn(function () { return socket }))
+    updateOutline.mockImplementation(async (id, payload) => ({ id, version: 2, slides: payload.slides }))
+    approveOutline.mockImplementation(async id => ({ id, version: 2, slides: validSlides }))
+    generateFromOutline.mockResolvedValue({ task_id: 'task-poll-1' })
+    api.getTask.mockResolvedValue({
+      task_id: 'task-poll-1',
+      status: 'success',
+      progress: 100,
+      progress_message: 'PPT 生成完成',
+      result: { ppt_id: 'task-poll-1', filename: 'task-poll-1.pptx' },
+    })
+    const wrapper = mount(PPTGenerate, { attachTo: document.body })
+    await wrapper.find('.form-group textarea').setValue('轮询兜底')
+    await wrapper.find('.generate-btn').trigger('click')
+    await flushPromises()
+    await wrapper.find('.outline-approve-btn').trigger('click')
+    await flushPromises()
+
+    vi.advanceTimersByTime(3200)
+    await flushPromises()
+
+    expect(api.getTask).toHaveBeenCalledWith('task-poll-1')
+    expect(wrapper.find('.success-container').exists()).toBe(true)
+    expect(wrapper.find('.generation-live').exists()).toBe(false)
+    vi.useRealTimers()
+    wrapper.unmount()
+  })
+
   it('shows history titles from the backend and opens preview', async () => {
     api.ppt.getHistory.mockResolvedValueOnce({
       records: [{
@@ -473,6 +590,160 @@ describe('PPTGenerate workflow', () => {
     expect(wrapper.text()).not.toContain('未命名')
     await wrapper.find('.history-preview-btn').trigger('click')
     expect(push).toHaveBeenCalledWith('/ppt-preview/hist-1')
+  })
+
+  it('confirms history deletion in a product dialog and offers undo', async () => {
+    api.ppt.getHistory.mockResolvedValue({
+      records: [{
+        task_id: 'hist-delete',
+        title: '待删除周报',
+        slide_count: 6,
+        has_file: true,
+        created_at: '2026-09-12T08:00:00',
+      }],
+    })
+    api.ppt.deleteHistory.mockResolvedValueOnce({ success: true, trash_id: 'a'.repeat(32) })
+    const wrapper = mount(PPTGenerate)
+    await flushPromises()
+    await wrapper.find('.header-btn').trigger('click')
+    await flushPromises()
+
+    await wrapper.find('.history-action-btn.delete').trigger('click')
+    await flushPromises()
+
+    expect(ElMessageBox.confirm).toHaveBeenCalledWith(
+      expect.stringContaining('撤销'),
+      '删除 PPT',
+      expect.objectContaining({ type: 'warning' }),
+    )
+    expect(api.ppt.deleteHistory).toHaveBeenCalledWith('hist-delete')
+    expect(wrapper.findAll('.history-card')).toHaveLength(0)
+    expect(wrapper.find('.history-undo-bar').text()).toContain('待删除周报')
+
+    await wrapper.find('.history-undo-bar button').trigger('click')
+    await flushPromises()
+    expect(api.ppt.restoreHistory).toHaveBeenCalledWith('a'.repeat(32))
+    expect(ElMessage.success).toHaveBeenCalledWith('已撤销删除')
+    wrapper.unmount()
+  })
+
+  it('shows the slide count returned by the slides endpoint', async () => {
+    api.ppt.getHistory.mockResolvedValueOnce({
+      records: [{
+        task_id: 'hist-count',
+        title: '页数对齐',
+        slide_count: 4,
+        has_file: true,
+        created_at: '2026-09-12T08:00:00',
+      }],
+    })
+    api.ppt.getPPTSlides.mockResolvedValueOnce({ slide_count: 3, slides: [{}, {}, {}] })
+    const wrapper = mount(PPTGenerate)
+    await flushPromises()
+    await wrapper.find('.header-btn').trigger('click')
+    await flushPromises()
+
+    expect(api.ppt.getPPTSlides).toHaveBeenCalledWith('hist-count')
+    expect(wrapper.find('.history-card-meta').text()).toContain('3 页')
+    expect(wrapper.find('.history-card-meta').text()).not.toContain('4 页')
+    wrapper.unmount()
+  })
+
+  it('loads the remaining PPT history pages instead of stopping at 20 records', async () => {
+    const makeRecord = index => ({
+      task_id: `hist-page-${index}`,
+      title: `历史 ${index}`,
+      slide_count: 6,
+      has_file: true,
+      created_at: '2026-09-12T08:00:00'
+    })
+    const firstPage = Array.from({ length: 20 }, (_, index) => makeRecord(index + 1))
+    const secondPage = Array.from({ length: 5 }, (_, index) => makeRecord(index + 21))
+    api.ppt.getHistory
+      .mockResolvedValueOnce({
+        records: firstPage,
+        total: 25,
+        page: 1,
+        page_size: 20,
+        total_pages: 2
+      })
+      .mockResolvedValueOnce({
+        records: secondPage,
+        total: 25,
+        page: 2,
+        page_size: 20,
+        total_pages: 2
+      })
+    const wrapper = mount(PPTGenerate)
+    await flushPromises()
+    await wrapper.find('.header-btn').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('.history-card')).toHaveLength(20)
+    expect(wrapper.get('.history-count').text()).toContain('20 / 25 条')
+    expect(wrapper.get('.history-load-more').text()).toContain('还有 5 条')
+
+    await wrapper.get('.history-load-more-btn').trigger('click')
+    await flushPromises()
+
+    expect(api.ppt.getHistory).toHaveBeenLastCalledWith(2, 20)
+    expect(wrapper.findAll('.history-card')).toHaveLength(25)
+    expect(wrapper.get('.history-list-end').text()).toBe('已显示全部 25 条')
+    wrapper.unmount()
+  })
+
+  it('refreshes history from the panel header and exposes accessible labels', async () => {
+    api.ppt.getHistory
+      .mockResolvedValueOnce({
+        records: [{
+          task_id: 'hist-old',
+          title: '刷新前',
+          slide_count: 3,
+          has_file: true,
+          created_at: '2026-09-12T08:00:00'
+        }],
+        total: 1,
+        page: 1
+      })
+      .mockResolvedValueOnce({
+        records: [{
+          task_id: 'hist-new',
+          title: '刷新后',
+          slide_count: 4,
+          has_file: true,
+          created_at: '2026-09-12T09:00:00'
+        }],
+        total: 1,
+        page: 1
+      })
+    const wrapper = mount(PPTGenerate)
+    await flushPromises()
+    await wrapper.find('.header-btn').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('.history-card-title').text()).toBe('刷新前')
+    const refresh = wrapper.get('.history-refresh-btn')
+    expect(refresh.attributes('aria-label')).toBe('刷新 PPT 生成历史')
+    expect(wrapper.get('.close-btn').attributes('aria-label')).toBe('关闭生成历史')
+
+    await refresh.trigger('click')
+    await flushPromises()
+
+    expect(api.ppt.getHistory).toHaveBeenLastCalledWith(1, 20)
+    expect(wrapper.get('.history-card-title').text()).toBe('刷新后')
+    wrapper.unmount()
+  })
+
+  it('hides the scenario line when a template has no scenarios', async () => {
+    api.ppt.getTemplates.mockResolvedValueOnce({
+      templates: [{ id: 'plain', name_zh: '无场景模板', description: '简洁模板', scenarios: [] }],
+    })
+    const wrapper = mount(PPTGenerate)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('简洁模板')
+    expect(wrapper.text()).not.toContain('场景信息暂缺')
+    wrapper.unmount()
   })
 
   it('loads a finished history item into the success panel', async () => {

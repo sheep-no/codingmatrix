@@ -260,7 +260,7 @@ defineExpose({ reset, startProgress, complete })
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: var(--shadow-xl), 0 0 30px var(--primary-500);
+  box-shadow: var(--shadow-md);
 }
 
 .logo-core svg {
@@ -286,15 +286,15 @@ defineExpose({ reset, startProgress, complete })
   width: 200px;
   height: 4px;
   background: var(--slate-200);
-  border-radius: 2px;
+  border-radius: var(--radius-control);
   overflow: hidden;
 }
 
 .progress-bar {
   height: 100%;
   background: var(--gradient-primary);
-  border-radius: 2px;
-  transition: width 0.3s ease;
+  border-radius: var(--radius-control);
+  transition: width 200ms ease;
 }
 
 .app-loading-tip {
@@ -345,4 +345,13 @@ defineExpose({ reset, startProgress, complete })
   }
 }
 
+.app-loading-enter-active,
+.app-loading-leave-active {
+  transition: opacity 200ms ease;
+}
+
+.app-loading-enter-from,
+.app-loading-leave-to {
+  opacity: 0;
+}
 </style>

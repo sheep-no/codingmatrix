@@ -149,32 +149,6 @@
           </button>
         </div>
 
-        <!-- 快速访问 -->
-        <div class="quick-access">
-          <div class="section-title">快速访问</div>
-          <div class="quick-links">
-            <button
-              v-for="item in quickAccessItems"
-              :key="item.id"
-              class="quick-link"
-              :class="{ active: activeMenu === item.id }"
-              @click="handleMenuChange(item.id)"
-            >
-              <svg
-                class="link-icon"
-                :viewBox="item.viewBox"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-              >
-                <path :d="item.path"></path>
-              </svg>
-              <span class="link-text">{{ item.name }}</span>
-              <span class="link-count">{{ item.count }}</span>
-            </button>
-          </div>
-        </div>
-
         <!-- 功能菜单 -->
         <nav class="sidebar-nav">
           <div class="section-title">所有功能</div>
@@ -257,7 +231,7 @@
             </svg>
             <span class="status-time">最后更新：{{ lastUpdate }}</span>
           </div>
-          <div class="stats-summary">
+          <div v-if="activeMenu !== 'monitor'" class="stats-summary">
             <div class="mini-stat">
               <span class="mini-stat-label">CPU</span>
               <span class="mini-stat-value">{{ systemData.cpu?.total_percent?.toFixed(1) }}%</span>
@@ -449,9 +423,8 @@
                       <rect x="4" y="4" width="16" height="16" rx="2"></rect>
                       <rect x="9" y="9" width="6" height="6"></rect>
                     </svg>
-                    <span>CPU 使用率</span>
+                    <span>CPU 使用趋势</span>
                   </div>
-                  <div class="panel-value">{{ systemData.cpu?.total_percent?.toFixed(1) }}%</div>
                 </div>
                 <div ref="cpuChartRef" class="chart-container"></div>
               </div>
@@ -473,7 +446,6 @@
                     </svg>
                     <span>内存使用分布</span>
                   </div>
-                  <div class="panel-value">{{ systemData.memory?.percent?.toFixed(1) }}%</div>
                 </div>
                 <div ref="memoryChartRef" class="chart-container"></div>
               </div>
@@ -492,9 +464,8 @@
                     >
                       <circle cx="12" cy="12" r="10"></circle>
                     </svg>
-                    <span>磁盘使用率</span>
+                    <span>磁盘使用趋势</span>
                   </div>
-                  <div class="panel-value">{{ systemData.disk?.percent?.toFixed(1) }}%</div>
                 </div>
                 <div ref="diskChartRef" class="chart-container"></div>
               </div>
@@ -651,26 +622,6 @@
     })
   }
 
-  // 快速访问项
-  const quickAccessItems = computed(() => [
-    {
-      id: 'monitor',
-      name: '系统监控',
-      description: '实时系统资源监控',
-      count: '4 项',
-      viewBox: '0 0 24 24',
-      path: 'M3 3v18h18'
-    },
-    {
-      id: 'logs',
-      name: '系统日志',
-      description: '查看运行日志',
-      count: '实时',
-      viewBox: '0 0 24 24',
-      path: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'
-    }
-  ])
-
   // 菜单分组
   const menuGroups = computed(() => {
     const groups = {}
@@ -685,7 +636,7 @@
             name: '系统监控',
             description: 'CPU、内存、磁盘、网络',
             viewBox: '0 0 24 24',
-            path: 'M3 3v18h18'
+            path: 'M4 4h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M8 20h8 M12 16v4'
           }
         ]
       }
@@ -825,12 +776,10 @@
   const visibleMenuGroups = computed(() => {
     const groups = menuGroups.value
     if (searchKeyword.value.trim()) return groups
-    const quickIds = new Set(quickAccessItems.value.map(item => item.id))
     const result = {}
     Object.keys(groups).forEach(key => {
-      const items = groups[key].items.filter(item => !quickIds.has(item.id))
-      if (items.length > 0) {
-        result[key] = { ...groups[key], items }
+      if (groups[key].items.length > 0) {
+        result[key] = groups[key]
       }
     })
     return result
@@ -1614,13 +1563,13 @@
     padding: 60px 80px;
     background: var(--admin-bg-card);
     backdrop-filter: blur(30px);
-    border-radius: 32px;
+    border-radius: var(--radius-dialog);
     border: 1px solid var(--admin-border-light);
     box-shadow:
       0 25px 50px var(--admin-shadow-lg),
       inset 0 1px 0 var(--admin-border-faint);
     z-index: 1;
-    animation: slideUp 0.6s ease-out;
+    animation: slideUp 300ms ease-out;
   }
 
   @keyframes slideUp {
@@ -1771,7 +1720,7 @@
     height: 60px;
     background: var(--admin-bg-nav);
     backdrop-filter: blur(20px);
-    box-shadow: 0 2px 12px var(--admin-shadow-md);
+    box-shadow: var(--shadow-md);
     z-index: 100;
     border-bottom: 1px solid var(--admin-border-faint);
     position: relative;
@@ -1809,8 +1758,8 @@
     height: 40px;
     background: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 100%);
     padding: 8px;
-    border-radius: 10px;
-    box-shadow: 0 4px 12px var(--admin-accent-30);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-md);
     position: relative;
     overflow: hidden;
   }
@@ -1848,7 +1797,7 @@
   }
 
   .logo-subtitle {
-    font-size: 10px;
+    font-size: 12px;
     color: var(--admin-text-dim);
     text-transform: uppercase;
     letter-spacing: 1.5px;
@@ -1873,11 +1822,11 @@
     padding: 6px 14px;
     background: var(--admin-border-minimal);
     border: 1px solid var(--admin-border-subtle);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     color: var(--admin-text-secondary);
     font-weight: 500;
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
   }
 
   .info-item:hover {
@@ -1899,11 +1848,11 @@
     background: linear-gradient(135deg, rgba(255, 71, 87, 0.15) 0%, rgba(255, 71, 87, 0.08) 100%);
     color: var(--danger);
     border: 1px solid var(--admin-danger-30);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
   }
 
   .logout-btn:hover {
@@ -1932,7 +1881,7 @@
     flex-direction: column;
     padding: 16px 0;
     overflow-y: auto;
-    box-shadow: 2px 0 12px var(--admin-shadow-md);
+    box-shadow: var(--shadow-md);
   }
 
   .admin-sidebar::-webkit-scrollbar {
@@ -1945,7 +1894,7 @@
 
   .admin-sidebar::-webkit-scrollbar-thumb {
     background: linear-gradient(180deg, var(--primary) 0%, var(--primary-hover) 100%);
-    border-radius: 3px;
+    border-radius: var(--radius-control);
   }
 
   .sidebar-header {
@@ -1958,7 +1907,7 @@
 
   .sidebar-header h3 {
     margin: 0;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     color: var(--admin-text-muted);
     text-transform: uppercase;
@@ -1969,8 +1918,8 @@
     padding: 4px 10px;
     background: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 100%);
     color: white;
-    border-radius: 12px;
-    font-size: 10px;
+    border-radius: var(--radius-card);
+    font-size: 12px;
     font-weight: 700;
   }
 
@@ -1988,7 +1937,7 @@
     width: 16px;
     height: 16px;
     color: var(--admin-text-ghost);
-    transition: color 0.2s ease;
+    transition: color 150ms ease;
   }
 
   .search-section:focus-within .search-icon {
@@ -2000,11 +1949,11 @@
     padding: 10px 36px 10px 36px;
     background: var(--admin-border-minimal);
     border: 1px solid var(--admin-border-subtle);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     color: var(--admin-text-primary);
     outline: none;
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
     font-weight: 500;
     box-sizing: border-box;
   }
@@ -2016,7 +1965,7 @@
   .search-input:focus {
     background: var(--admin-border-faint);
     border-color: var(--admin-accent-50);
-    box-shadow: 0 0 0 3px var(--admin-accent-15);
+    box-shadow: none;
   }
 
   .clear-btn {
@@ -2028,13 +1977,13 @@
     height: 26px;
     background: var(--admin-border-faint);
     border: 1px solid var(--admin-border-light);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
     padding: 0;
-    transition: all 0.3s ease;
+    transition: all 150ms ease;
   }
 
   .clear-btn svg {
@@ -2053,115 +2002,13 @@
     color: var(--danger);
   }
 
-  /* 快速访问 */
-  .quick-access {
-    padding: 0 16px 14px;
-    border-bottom: 1px solid var(--admin-border-minimal);
-  }
-
   .section-title {
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
     color: var(--admin-text-faint);
     text-transform: uppercase;
     letter-spacing: 1.5px;
     margin-bottom: 10px;
-  }
-
-  .quick-links {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .quick-link {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 12px;
-    background: var(--admin-border-invisible);
-    border: 1px solid var(--admin-border-ghost);
-    border-radius: 8px;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    position: relative;
-    overflow: hidden;
-  }
-
-  .quick-link::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 0;
-    height: 100%;
-    width: 3px;
-    background: linear-gradient(180deg, var(--primary) 0%, var(--primary-hover) 100%);
-    opacity: 0;
-    transition: all 0.3s ease;
-  }
-
-  .quick-link:hover {
-    background: var(--admin-accent-10);
-    border-color: var(--admin-accent-20);
-    transform: translateX(8px);
-    box-shadow: 0 4px 20px var(--admin-accent-15);
-  }
-
-  .quick-link:hover::before {
-    opacity: 1;
-  }
-
-  .quick-link.active {
-    background: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 100%);
-    border-color: transparent;
-    box-shadow: 0 8px 30px var(--admin-accent-40);
-  }
-
-  .quick-link.active::before {
-    opacity: 1;
-    width: 100%;
-    background: var(--admin-text-ghost);
-  }
-
-  .quick-link.active svg,
-  .quick-link.active .link-text,
-  .quick-link.active .link-count {
-    color: white;
-  }
-
-  .link-icon {
-    width: 24px;
-    height: 24px;
-    color: var(--primary);
-    flex-shrink: 0;
-    transition: all 0.3s ease;
-  }
-
-  .quick-link.active .link-icon {
-    color: white;
-  }
-
-  .link-text {
-    flex: 1;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--admin-text-secondary);
-    transition: all 0.3s ease;
-  }
-
-  .link-count {
-    padding: 5px 12px;
-    background: var(--admin-border-faint);
-    color: var(--admin-text-dim);
-    border-radius: 20px;
-    font-size: 11px;
-    font-weight: 700;
-    transition: all 0.3s ease;
-  }
-
-  .quick-link.active .link-count {
-    background: var(--admin-text-hidden);
-    color: white;
   }
 
   /* 导航菜单 */
@@ -2181,7 +2028,7 @@
 
   .sidebar-nav::-webkit-scrollbar-thumb {
     background: linear-gradient(180deg, var(--primary) 0%, var(--primary-hover) 100%);
-    border-radius: 3px;
+    border-radius: var(--radius-control);
   }
 
   .nav-group {
@@ -2193,7 +2040,7 @@
     align-items: center;
     gap: 8px;
     padding: 6px 0;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
     color: var(--admin-text-faint);
     text-transform: uppercase;
@@ -2213,10 +2060,10 @@
     padding: 10px 12px;
     background: var(--admin-border-invisible);
     border: 1px solid var(--admin-border-ghost);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     margin-bottom: 6px;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
     position: relative;
     overflow: hidden;
   }
@@ -2230,14 +2077,14 @@
     width: 3px;
     background: linear-gradient(180deg, var(--primary) 0%, var(--primary-hover) 100%);
     opacity: 0;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
   }
 
   .nav-item:hover {
     background: rgba(13, 148, 136, 0.08);
     border-color: var(--admin-accent-20);
     transform: translateX(8px);
-    box-shadow: 0 4px 20px var(--admin-accent-15);
+    box-shadow: var(--shadow-md);
   }
 
   .nav-item:hover::before {
@@ -2247,7 +2094,7 @@
   .nav-item.active {
     background: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 100%);
     border-color: transparent;
-    box-shadow: 0 8px 30px var(--admin-accent-40);
+    box-shadow: var(--shadow-md);
   }
 
   .nav-item.active::before {
@@ -2261,7 +2108,7 @@
     height: 20px;
     color: var(--primary);
     flex-shrink: 0;
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
     margin-top: 2px;
   }
 
@@ -2280,7 +2127,7 @@
     font-size: 13px;
     font-weight: 600;
     color: var(--admin-text-secondary);
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
   }
 
   .nav-item.active .nav-title {
@@ -2288,9 +2135,9 @@
   }
 
   .nav-desc {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--admin-text-faint);
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
     line-height: 1.4;
     word-break: keep-all;
   }
@@ -2353,7 +2200,7 @@
     background: var(--admin-bg-card);
     backdrop-filter: blur(20px);
     border-bottom: 1px solid var(--admin-border-faint);
-    box-shadow: 0 2px 8px var(--admin-shadow-sm);
+    box-shadow: var(--shadow-sm);
   }
 
   .status-item {
@@ -2374,12 +2221,12 @@
 
   .status-indicator.online {
     background: linear-gradient(135deg, var(--success) 0%, var(--success) 100%);
-    box-shadow: 0 0 20px rgba(72, 187, 120, 0.6);
+    box-shadow: none;
   }
 
   .status-indicator.offline {
     background: linear-gradient(135deg, var(--danger) 0%, var(--danger) 100%);
-    box-shadow: 0 0 20px rgba(245, 101, 101, 0.6);
+    box-shadow: none;
   }
 
   @keyframes pulse {
@@ -2411,8 +2258,8 @@
     padding: 8px 14px;
     background: var(--admin-border-minimal);
     border: 1px solid var(--admin-border-subtle);
-    border-radius: 8px;
-    transition: all 0.2s ease;
+    border-radius: var(--radius-control);
+    transition: all 150ms ease;
   }
 
   .mini-stat:hover {
@@ -2421,7 +2268,7 @@
   }
 
   .mini-stat-label {
-    font-size: 9px;
+    font-size: 12px;
     color: var(--admin-text-dim);
     text-transform: uppercase;
     font-weight: 700;
@@ -2454,12 +2301,12 @@
 
   .content-wrapper::-webkit-scrollbar-track {
     background: var(--admin-border-none);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
   }
 
   .content-wrapper::-webkit-scrollbar-thumb {
     background: linear-gradient(180deg, var(--primary) 0%, var(--primary-hover) 100%);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
   }
 
   .content-wrapper::-webkit-scrollbar-thumb:hover {
@@ -2500,8 +2347,8 @@
     padding: 14px 18px;
     background: var(--admin-bg-card);
     backdrop-filter: blur(20px);
-    border-radius: 14px;
-    box-shadow: 0 4px 16px var(--admin-shadow-sm);
+    border-radius: var(--radius-dialog);
+    box-shadow: var(--shadow-md);
     border: 1px solid var(--admin-border-faint);
   }
 
@@ -2516,7 +2363,7 @@
     height: 28px;
     background: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 100%);
     padding: 6px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     color: white;
   }
 
@@ -2546,11 +2393,11 @@
     background: var(--admin-border-minimal);
     color: var(--admin-text-secondary);
     border: 1px solid var(--admin-border-light);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: all 150ms ease;
   }
 
   .section-header .action-btn:hover {
@@ -2584,12 +2431,12 @@
     background: var(--admin-bg-card);
     backdrop-filter: blur(20px);
     border: 1px solid var(--admin-border-faint);
-    border-radius: 14px;
+    border-radius: var(--radius-dialog);
     padding: 16px;
     display: flex;
     gap: 14px;
-    box-shadow: 0 4px 16px var(--admin-shadow-md);
-    transition: all 0.3s ease;
+    box-shadow: var(--shadow-md);
+    transition: all 200ms ease;
     position: relative;
     overflow: hidden;
     align-items: flex-start;
@@ -2603,7 +2450,7 @@
     left: 0;
     right: 0;
     height: 4px;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
   }
 
   .overview-card::after {
@@ -2615,7 +2462,7 @@
     height: 200%;
     background: radial-gradient(circle, rgba(255, 255, 255, 0.05) 0%, transparent 60%);
     opacity: 0;
-    transition: opacity 0.3s ease;
+    transition: opacity 200ms ease;
   }
 
   .overview-card:hover::after {
@@ -2639,8 +2486,7 @@
   }
 
   .overview-card:hover {
-    transform: translateY(-8px);
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+    box-shadow: var(--shadow-md);
     border-color: var(--admin-accent-20);
   }
 
@@ -2651,12 +2497,12 @@
   .card-icon-wrapper {
     width: 52px;
     height: 52px;
-    border-radius: 14px;
+    border-radius: var(--radius-dialog);
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
     position: relative;
   }
 
@@ -2718,7 +2564,7 @@
 
   .card-content h3 {
     margin: 0 0 8px 0;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     color: var(--admin-text-muted);
     text-transform: uppercase;
@@ -2750,7 +2596,7 @@
   }
 
   .metric-label {
-    font-size: 10px;
+    font-size: 12px;
     color: var(--admin-text-dim);
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -2773,14 +2619,14 @@
   }
 
   .card-detail span {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--admin-text-dim);
   }
 
   .status-badge {
     padding: 4px 10px;
-    border-radius: 10px;
-    font-size: 10px;
+    border-radius: var(--radius-card);
+    font-size: 12px;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -2829,18 +2675,18 @@
     background: var(--admin-bg-card);
     backdrop-filter: blur(20px);
     border: 1px solid var(--admin-border-faint);
-    border-radius: 14px;
+    border-radius: var(--radius-dialog);
     padding: 18px;
     display: flex;
     flex-direction: column;
-    box-shadow: 0 4px 16px var(--admin-shadow-md);
-    transition: all 0.3s ease;
+    box-shadow: var(--shadow-md);
+    transition: all 200ms ease;
     min-height: 0;
   }
 
   .chart-panel:hover {
     transform: translateY(-2px);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    box-shadow: var(--shadow-md);
     border-color: var(--admin-accent-15);
   }
 
@@ -2867,7 +2713,7 @@
     height: 18px;
     background: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 100%);
     padding: 4px;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     color: white;
   }
 
@@ -2895,7 +2741,7 @@
     backdrop-filter: blur(20px);
     border-top: 1px solid var(--admin-border-faint);
     font-size: 12px;
-    box-shadow: 0 -2px 8px var(--admin-shadow-sm);
+    box-shadow: var(--shadow-sm);
   }
 
   .footer-left {
@@ -2906,9 +2752,9 @@
 
   .system-status {
     padding: 4px 10px;
-    border-radius: 10px;
+    border-radius: var(--radius-card);
     font-weight: 700;
-    font-size: 10px;
+    font-size: 12px;
     text-transform: uppercase;
     letter-spacing: 0.5px;
   }
@@ -2917,13 +2763,13 @@
     background: linear-gradient(135deg, rgba(72, 187, 120, 0.2) 0%, rgba(56, 161, 105, 0.15) 100%);
     color: var(--success);
     border: 1px solid rgba(72, 187, 120, 0.3);
-    box-shadow: 0 4px 15px var(--admin-success-20);
+    box-shadow: var(--shadow-md);
   }
 
   .system-status.offline {
     background: linear-gradient(135deg, var(--color-danger-50, #fed7d7) 0%, var(--color-danger-100, #feb2b2) 100%);
     color: var(--text-primary);
-    box-shadow: 0 2px 8px rgba(254, 178, 178, 0.4);
+    box-shadow: var(--shadow-sm);
   }
 
   .footer-right {

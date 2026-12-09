@@ -177,7 +177,12 @@ async function handleExecute() {
   executing.value = true
   workflowNodes.value = []
   let terminalEventReceived = false
-  taskFeedback.start({ event: 'workflow_started', progress: 0 })
+  taskFeedback.start({
+    event: 'workflow_started',
+    stage: '正在拆解需求，生成工作流节点',
+    progress: 0,
+    nextAction: '如耗时过长可取消后简化描述'
+  })
 
   try {
     abortController = new AbortController()
@@ -334,7 +339,7 @@ onMounted(async () => {
   gap: 6px;
   padding: 6px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-tertiary);
   color: var(--text-primary);
   cursor: pointer;
@@ -383,7 +388,7 @@ onMounted(async () => {
   gap: 6px;
   padding: 6px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-tertiary);
   color: var(--text-primary);
   cursor: pointer;
@@ -408,7 +413,7 @@ onMounted(async () => {
 .config-panel {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   padding: 24px;
   display: flex;
   flex-direction: column;
@@ -431,7 +436,7 @@ onMounted(async () => {
 .form-group textarea {
   padding: 10px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-tertiary);
   color: var(--text-primary);
   font-size: 14px;
@@ -446,7 +451,7 @@ onMounted(async () => {
   gap: 8px;
   padding: 12px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--accent-color);
   color: white;
   font-size: 14px;
@@ -465,7 +470,7 @@ onMounted(async () => {
   border: 2px solid rgba(255, 255, 255, 0.3);
   border-top-color: white;
   border-radius: 50%;
-  animation: spin 0.6s linear infinite;
+  animation: spin 300ms linear infinite;
 }
 
 @keyframes spin {
@@ -486,7 +491,7 @@ onMounted(async () => {
 .node-item {
   padding: 10px;
   background: var(--bg-tertiary);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   margin-bottom: 8px;
 }
 
@@ -498,11 +503,11 @@ onMounted(async () => {
 }
 
 .node-type {
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 6px;
   background: var(--accent-color);
   color: white;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 .node-name {
@@ -519,10 +524,63 @@ onMounted(async () => {
   overflow-wrap: break-word;
 }
 
+.node-error {
+  color: var(--error, #dc2626);
+  font-size: 12px;
+  margin: 8px 0 0;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.node-status,
+.canvas-node-status {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: var(--radius-card);
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.node-status.pending,
+.canvas-node-status.pending {
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+}
+
+.node-status.running,
+.canvas-node-status.running {
+  background: var(--accent-color);
+  color: white;
+}
+
+.node-status.completed,
+.canvas-node-status.completed {
+  background: var(--success-bg, rgba(34, 197, 94, 0.15));
+  color: var(--success, #16a34a);
+}
+
+.node-status.failed,
+.canvas-node-status.failed {
+  background: var(--error-bg, rgba(239, 68, 68, 0.15));
+  color: var(--error, #dc2626);
+}
+
+.node-status.skipped,
+.canvas-node-status.skipped {
+  background: var(--bg-secondary);
+  color: var(--text-tertiary);
+}
+
+.canvas-node-status {
+  display: inline-block;
+  margin: 0 0 12px;
+}
+
 .preview-panel {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   padding: 24px;
   overflow-y: auto;
   min-width: 0;
@@ -553,17 +611,17 @@ onMounted(async () => {
 .canvas-node {
   background: var(--bg-tertiary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 16px;
 }
 
 .node-badge {
   display: inline-block;
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 8px;
   background: var(--accent-color);
   color: white;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   margin-bottom: 8px;
 }
 
@@ -585,7 +643,7 @@ onMounted(async () => {
 .node-output {
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   padding: 12px;
 }
 
@@ -611,5 +669,5 @@ onMounted(async () => {
   .preview-panel { min-height: 420px; }
   .preview-placeholder { min-height: 320px; height: auto; text-align: center; line-height: 1.6; }
 }
-button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 3px; }
+button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 </style>

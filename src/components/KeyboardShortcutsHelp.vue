@@ -111,8 +111,8 @@ onBeforeUnmount(() => {
 
 .keyboard-shortcuts-modal {
   background: var(--bg-primary, #fff);
-  border-radius: 16px;
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-md);
   width: 90%;
   max-width: 560px;
   max-height: 85vh;
@@ -145,10 +145,10 @@ onBeforeUnmount(() => {
   justify-content: center;
   background: transparent;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--text-secondary, #64748b);
-  transition: all 0.2s;
+  transition: all 150ms;
 }
 
 .modal-close:hover {
@@ -195,9 +195,9 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-secondary, #f8fafc);
-  transition: background 0.2s;
+  transition: background 150ms;
 }
 
 .shortcut-item:hover {
@@ -219,12 +219,12 @@ onBeforeUnmount(() => {
   padding: 0 8px;
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color, #cbd5e1);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   font-weight: 600;
   font-family: inherit;
   color: var(--text-primary, #1e293b);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  box-shadow: var(--shadow-sm);
 }
 
 .shortcut-desc {
@@ -250,7 +250,7 @@ onBeforeUnmount(() => {
 
 .modal-enter-active,
 .modal-leave-active {
-  transition: opacity 0.2s ease;
+  transition: opacity 150ms ease;
 }
 
 .modal-enter-from,
@@ -260,7 +260,7 @@ onBeforeUnmount(() => {
 
 .modal-enter-active .keyboard-shortcuts-modal,
 .modal-leave-active .keyboard-shortcuts-modal {
-  transition: transform 0.2s ease, opacity 0.2s ease;
+  transition: transform 150ms ease, opacity 150ms ease;
 }
 
 .modal-enter-from .keyboard-shortcuts-modal,

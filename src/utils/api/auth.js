@@ -44,8 +44,13 @@ export function createAuthClient(client) {
         const data = await response.json()
         return data
       } else {
-        const error = await response.json()
-        throw new Error(error.detail || 'Login failed')
+        const error = await response.json().catch(() => ({}))
+        if (response.status === 429) {
+          const retryAfter = response.headers?.get?.('Retry-After')
+          const waitHint = retryAfter ? `，请在 ${retryAfter} 秒后重试` : '，请稍后再试'
+          throw new Error(`登录请求过于频繁${waitHint}`)
+        }
+        throw new Error(error.detail || error.message || 'Login failed')
       }
     },
 
