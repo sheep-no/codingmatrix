@@ -2,6 +2,20 @@ import { describe, expect, it, vi } from 'vitest'
 import { createProjectClient } from './project'
 
 describe('project model context client', () => {
+  it('lists backend sessions for the sidebar history', async () => {
+    const sessions = [{ session_id: 'sess-1', requirement: '历史项目', status: 'completed' }]
+    const baseClient = {
+      get: vi.fn().mockResolvedValue({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ sessions })
+      })
+    }
+    const client = createProjectClient(baseClient)
+
+    await expect(client.listSessions()).resolves.toEqual({ sessions })
+    expect(baseClient.get).toHaveBeenCalledWith('/agent/sessions', { limit: 50 })
+  })
+
   it('controls project lifecycle and retention protection', async () => {
     const baseClient = {
       post: vi.fn().mockResolvedValue({
@@ -147,6 +161,21 @@ describe('project deletion client', () => {
     expect(baseClient.post).toHaveBeenCalledWith('/agent/search_sessions', {
       query: '计算器',
       limit: 5
+    })
+  })
+
+  it('stops a session with an explicit action body instead of an empty request', async () => {
+    const baseClient = {
+      post: vi.fn().mockResolvedValue({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ status: 'cancelled', session_id: 'sess-1' })
+      })
+    }
+    const client = createProjectClient(baseClient)
+
+    await expect(client.stopSession('sess-1')).resolves.toMatchObject({ status: 'cancelled' })
+    expect(baseClient.post).toHaveBeenCalledWith('/agent/session/sess-1/action', {
+      action: 'cancel'
     })
   })
 })

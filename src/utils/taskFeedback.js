@@ -4,6 +4,7 @@ export const TASK_FEEDBACK_STATUSES = Object.freeze([
   'queued',
   'running',
   'paused',
+  'degraded',
   'failed',
   'completed'
 ])
@@ -45,6 +46,7 @@ const STATUS_ALIASES = Object.freeze({
 
 const WORKFLOW_EVENT_STATUSES = Object.freeze({
   workflow_started: 'running',
+  heartbeat: 'running',
   node_started: 'running',
   node_completed: 'running',
   workflow_completed: 'completed',
@@ -55,12 +57,17 @@ const WORKFLOW_EVENT_STATUSES = Object.freeze({
 
 const WORKFLOW_EVENT_LABELS = Object.freeze({
   workflow_started: '工作流已启动',
+  heartbeat: '正在拆解需求',
   node_started: '执行工作流节点',
   node_completed: '工作流节点已完成',
   workflow_completed: '工作流已完成',
   workflow_error: '工作流执行失败',
   workflow_paused: '工作流已暂停',
   workflow_cancelled: '工作流已取消'
+})
+
+const WORKFLOW_STAGE_LABELS = Object.freeze({
+  decomposing: '正在拆解需求'
 })
 
 function asObject(value) {
@@ -135,7 +142,9 @@ function agentFeedback(input, context) {
     status: normalizeStatus(sourceStatus),
     // 完成事件会显式给出最终阶段；不能让后端残留的 validating phase 覆盖它。
     stage: input.stage || getPhaseLabel(phase) || input.step || context.stage || '',
-    progress: normalizeProgress(input.percentage ?? input.progress ?? context.progress),
+    // overall_progress 是跨阶段的整体进度，优先于阶段内的 percentage，
+    // 避免进度条在阶段切换时从 67% 退回 0%。
+    progress: normalizeProgress(input.overall_progress ?? input.percentage ?? input.progress ?? context.progress),
     elapsedMs: elapsedFrom(input, context),
     error: errorFrom(input, context),
     nextAction: nextActionFrom(input, context)
@@ -145,16 +154,37 @@ function agentFeedback(input, context) {
 function workflowFeedback(input, context) {
   const event = input.event ?? input.type
   const nodes = input.nodes ?? context.nodes
+  const degradedNode = Array.isArray(nodes)
+    ? nodes.find(node => node?.degraded || node?.result?.degraded)
+    : null
   let progress = input.percentage ?? input.progress ?? context.progress
+
+  // 分解阶段后端只发心跳保活，没有真实进度；保留不确定态，避免停在 0%。
+  if (event === 'heartbeat') progress = null
 
   if (progress === undefined && Array.isArray(nodes) && nodes.length > 0) {
     const finished = nodes.filter(node => ['completed', 'failed', 'skipped'].includes(node.status) || node.result).length
     progress = (finished / nodes.length) * 100
   }
 
+  const rawStage = input.stage || input.node_name || input.node?.name
+  // 搜索源全部不可用时节点仍算执行完成，但结果不可信；不能展示 100%/成功。
+  const degraded = Boolean(degradedNode) || Boolean(input.degraded)
+  if (degraded) progress = null
+
+  const terminalStatus = event === 'workflow_completed' && hasOwn(input, 'status')
+    ? normalizeStatus(input.status)
+    : null
+
   return {
-    status: WORKFLOW_EVENT_STATUSES[event] || normalizeStatus(input.status ?? context.status),
-    stage: input.stage || input.node_name || input.node?.name || WORKFLOW_EVENT_LABELS[event] || context.stage || '',
+    status: degraded
+      ? 'degraded'
+      : terminalStatus || WORKFLOW_EVENT_STATUSES[event] || normalizeStatus(input.status ?? context.status),
+    stage: degraded
+      ? '搜索服务不可用，已降级为无实时结果'
+      : terminalStatus && terminalStatus !== 'completed'
+        ? '工作流未完成：存在失败或跳过的节点'
+      : WORKFLOW_STAGE_LABELS[rawStage] || rawStage || WORKFLOW_EVENT_LABELS[event] || context.stage || '',
     progress: normalizeProgress(progress),
     elapsedMs: elapsedFrom(input, context),
     error: errorFrom(input, context),
@@ -244,8 +274,9 @@ export function mergeTaskFeedback(previous, domain, source = {}, context = {}) {
     (domain === 'image' && ['isGenerating', 'images', 'error'].some(key => hasOwn(input, key)))
   const hasStage = ['stage', 'step', 'phase', 'node_name'].some(key => hasOwn(input, key)) ||
     Boolean(input.node?.name) || (domain === 'workflow' && hasOwn(WORKFLOW_EVENT_LABELS, event))
-  const hasProgress = ['progress', 'percentage'].some(key => hasOwn(input, key)) ||
-    Array.isArray(input.nodes) || Array.isArray(context.nodes)
+  const hasProgress = ['progress', 'percentage', 'overall_progress'].some(key => hasOwn(input, key)) ||
+    Array.isArray(input.nodes) || Array.isArray(context.nodes) ||
+    (domain === 'workflow' && event === 'heartbeat')
   const hasError = ['error', 'errorMessage', 'error_message'].some(key => hasOwn(input, key))
   const hasNextAction = ['nextAction', 'next_action'].some(key => hasOwn(input, key))
 

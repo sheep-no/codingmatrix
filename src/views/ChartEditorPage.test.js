@@ -72,16 +72,16 @@ async function uploadJson(wrapper, name, data) {
   await vi.waitFor(() => expect(wrapper.findAll('.data-item')).toHaveLength(data.length ? 1 : 0))
 }
 
+async function addChart(wrapper) {
+  await wrapper.get('.toolbar-btn-primary').trigger('click')
+  await flushPromises()
+}
+
 async function uploadRaw(wrapper, name, bytes, type) {
   const input = wrapper.get('input[type="file"]')
   const file = new File([bytes], name, { type })
   Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
   await input.trigger('change')
-  await flushPromises()
-}
-
-async function addChart(wrapper) {
-  await wrapper.get('.toolbar-btn-primary').trigger('click')
   await flushPromises()
 }
 
@@ -277,12 +277,33 @@ describe('ChartEditorPage', () => {
     expect(restoredWrapper.findAll('.data-item')).toHaveLength(1)
     expect(restoredWrapper.findAll('.chart-preview-item')).toHaveLength(1)
     expect(restoredWrapper.get('.data-name').text()).toBe('sales.json')
-    expect(restoredWrapper.get('.data-meta').text()).toContain('需要重新选择文件')
+    expect(restoredWrapper.get('.data-meta').text()).toContain('刷新后需重新上传文件')
     expect(mocks.instances.at(-1).setOption).toHaveBeenCalled()
 
     await uploadJson(restoredWrapper, 'sales.json', [{ month: 'Jan', sales: 10 }])
-    await vi.waitFor(() => expect(restoredWrapper.get('.data-meta').text()).not.toContain('需要重新选择文件'))
+    await vi.waitFor(() => expect(restoredWrapper.get('.data-meta').text()).not.toContain('刷新后需重新上传文件'))
     expect(restoredWrapper.get('.data-meta').text()).toContain('1 行')
+  })
+
+  it('locks field configuration while the restored source needs a re-upload', async () => {
+    const firstWrapper = mount(ChartEditorPage)
+    await uploadJson(firstWrapper, 'sales.json', [{ month: 'Jan', sales: 10 }])
+    await addChart(firstWrapper)
+    firstWrapper.unmount()
+
+    const restoredWrapper = mount(ChartEditorPage)
+    await flushPromises()
+
+    expect(restoredWrapper.get('#chart-xAxis').attributes('disabled')).toBeDefined()
+    expect(restoredWrapper.get('#chart-yAxis').attributes('disabled')).toBeDefined()
+    expect(restoredWrapper.get('#chart-aggregate').attributes('disabled')).toBeDefined()
+    expect(restoredWrapper.get('.toolbar-btn-primary').attributes('disabled')).toBeDefined()
+    expect(restoredWrapper.get('.field-relink-hint').text()).toContain('刷新后需重新上传原始文件')
+    expect(restoredWrapper.get('.status-text').text()).toContain('数据文件已失效')
+
+    const callsBefore = mocks.instances.at(-1).setOption.mock.calls.length
+    await restoredWrapper.get('#chart-xAxis').setValue('Jan')
+    expect(mocks.instances.at(-1).setOption.mock.calls.length).toBe(callsBefore)
   })
 
   it('ignores drafts after the two-day expiration window', async () => {
@@ -380,7 +401,7 @@ describe('ChartEditorPage', () => {
     await input.trigger('change')
     await vi.waitFor(() => expect(wrapper.findAll('.data-item')).toHaveLength(1))
 
-    expect(wrapper.get('.data-meta').text()).toContain('需要重新选择文件')
+    expect(wrapper.get('.data-meta').text()).toContain('刷新后需重新上传文件')
     expect(wrapper.get('.chart-preview-title').text()).toBe('导入的图表')
   })
 

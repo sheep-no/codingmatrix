@@ -374,12 +374,15 @@
     } else if (data.event === 'node_completed') {
       const node = workflowGraph.value?.nodes.find(n => n.id === data.node_id)
       if (node) {
-        node.status = data.success ? 'completed' : 'failed'
+        node.status = data.skipped ? 'skipped' : (data.success ? 'completed' : 'failed')
+        node.degraded = Boolean(data.degraded)
         if (data.data) node.result = data.data
         if (data.error) node.error = data.error
+        if (data.duration_seconds !== undefined) node.duration_seconds = data.duration_seconds
+        if (data.reason) node.reason = data.reason
       }
     } else if (data.event === 'workflow_completed') {
-      workflowStatus.value = 'completed'
+      workflowStatus.value = data.status === 'completed' ? 'completed' : 'error'
       if (data.session_id) {
         sessionId.value = data.session_id
       }
@@ -389,8 +392,19 @@
       ElMessage.error('工作流执行失败：' + (data.message || data.error))
       workflowStatus.value = 'error'
     }
+    const completionRate = Number(data.summary?.completion_rate)
+    const completionProgress = Number.isFinite(completionRate)
+      ? Math.round(completionRate * 100)
+      : (data.status === 'completed' ? 100 : 0)
     const feedbackEvent = data.event === 'workflow_completed'
-      ? { ...data, progress: 100, nextAction: '查看结果或导出工作流' }
+      ? {
+          ...data,
+          status: data.status || 'completed',
+          progress: completionProgress,
+          nextAction: data.status === 'completed'
+            ? '查看结果或导出工作流'
+            : '查看失败或跳过的节点后重试'
+        }
       : data.event === 'workflow_error'
         ? { ...data, error: data.message || data.error, nextAction: '检查输入后重新执行' }
         : data

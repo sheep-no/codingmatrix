@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useApiKeyStore } from '@/stores/apikey'
+import { sanitizeAgentLabel } from '@/stores/agentSession'
 import { getPhaseLabel } from '@/constants/agentPhases'
 import { createStreamUpdateBatcher } from '@/utils/streamUpdateBatcher'
 import { createSseParser } from '@/utils/sseParser'
@@ -34,6 +35,14 @@ export function normalizeEventTimestamp(ts) {
   return numeric < 1e12 ? numeric * 1000 : numeric
 }
 
+function formatFileSize(bytes) {
+  if (bytes == null || Number.isNaN(Number(bytes))) return ''
+  const value = Number(bytes)
+  if (value < 1024) return `${value} B`
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
+  return `${(value / 1024 / 1024).toFixed(1)} MB`
+}
+
 export function markThinkingStreamEnded(messages, { agent, phase } = {}) {
   if (!Array.isArray(messages)) return messages
   for (const message of messages) {
@@ -54,6 +63,11 @@ export function resolveIncrementalStreamOptions(hasExistingFiles, currentProject
     is_resume: false,
     project_path: currentProjectPath,
   }
+}
+
+export function resolveResumeStreamOptions(sessionId) {
+  if (!sessionId) return null
+  return { is_resume: true, session_id: sessionId }
 }
 
 export function parseAgentSettings(raw) {
@@ -85,7 +99,7 @@ export function useAgentStreaming(projectApi, workspace, files, generation, sess
   // 注意：workspace 和 files 是 reactive() 对象，ref 属性会被自动解包
   // 不能解构后使用 .value，必须通过对象访问（如 workspace.currentAgent）
   const { addLog, addDetail } = workspace
-  const { ensureStage, updateStageStatus, addThinkingToStage } = generation
+  const { ensureStage, updateStageStatus, addThinkingToStage, recordBackendProgress } = generation
 
   // 获取 API Key Store
   const apiKeyStore = useApiKeyStore()
@@ -135,19 +149,19 @@ export function useAgentStreaming(projectApi, workspace, files, generation, sess
 
   const handleSseMessage = (data) => {
     if (activeStreamSessionId && session.currentSessionId !== activeStreamSessionId) return
-    taskFeedback?.update(data, {
-      currentPhase: generation.currentPhase,
-      progress: generation.getOverallProgress(),
-      hasFailedStage: generation.workflowStages.some(stage => stage.status === 'failed'),
-      hasGeneratedFiles: files.generatedFiles.length > 0
-    })
     const innerData = data.data || data
+    if (innerData.overall_percentage != null && typeof recordBackendProgress === 'function') {
+      recordBackendProgress(innerData.overall_percentage)
+    }
     if (innerData.phase) {
       const stageId = innerData.phase
       const stageName = getPhaseLabel(innerData.phase)
       const progress = innerData.percentage || 0
       ensureStage(stageId, stageName)
-      if (data.type === 'progress' && progress > 0 && progress < 100) {
+      generation.currentPhase = stageId
+      if (data.type === 'progress') {
+        // 阶段刚开始时 percentage 可能为 0；仍需把它标成运行中，
+        // 否则「分析需求」会长时间停在 pending/0%。
         updateStageStatus(stageId, 'running', progress)
       } else if (data.type === 'done' || progress === 100) {
         updateStageStatus(stageId, 'completed', 100)
@@ -155,6 +169,16 @@ export function useAgentStreaming(projectApi, workspace, files, generation, sess
         updateStageStatus(stageId, 'failed', progress)
       }
     }
+    // 阶段更新之后再取整体进度，确保面板与进度条使用同一份单调进度。
+    taskFeedback?.update(
+      { ...data, overall_progress: generation.getOverallProgress() },
+      {
+        currentPhase: generation.currentPhase,
+        progress: generation.getOverallProgress(),
+        hasFailedStage: generation.workflowStages.some(stage => stage.status === 'failed'),
+        hasGeneratedFiles: files.generatedFiles.length > 0
+      }
+    )
 
     switch (data.type) {
       case 'file':
@@ -237,15 +261,15 @@ export function useAgentStreaming(projectApi, workspace, files, generation, sess
         break
       }
       case 'model_info': {
-        workspace.currentAgent = data.agent
+        const agentLabel = sanitizeAgentLabel(data.agent)
+        workspace.currentAgent = agentLabel
         workspace.currentModel = data.model
-        generation.currentAgent = data.agent
+        generation.currentAgent = agentLabel
         generation.currentModel = data.model
-        addLog('info', `使用模型: ${data.model} (${data.agent})`)
-        addDetail('模型分配', `${data.agent} → ${data.model}`)
-        // 兼容后端可能的命名变体（_report_model_info 当前传 str(engineer)，
-        // 真实意图应当是 frontend/backend/architect/reviewer/fallback）
-        const assignmentKey = normalizeAgentRole(data.agent)
+        addLog('info', `使用模型: ${data.model} (${agentLabel})`)
+        addDetail('模型分配', `${agentLabel} → ${data.model}`)
+        // 兼容后端可能的中文角色名与英文别名，统一映射到分配键。
+        const assignmentKey = normalizeAgentRole(agentLabel)
         if (generation.modelAssignments[assignmentKey]) {
           generation.modelAssignments[assignmentKey].model = data.model
           generation.modelAssignments[assignmentKey].calls++
@@ -302,16 +326,33 @@ export function useAgentStreaming(projectApi, workspace, files, generation, sess
       case 'validation_results': {
         const issues = data.issues || []
         const passed = data.passed || false
-        addLog(passed ? 'success' : 'warning', `验证${passed ? '通过' : '失败'}: ${issues.length} 个问题`)
+        const staticPassed = data.static_passed ?? data.staticPassed
+        const status = data.status || null
+        const runtimeVerified = data.runtime_verified !== false
+        const staticOnly = staticPassed === true && !passed
+        const passLabel = staticOnly
+          ? '静态校验通过（测试未运行）'
+          : runtimeVerified
+            ? '验证通过'
+            : '静态校验通过（运行时验证交由本地执行）'
+        addLog(
+          passed ? 'success' : 'warning',
+          `${passed || staticOnly ? passLabel : '验证失败'}: ${issues.length} 个问题`
+        )
         if (data.checks) {
           data.checks.forEach(check => {
-            addDetail(check.passed ? '验证通过' : '验证失败', check.name + (check.message ? `: ${check.message}` : ''))
+            const label = check.status === 'skipped' ? '未运行' : (check.passed ? '验证通过' : '验证失败')
+            addDetail(label, check.name + (check.message ? `: ${check.message}` : ''))
           })
         }
         workspace.validationResults = {
           passed,
+          staticPassed,
+          status,
           issues,
-          checks: data.checks || []
+          checks: data.checks || [],
+          runtimeVerified,
+          validationPending: data.validation_pending === true,
         }
         break
       }
@@ -436,22 +477,93 @@ export function useAgentStreaming(projectApi, workspace, files, generation, sess
         break
       }
       case 'react_generating': {
-        workspace.currentAgent = data.agent || workspace.currentAgent
+        workspace.currentAgent = sanitizeAgentLabel(data.agent) || workspace.currentAgent
         if (data.model) workspace.currentModel = data.model
         break
       }
-      case 'done':
+      case 'done': {
         thinkingBatcher.flush()
         markThinkingStreamEnded(workspace.thinkingMessages)
-        taskFeedback?.complete({ ...data, stage: getPhaseLabel('generation_complete'), progress: 100, nextAction: '预览或下载生成文件' })
-        addLog('success', '项目生成完成')
+        const doneData = data.data || data
+        let validation = workspace.validationResults
+        const doneValidation = doneData.validation || {}
+        // 验证事件可能因断线丢失；done 内仍带最终验证结论时补一份快照，
+        // 避免工作区退回只剩「已完成」而看不到验证结果。
+        if (!validation && doneValidation && Object.keys(doneValidation).length > 0) {
+          validation = {
+            passed: doneValidation.passed ?? doneValidation.is_valid === true,
+            staticPassed: doneValidation.static_valid ?? doneValidation.is_valid,
+            status: doneValidation.status || null,
+            issues: doneValidation.issues || [],
+            checks: doneValidation.checks || [],
+            runtimeVerified: doneValidation.runtime_verified,
+          }
+          workspace.validationResults = validation
+        }
+        const runtimePending = (
+          (Boolean(validation) && validation.passed !== true && validation.staticPassed === true)
+          || validation?.validationPending === true
+          || doneData.validation_pending === true
+          || doneValidation.status === 'partial'
+        )
+        // 只有静态校验显式失败，或没有「待运行时验证」信号时才算失败；
+        // status=partial 且未带 static_passed 时属于等待本地测试。
+        const staticFailed = (
+          Boolean(validation)
+          && validation.passed !== true
+          && validation.staticPassed !== true
+          && !(runtimePending && validation.staticPassed !== false)
+        )
+        const generationFailed = doneData.success === false
+        if (staticFailed) {
+          const firstIssue = validation?.issues?.[0]
+          const issueText = typeof firstIssue === 'string' ? firstIssue : (firstIssue?.message || '')
+          const message = doneData.error_message
+            || (issueText ? `项目验证未通过: ${issueText}` : '项目验证未通过，请检查生成结果')
+          taskFeedback?.fail(message, { ...data, stage: getPhaseLabel('generation_complete'), progress: 100, nextAction: '根据验证问题修复后重试' })
+          addLog('error', message)
+        } else if (runtimePending) {
+          const message = '项目生成完成，静态校验通过；运行时测试未执行'
+          taskFeedback?.complete({
+            ...data,
+            stage: message,
+            progress: 100,
+            nextAction: '在本地执行测试后再预览或下载'
+          })
+          addLog('warning', message)
+        } else if (generationFailed) {
+          const message = doneData.error_message || '项目生成失败，请检查生成结果'
+          taskFeedback?.fail(message, { ...data, stage: getPhaseLabel('generation_complete'), progress: 100, nextAction: '根据错误信息修复后重试' })
+          addLog('error', message)
+        } else {
+          taskFeedback?.complete({ ...data, stage: getPhaseLabel('generation_complete'), progress: 100, nextAction: '预览或下载生成文件' })
+          addLog('success', '项目生成完成')
+        }
         generation.workflowStages.forEach(stage => {
           if (stage.status !== 'failed') updateStageStatus(stage.id, 'completed', 100)
         })
         if (session.currentSessionId) {
-          const doneData = data.data || data
           const dirName = doneData.project_path || doneData.output_dir || session.currentSessionId
           workspace.currentProjectPath = dirName
+        }
+        // done 的 files 是磁盘真实产物（含完整性修复、requirements/README）。
+        // 把它们补进文件列表，避免「项目文件」数量与生成结果不一致。
+        if (Array.isArray(doneData.files) && doneData.files.length && Array.isArray(files.generatedFiles)) {
+          const known = new Set(files.generatedFiles.map(item => item.path))
+          doneData.files.forEach(file => {
+            if (!file?.path || known.has(file.path)) return
+            known.add(file.path)
+            files.generatedFiles.push({
+              path: file.path,
+              content: file.content || '',
+              fileSize: file.size,
+              fileSizeHuman: formatFileSize(file.size),
+              lineCount: file.line_count,
+              description: file.description || '',
+              operation: 'create',
+              timestamp: Date.now(),
+            })
+          })
         }
         if (data.data?.performance) {
           workspace.performanceMetrics = data.data.performance
@@ -460,6 +572,7 @@ export function useAgentStreaming(projectApi, workspace, files, generation, sess
           workspace.costData = data.data.cost
         }
         break
+      }
       default:
         // 静默忽略未知消息类型，避免控制台噪音
         break
@@ -591,9 +704,17 @@ export function useAgentStreaming(projectApi, workspace, files, generation, sess
       ElMessage.warning('当前会话正在生成中')
       return
     }
-    // 检查是否有 SiliconFlow API Key 或动态供应商
+    // 冷启动时本地缓存可能为空，先向后端同步一次 Key 列表再判定，
+    // 否则 /agent 首屏会误判为「未配置」并静默吞掉发送操作。
+    if (!apiKeyStore.hasSiliconflowKey && !apiKeyStore.hasGlmKey && !selectedProviderModel) {
+      await apiKeyStore.ensureKeysLoaded?.()
+    }
     if (!apiKeyStore.hasSiliconflowKey && !apiKeyStore.hasGlmKey && !selectedProviderModel) {
       ElMessage.warning('请先配置硅基流动或智谱 GLM 的 API Key/接口密钥，或选择自定义供应商模型')
+      taskFeedback?.fail('尚未检测到可用的 API Key', {
+        stage: '等待配置 API Key',
+        nextAction: '前往 API Key 管理完成配置后重新发送'
+      })
       return
     }
 
@@ -611,7 +732,10 @@ export function useAgentStreaming(projectApi, workspace, files, generation, sess
     }
     workspace.logs = []
     workspace.toolEvents = []
+    workspace.validationResults = null
     workspace.pipelineMode = null
+    // 新一轮生成从空阶段重新累计；续连（resumeStream）则保留原进度。
+    generation.resetStages()
     generation.isGenerating = true
     taskFeedback?.start({ stage: isIncremental ? '准备增量更新' : '准备生成项目', progress: 0 })
     addLog('info', `开始${mode}...`)
@@ -682,7 +806,70 @@ export function useAgentStreaming(projectApi, workspace, files, generation, sess
     }
   }
 
+  const resumeStream = async () => {
+    if (generation.isGenerating) {
+      ElMessage.warning('当前会话正在生成中')
+      return false
+    }
+    const resumeOptions = resolveResumeStreamOptions(session.currentSessionId)
+    if (!resumeOptions) {
+      ElMessage.warning('没有可重新连接的会话')
+      return false
+    }
+    // 续连只是重新订阅仍在运行的任务流，不触发新的模型调用，因此无需校验 Key。
+    const requirement = session.projectPrompt || '继续生成项目'
+    generation.isGenerating = true
+    taskFeedback?.start({ stage: '正在重新连接', progress: generation.getOverallProgress() })
+    addLog('info', '正在重新连接到上次的任务...')
+    activeStreamSessionId = resumeOptions.session_id
+    try {
+      // 续连只走恢复通道：不要携带 incremental/project_path，
+      // 否则后端会在恢复前按增量参数重新校验项目路径。
+      const params = {
+        requirement,
+        session_id: resumeOptions.session_id,
+        is_resume: true,
+      }
+      const response = await projectApi.generateProjectStream(params)
+      taskFeedback?.markConnected()
+      const terminalEvent = await processSseResponse(response)
+      if (!terminalEvent) {
+        taskFeedback?.markDisconnected('重新连接后事件流再次中断，当前内容已保留')
+        addLog('warning', '重新连接后事件流再次中断')
+        return false
+      }
+      return true
+    } catch (error) {
+      if (error.code === 409) {
+        const stillConnected = /订阅连接/.test(error.message || '')
+        if (stillConnected) {
+          // 旧连接尚未被后端判定断开，稍后重试即可，继续保留重连入口。
+          taskFeedback?.markDisconnected('旧连接尚未断开，请稍后再次重连')
+          addLog('warning', '旧连接尚未断开，请稍后再次重连')
+        } else {
+          taskFeedback?.fail('任务已结束或当前进程不可重连', {
+            stage: '无法重新连接',
+            nextAction: '重新生成以创建新任务'
+          })
+          addLog('warning', '任务已结束或当前进程不可重连')
+        }
+      } else if (error.name === 'TypeError' || error.name === 'NetworkError') {
+        taskFeedback?.markDisconnected('网络连接中断，当前消息和文件已保留')
+      } else {
+        taskFeedback?.fail(error, { stage: '重新连接失败', nextAction: '检查配置后重新生成' })
+        addLog('error', `重新连接失败：${error.message}`)
+      }
+      return false
+    } finally {
+      thinkingBatcher.flush()
+      if (activeStreamSessionId === resumeOptions.session_id) {
+        activeStreamSessionId = null
+        generation.isGenerating = false
+      }
+    }
+  }
+
   return reactive({
-    handleSseMessage, processSseResponse, streamGenerate
+    handleSseMessage, processSseResponse, streamGenerate, resumeStream
   })
 }

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import AgentSidebar from './AgentSidebar.vue'
 
 const baseProps = {
-  sessions: [{ id: 'session-1', mode: 'create', filesCount: 2, timestamp: Date.now() }],
+  sessions: [{ id: 'session-1', mode: 'history', prompt: '生成一个登录页面', filesCount: 2, timestamp: Date.now() }],
   sessionId: '',
   hasFiles: true,
   fileCount: 1,
@@ -22,6 +22,7 @@ describe('AgentSidebar accessibility', () => {
     expect(wrapper.find('.file-item').element.tagName).toBe('BUTTON')
     expect(wrapper.find('.workbench-nav').exists()).toBe(false)
     expect(wrapper.find('.session-lifecycle').exists()).toBe(false)
+    expect(wrapper.find('.session-mode').text()).toBe('生成一个登录页面')
 
     await wrapper.find('.session-delete').trigger('click')
     expect(wrapper.emitted('delete-session')).toEqual([['session-1']])

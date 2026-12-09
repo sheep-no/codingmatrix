@@ -322,12 +322,12 @@
         <span class="section-title">验证结果</span>
       </div>
       <div class="section-body">
-        <div class="validation-status" :class="validationResults.passed ? 'passed' : 'failed'">
-          {{ validationResults.passed ? '全部通过' : '存在问题' }}
+        <div class="validation-status" :class="validationStatusClass">
+          {{ validationStatusText }}
         </div>
         <div v-if="validationResults.checks && validationResults.checks.length > 0" class="checks-list">
-          <div v-for="(check, idx) in validationResults.checks" :key="idx" class="check-item" :class="check.passed ? 'check-passed' : 'check-failed'">
-            <span class="check-icon">{{ check.passed ? '✓' : '✗' }}</span>
+          <div v-for="(check, idx) in validationResults.checks" :key="idx" class="check-item" :class="checkClass(check)">
+            <span class="check-icon">{{ checkIcon(check) }}</span>
             <span class="check-name">{{ check.name }}</span>
             <span v-if="check.message" class="check-message">{{ check.message }}</span>
           </div>
@@ -1117,6 +1117,7 @@ watch(
   margin-bottom: 8px;
 }
 .validation-status.passed { background: color-mix(in srgb, var(--success), transparent 90%); color: var(--success); }
+.validation-status.partial { background: color-mix(in srgb, var(--warning, #d97706), transparent 90%); color: var(--warning, #d97706); }
 .validation-status.failed { background: color-mix(in srgb, var(--danger), transparent 90%); color: var(--danger); }
 .checks-list {
   display: flex;
@@ -1133,9 +1134,11 @@ watch(
 }
 .check-passed { background: color-mix(in srgb, var(--success), transparent 95%); }
 .check-failed { background: color-mix(in srgb, var(--danger), transparent 95%); }
+.check-skipped { background: color-mix(in srgb, var(--text-tertiary), transparent 92%); }
 .check-icon { font-size: 12px; font-weight: 600; }
 .check-passed .check-icon { color: var(--success); }
 .check-failed .check-icon { color: var(--danger); }
+.check-skipped .check-icon { color: var(--text-tertiary); }
 .check-name { color: var(--text-primary); }
 .check-message { color: var(--text-tertiary); font-size: 12px; }
 .issues-summary { margin-top: 8px; font-size: 12px; color: var(--danger); text-align: center; }

@@ -3,10 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const apiMock = vi.hoisted(() => ({
   listSkills: vi.fn(),
+  listWorkspaceSkills: vi.fn(),
   uploadSkill: vi.fn(),
   deleteSkill: vi.fn(),
   listAgentHostSessions: vi.fn(),
   listKnowledgeDocs: vi.fn(),
+  uploadKnowledge: vi.fn(),
+  deleteKnowledgeDoc: vi.fn(),
+  retryKnowledgeDoc: vi.fn(),
+  aicloud: { searchKnowledge: vi.fn() },
   analyzeImage: vi.fn(),
   executeCode: vi.fn()
 }))
@@ -16,6 +21,9 @@ const userState = vi.hoisted(() => ({ admin: true }))
 vi.mock('@/utils/api/index', () => ({ api: apiMock }))
 vi.mock('@/stores/user', () => ({
   useUserStore: () => ({ get isAdmin() { return userState.admin } })
+}))
+vi.mock('@/stores/apikey', () => ({
+  useApiKeyStore: () => ({ siliconflowKey: { token: 'user-token' } })
 }))
 
 import CapabilityCenter from './CapabilityCenter.vue'
@@ -39,9 +47,12 @@ describe('CapabilityCenter', () => {
     vi.clearAllMocks()
     userState.admin = true
     apiMock.listSkills.mockResolvedValue([])
+    apiMock.listWorkspaceSkills.mockResolvedValue([])
     apiMock.listAgentHostSessions.mockResolvedValue([])
     apiMock.listKnowledgeDocs.mockResolvedValue([])
     apiMock.deleteSkill.mockResolvedValue(undefined)
+    apiMock.deleteKnowledgeDoc.mockResolvedValue({ success: true })
+    apiMock.retryKnowledgeDoc.mockResolvedValue({ status: 'success', chunk_count: 1 })
   })
 
   it('shows an upgrade hint for admin-only tabs without calling admin endpoints', async () => {
@@ -75,7 +86,7 @@ describe('CapabilityCenter', () => {
     expect(apiMock.listSkills).not.toHaveBeenCalled()
     await openTab(wrapper, 'Skills/技能')
     expect(apiMock.listSkills).toHaveBeenCalledOnce()
-    expect(wrapper.text()).toContain('暂无 Skills/技能')
+    expect(wrapper.text()).toContain('暂无自定义 Skills/技能')
 
     await openTab(wrapper, '视觉工具')
     await openTab(wrapper, 'Skills/技能')
@@ -99,15 +110,23 @@ describe('CapabilityCenter', () => {
 
   it('requires confirmation before deleting a skill', async () => {
     apiMock.listSkills.mockResolvedValue([{ name: 'review', category: 'workflow' }])
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
     const wrapper = mountCapabilityCenter()
 
     await openTab(wrapper, 'Skills/技能')
     const deleteButton = wrapper.findAll('button').find(button => button.text() === '删除')
     await deleteButton.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.confirm-dialog').text()).toContain('确认删除 Skill「review」')
+
+    const cancel = wrapper.findAll('.confirm-dialog button').find(button => button.text() === '取消')
+    await cancel.trigger('click')
+    await flushPromises()
     expect(apiMock.deleteSkill).not.toHaveBeenCalled()
 
     await deleteButton.trigger('click')
+    await flushPromises()
+    const confirm = wrapper.findAll('.confirm-dialog button').find(button => button.text() === '确定')
+    await confirm.trigger('click')
     await flushPromises()
     expect(apiMock.deleteSkill).toHaveBeenCalledWith('review')
     expect(apiMock.listSkills).toHaveBeenCalledTimes(2)
@@ -241,6 +260,12 @@ describe('CapabilityCenter', () => {
     expect(wrapper.get('.drop-zone').text()).toContain('layout.png')
     await wrapper.get('.actions button').trigger('click')
     expect(apiMock.analyzeImage).toHaveBeenCalledOnce()
+    expect(apiMock.analyzeImage).toHaveBeenCalledWith(
+      file,
+      '请详细描述这张图片的内容',
+      undefined,
+      'user-token'
+    )
     expect(wrapper.findAll('.actions button').every(button => button.element.disabled)).toBe(true)
     finish({ description: '图片处理完成' })
     await flushPromises()

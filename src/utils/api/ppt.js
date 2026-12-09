@@ -21,10 +21,12 @@ import { consumeJsonStream } from '../streamParser'
 export function createPptClient(client) {
   return {
     async createOutline(payload, { onEvent, signal } = {}) {
+      // 大纲生成优先使用一次性 JSON 响应：部分模型的 SSE 会在首个增量后长时间阻塞，
+      // 页面只能一直停在「正在生成大纲」，而同样的请求用 JSON 可以在数秒内完成。
       const response = await client.request('/pptx/outlines', {
         method: 'POST',
         body: JSON.stringify(payload),
-        headers: { Accept: 'text/event-stream' },
+        headers: { Accept: 'application/json' },
         signal,
       })
       if (!response.ok) {
@@ -55,7 +57,8 @@ export function createPptClient(client) {
     },
 
     async getOutline(outlineId, version) {
-      const response = await client.get(`/pptx/outlines/${outlineId}?version=${version}`)
+      const suffix = version ? `?version=${version}` : ''
+      const response = await client.get(`/pptx/outlines/${outlineId}${suffix}`)
       if (response.ok) return await response.json()
       throw new Error('加载对应版本的大纲失败')
     },
@@ -101,7 +104,7 @@ export function createPptClient(client) {
     },
 
     async regenerateOutlineSlide(outlineId, slideId, qualityMode, slide, outlineVersion, options = {}) {
-      const response = await client.post(`/pptx/outlines/${outlineId}/slides/${slideId}/regenerate`, {
+      const payload = {
         quality_mode: qualityMode,
         slide,
         outline_version: outlineVersion,
@@ -109,7 +112,9 @@ export function createPptClient(client) {
         auto_images: options.auto_images !== false,
         enable_animation: options.enable_animation !== false,
         api_key_token: options.api_key_token || null,
-      })
+      }
+      if (options.instruction) payload.instruction = options.instruction
+      const response = await client.post(`/pptx/outlines/${outlineId}/slides/${slideId}/regenerate`, payload)
       if (response.ok) return await response.json()
       const error = await response.json()
       const failure = new Error(error.message || (typeof error.detail === 'string' ? error.detail : '页面修改失败'))
@@ -133,8 +138,8 @@ export function createPptClient(client) {
       if (response.ok) {
         return await response.json()
       } else {
-        const error = await response.json()
-        throw new Error(error.detail || 'Create task failed')
+        const error = await response.json().catch(() => ({}))
+        throw new Error(error.message || error.detail || '创建 PPT 任务失败')
       }
     },
 
@@ -180,7 +185,12 @@ export function createPptClient(client) {
       const response = await client.get(`/pptx/download/${pptId}/pdf`)
       if (response.ok) return await response.blob()
       const error = await response.json().catch(() => ({}))
-      throw new Error(error.detail || 'PDF 下载失败')
+      const message = error.detail
+        || error.message
+        || (response.status === 501 ? '当前服务未安装 PDF 转换组件，请改用 PPTX 下载' : 'PDF 下载失败')
+      const failure = new Error(message)
+      failure.status = response.status
+      throw failure
     },
 
     async cancelPptTask(taskId) {
@@ -218,17 +228,20 @@ export function createPptClient(client) {
           return await response.json()
         }
         const error = await response.json()
-        throw new Error(error.detail || 'Modify failed')
+        throw new Error(error.message || error.detail || 'Modify failed')
       } catch (error) {
         throw new Error(error.message || 'Modify failed', { cause: error })
       }
     },
 
-    async analyzePpt(taskId, slideNumber = null) {
+    async analyzePpt(taskId, slideNumber = null, { startSlide = null, maxSlides = null } = {}) {
       try {
-        const url = slideNumber
-          ? `/pptx/${taskId}/analyze?slide_number=${slideNumber}`
-          : `/pptx/${taskId}/analyze`
+        const params = new URLSearchParams()
+        if (slideNumber) params.set('slide_number', slideNumber)
+        if (!slideNumber && startSlide) params.set('start_slide', startSlide)
+        if (!slideNumber && maxSlides) params.set('max_slides', maxSlides)
+        const query = params.toString()
+        const url = `/pptx/${taskId}/analyze${query ? `?${query}` : ''}`
         const response = await client.get(url)
         if (response.ok) {
           return await response.json()
@@ -274,6 +287,15 @@ export function createPptClient(client) {
       }
       const error = await response.json().catch(() => ({}))
       throw new Error(error.detail || '删除历史失败')
+    },
+
+    async restoreHistory(trashId) {
+      const response = await client.post(`/pptx/history/restore/${trashId}`)
+      if (response.ok) {
+        return await response.json()
+      }
+      const error = await response.json().catch(() => ({}))
+      throw new Error(error.detail || '撤销删除失败')
     },
 
     async getStats() {

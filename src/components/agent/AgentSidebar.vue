@@ -17,13 +17,13 @@
           role="button"
           tabindex="0"
           :aria-current="sessionId === session.id ? 'true' : undefined"
-          :aria-label="`切换到${getModeLabel(session.mode)}会话`"
+          :aria-label="`切换到会话：${sessionTitle(session)}`"
           @click="$emit('switch-session', session.id)"
           @keydown.enter="$emit('switch-session', session.id)"
           @keydown.space.prevent="$emit('switch-session', session.id)"
         >
           <div class="session-info">
-            <span class="session-mode">{{ getModeLabel(session.mode) }}</span>
+            <span class="session-mode" :title="sessionTitle(session)">{{ sessionTitle(session) }}</span>
             <span class="session-meta">{{ session.filesCount }} 文件</span>
           </div>
           <div class="session-time">{{ formatTime(session.timestamp) }}</div>
@@ -175,7 +175,16 @@ const flatTreeItems = computed(() => {
 })
 
 function getModeLabel(mode) {
-  return mode === 'create' ? '新建' : mode === 'modify' ? '修改' : '调试'
+  if (mode === 'create') return '新建'
+  if (mode === 'modify') return '修改'
+  if (mode === 'history') return '历史'
+  return '调试'
+}
+
+function sessionTitle(session) {
+  const text = String(session?.prompt || session?.requirement || '').trim()
+  if (!text) return getModeLabel(session?.mode)
+  return text.length > 32 ? `${text.slice(0, 32)}...` : text
 }
 
 function formatTime(timestamp) {

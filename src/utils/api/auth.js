@@ -2,7 +2,7 @@
  * API 认证模块
  */
 import { encryptLoginData } from '../encryption'
-import { getCsrfToken } from '../csrf'
+import { fetchCsrfToken, getCsrfToken } from '../csrf'
 import { apiUrl, getValidToken } from './base'
 
 export function createAuthClient(client) {
@@ -42,6 +42,8 @@ export function createAuthClient(client) {
 
       if (response.ok) {
         const data = await response.json()
+        // 登录会轮换 CSRF Cookie，立即换取新 token，避免后续写请求使用旧值。
+        await fetchCsrfToken({ force: true })
         return data
       } else {
         const error = await response.json().catch(() => ({}))

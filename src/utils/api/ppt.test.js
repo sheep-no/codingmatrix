@@ -22,7 +22,7 @@ describe('outline generation options', () => {
     const result = await createPptClient({ request }).createOutline({ topic: '增长' }, { onEvent: event => events.push(event) })
     expect(request).toHaveBeenCalledWith('/pptx/outlines', expect.objectContaining({
       method: 'POST',
-      headers: { Accept: 'text/event-stream' },
+      headers: { Accept: 'application/json' },
     }))
     expect(events.map(event => event.type)).toEqual(['stage', 'slide', 'done'])
     expect(result).toEqual(draft)
@@ -68,6 +68,15 @@ describe('outline generation options', () => {
       .rejects.toMatchObject({ message: '修改已保存，导出失败', savedVersion: 3 })
   })
 
+  it('forwards an edit instruction next to the slide payload', async () => {
+    const post = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ task_id: 'new-task' }) })
+    await createPptClient({ post }).regenerateOutlineSlide('outline', 'slide-2', 'refined', {}, 2, {
+      instruction: '把本页标题改成「新标题」',
+    })
+    expect(post.mock.calls[0][1].instruction).toBe('把本页标题改成「新标题」')
+    expect(post.mock.calls[0][1].slide).toEqual({})
+  })
+
   it('preserves explicitly disabled options and the selected output', async () => {
     const post = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ task_id: 'task' }) })
     await createPptClient({ post }).generateFromOutline('outline', 'refined', 3, {
@@ -82,5 +91,28 @@ describe('outline generation options', () => {
   it('throws when history listing fails', async () => {
     const get = vi.fn().mockResolvedValue({ ok: false, json: async () => ({ detail: '未授权' }) })
     await expect(createPptClient({ get }).getHistory()).rejects.toThrow('未授权')
+  })
+
+  it('explains how to proceed when PDF conversion is unavailable', async () => {
+    const get = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 501,
+      json: async () => ({ detail: 'PDF 导出需要安装 LibreOffice' }),
+    })
+    await expect(createPptClient({ get }).downloadPDF('task-1')).rejects.toMatchObject({
+      message: 'PDF 导出需要安装 LibreOffice',
+      status: 501,
+    })
+  })
+})
+
+describe('visual modify errors', () => {
+  it('surfaces the backend error envelope message', async () => {
+    const post = vi.fn().mockResolvedValue({
+      ok: false,
+      json: async () => ({ code: 'INTERNAL_ERROR', message: '修改失败，请稍后重试' }),
+    })
+    await expect(createPptClient({ post }).modifyPpt('task', '改标题'))
+      .rejects.toThrow('修改失败，请稍后重试')
   })
 })

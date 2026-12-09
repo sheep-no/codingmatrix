@@ -60,7 +60,7 @@ export function createAdminClient(client) {
 
     async resetUserPassword(userId, newPassword) {
       const response = await client.post(`/api/v2/Controller/${userId}/reset-password`, {
-        password: newPassword
+        new_password: newPassword
       })
       if (response.ok) {
         return await response.json()

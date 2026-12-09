@@ -587,11 +587,18 @@
     if (file) setFile(file)
   }
 
+  // 冷启动时本地缓存可能为空，先向后端同步一次 Key 列表再判定
+  async function ensureImageKey() {
+    if (apiKeyStore.hasSiliconflowKey) return true
+    await apiKeyStore.ensureKeysLoaded?.()
+    return apiKeyStore.hasSiliconflowKey
+  }
+
   async function handleGenerate() {
     if (!canGenerate.value || isGenerating.value) return
     
     // 检查 API Key 配置
-    if (!apiKeyStore.hasSiliconflowKey) {
+    if (!(await ensureImageKey())) {
       error.value = '请先配置 API Key/接口密钥后再使用'
       taskFeedback.fail(error.value, { stage: mode.value === 'img2img' ? '图生图' : '文生图', nextAction: '配置 API Key/接口密钥后重新生成' })
       return
@@ -614,9 +621,10 @@
     abortController = new AbortController()
 
     try {
+      let data
       if (mode.value === 'text2img') {
-        const [w, h] = resolution.value.split('x').map(Number)
-        const data = await api.kolors.textToImage(prompt.value.trim(), {
+        const [w, h] = requestResolution.split('x').map(Number)
+        data = await api.kolors.textToImage(prompt.value.trim(), {
           style: style.value,
           width: w,
           height: h,
@@ -624,14 +632,6 @@
           cfg_scale: cfgScale.value,
           seed: requestSeed
         }, apiKeyStore.siliconflowKey?.token, abortController.signal)
-        const images = await responseToImages(data)
-        if (!images.length) {
-          throw new Error('返回数据格式异常')
-        }
-        generatedImages.value = images
-        // 保存最后一张图片用于增量修改；ref 用于刷新后重新取回受保护资源
-        lastGeneratedImage.value = { url: images[0].url, ref: images[0].ref, prompt: prompt.value.trim() }
-        originalPrompt.value = prompt.value.trim()
       } else {
         const formData = new FormData()
         formData.append('image', uploadedFile.value)
@@ -646,21 +646,29 @@
         }
         formData.append('seed', requestSeed)
         formData.append('api_key_token', apiKeyStore.siliconflowKey?.token || '')
-        const data = await api.kolors.imageToImage(formData, {}, null, abortController.signal)
-        const images = await responseToImages(data)
-        if (!images.length) {
-          throw new Error('返回数据格式异常')
-        }
-        generatedImages.value = images
-        // 保存最后一张图片用于增量修改；ref 用于刷新后重新取回受保护资源
-        lastGeneratedImage.value = { url: images[0].url, ref: images[0].ref, prompt: prompt.value.trim() }
-        originalPrompt.value = prompt.value.trim()
+        data = await api.kolors.imageToImage(formData, {}, null, abortController.signal)
       }
+
+      const references = data?.paths?.length ? data.paths : (data?.images || [])
+      if (!references.length) {
+        throw new Error('返回数据格式异常')
+      }
+      // 后端响应即视为任务完成，图片 blob 仍在后台取回，避免完成态被图片加载拖慢。
       taskFeedback.complete({
         stage: '图片生成完成',
         progress: 100,
         nextAction: '下载图片或基于结果继续修改'
-      }, { mode: mode.value, images: generatedImages.value })
+      }, { mode: mode.value, images: references })
+
+      const images = await responseToImages(data)
+      if (!images.length) {
+        throw new Error('返回数据格式异常')
+      }
+      generatedImages.value = images
+      // 保存最后一张图片用于增量修改；ref 用于刷新后重新取回受保护资源
+      lastGeneratedImage.value = { url: images[0].url, ref: images[0].ref, prompt: prompt.value.trim() }
+      originalPrompt.value = prompt.value.trim()
+
       persistSession()
       await loadHistory()
     } catch (e) {
@@ -743,7 +751,7 @@
     if (!canGenerate.value || isGenerating.value) return
     
     // 检查 API Key 配置
-    if (!apiKeyStore.hasSiliconflowKey) {
+    if (!(await ensureImageKey())) {
       error.value = '请先配置 API Key/接口密钥后再使用'
       taskFeedback.fail(error.value, { stage: '等待生成配置', nextAction: '配置 API Key/接口密钥后重新生成' })
       return

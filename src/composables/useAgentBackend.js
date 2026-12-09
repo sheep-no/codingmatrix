@@ -64,13 +64,23 @@ export function useAgentBackend(projectApi, workspace, files, generation) {
 
   const loadAvailableSkills = async () => {
     try {
-      const [userResponse, sessions] = await Promise.all([
+      const [userResponse, sessions, workspaceResponse] = await Promise.all([
         projectApi.listSkills?.() || [],
-        projectApi.listAgentHostSessions?.() || []
+        projectApi.listAgentHostSessions?.() || [],
+        projectApi.listWorkspaceSkills?.() || []
       ])
       userSkills.value = Array.isArray(userResponse) ? userResponse : userResponse.skills || []
       const latestSession = (sessions || []).find(session => session.control_status !== 'cancelled')
-      workspaceSkills.value = latestSession ? Object.values(latestSession.skills || {}) : []
+      const builtinSkills = Array.isArray(workspaceResponse)
+        ? workspaceResponse
+        : workspaceResponse.skills || []
+      const hostSkills = latestSession ? Object.values(latestSession.skills || {}) : []
+      const byName = new Map()
+      for (const skill of [...builtinSkills, ...hostSkills]) {
+        const name = skill?.name || skill?.skill
+        if (name && !byName.has(name)) byName.set(name, skill)
+      }
+      workspaceSkills.value = [...byName.values()]
     } catch (error) {
       console.error('加载 Skills 失败:', error)
     }

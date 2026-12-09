@@ -16,7 +16,7 @@ const props = defineProps({
   progress: { type: Number, default: null }
 })
 
-const labels = { queued: '排队中', running: '运行中', paused: '已暂停', failed: '失败', completed: '已完成' }
+const labels = { queued: '排队中', running: '运行中', paused: '已暂停', degraded: '已降级', failed: '失败', completed: '已完成' }
 const statusLabel = computed(() => labels[props.status] || '处理中')
 </script>
 
@@ -27,6 +27,7 @@ const statusLabel = computed(() => labels[props.status] || '处理中')
 .task-status-completed .task-dot { background: var(--status-success); }
 .task-status-failed .task-dot { background: var(--status-danger); }
 .task-status-paused .task-dot { background: var(--status-warning); }
+.task-status-degraded .task-dot { background: var(--status-warning); }
 .task-stage, .task-progress { color: var(--content-muted); }
 @keyframes state-pulse { 50% { opacity: 0.35; } }
 </style>
