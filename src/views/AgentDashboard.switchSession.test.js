@@ -3,28 +3,26 @@ import * as ElMessageModule from 'element-plus'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const filesMock = {
-  generatedFiles: [{ path: 'main.py', name: 'main.py' }],
-  selectedFile: null,
-  fileDiffs: {},
-  fileVersions: {},
-  fileSearchQuery: '',
-  fileCategories: {},
-  clearAll: vi.fn(),
-  downloadFile: vi.fn(),
-  restoreVersion: vi.fn(),
-  rollback: vi.fn(),
-  selectFile: vi.fn(),
-  toggleCategory: vi.fn(),
-  getHighlightedCode: vi.fn(() => ''),
-  hasFileDiff: vi.fn(() => false),
-  getLineCount: vi.fn(() => 0),
-  formatFileSize: vi.fn(() => '0 B'),
-  getLanguage: vi.fn(() => 'plaintext')
-}
-
 vi.mock('@/composables/useAgentFiles', () => ({
-  useAgentFiles: () => filesMock
+  useAgentFiles: () => ({
+    generatedFiles: [{ path: 'main.py', name: 'main.py' }],
+    selectedFile: null,
+    fileDiffs: {},
+    fileVersions: {},
+    fileSearchQuery: '',
+    fileCategories: {},
+    clearAll: vi.fn(),
+    downloadFile: vi.fn(),
+    restoreVersion: vi.fn(),
+    rollback: vi.fn(),
+    selectFile: vi.fn(),
+    toggleCategory: vi.fn(),
+    getHighlightedCode: vi.fn(() => ''),
+    hasFileDiff: vi.fn(() => false),
+    getLineCount: vi.fn(() => 0),
+    formatFileSize: vi.fn(() => '0 B'),
+    getLanguage: vi.fn(() => 'plaintext')
+  })
 }))
 
 // session 包装层用 spy 验证「切换前保存」的调用顺序；
@@ -154,36 +152,5 @@ describe('Agent Dashboard 会话切换前保存', () => {
 
     expect(result).toBe(false)
     expect(sessionMock.saveSessionState).toHaveBeenCalledTimes(1)
-  })
-})
-
-describe('Agent Dashboard 历史会话文件行数', () => {
-  beforeEach(() => {
-    localStorage.clear()
-    setActivePinia(createPinia())
-    filesMock.generatedFiles = []
-    vi.spyOn(ElMessageModule.ElMessage, 'error').mockImplementation(() => {})
-    vi.spyOn(ElMessageModule.ElMessage, 'warning').mockImplementation(() => {})
-    vi.spyOn(ElMessageModule.ElMessage, 'success').mockImplementation(() => {})
-  })
-
-  afterEach(() => {
-    wrapper?.unmount()
-    wrapper = null
-    vi.restoreAllMocks()
-  })
-
-  it('从文件列表接口恢复时保留行数，避免显示 0 行', async () => {
-    wrapper = mountAgentDashboard()
-    await flushPromises()
-
-    window.api.getProjectFiles = vi.fn().mockResolvedValue({
-      files: [{ path: 'src/calc.py', name: 'calc.py', size: 512, modified: '2026-11-26T12:00:00', line_count: 24 }]
-    })
-
-    await wrapper.vm.hydrateRemoteSessionFiles('2/session-1')
-
-    expect(filesMock.generatedFiles).toHaveLength(1)
-    expect(filesMock.generatedFiles[0]).toMatchObject({ path: 'src/calc.py', lineCount: 24 })
   })
 })

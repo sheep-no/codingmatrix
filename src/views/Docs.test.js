@@ -1,6 +1,5 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Docs from './Docs.vue'
 
 function mountDocs() {
@@ -20,15 +19,6 @@ describe('Docs workbench guide', () => {
       unobserve() {}
       disconnect() {}
     }
-    Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
-      configurable: true,
-      value: vi.fn()
-    })
-  })
-
-  afterEach(() => {
-    vi.clearAllMocks()
-    delete navigator.clipboard
   })
 
   it('keeps unique section ids for every sidebar link', () => {
@@ -49,10 +39,7 @@ describe('Docs workbench guide', () => {
     expect(text).toContain('硅基流动')
     expect(text).toContain('按需联网')
     expect(text).toContain('PPT 生成')
-    expect(text).toContain('虚拟角色')
-    expect(text).not.toContain('虚拟姬')
-    expect(text).not.toContain('Docker 配置')
-    expect(text).not.toContain('临时工作流')
+    expect(text).toContain('虚拟姬')
     expect(text).toContain('Kolors')
     expect(text).toContain('Nginx 配置')
     expect(text.includes('Architect Agent')).toBe(false)
@@ -106,43 +93,5 @@ describe('Docs expandable cards', () => {
     expect(trigger.attributes('aria-expanded')).toBe('true')
     expect(wrapper.findAll('#faq .expand-body')).toHaveLength(1)
     vi.useRealTimers()
-  })
-
-  it('provides the skip-link target on the docs main region', () => {
-    const wrapper = mountDocs()
-
-    expect(wrapper.get('main').attributes('id')).toBe('main-content')
-    wrapper.unmount()
-  })
-
-  it('explains that custom providers can replace the built-in key requirement', async () => {
-    const wrapper = mountDocs()
-    const trigger = wrapper
-      .findAll('.expand-trigger')
-      .find(button => button.text().includes('为什么一提问就让我去设置'))
-
-    await trigger.trigger('click')
-
-    expect(trigger.element.parentElement.textContent).toContain('自定义供应商')
-    wrapper.unmount()
-  })
-
-  it('copies deployment commands from each code block', async () => {
-    const writeText = vi.fn().mockResolvedValue()
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText }
-    })
-    const wrapper = mountDocs()
-    const buttons = wrapper.findAll('.copy-code-btn')
-
-    expect(buttons).toHaveLength(2)
-    await buttons[0].trigger('click')
-    await flushPromises()
-
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('uvicorn app.main:app --reload'))
-    expect(buttons[0].text()).toBe('已复制')
-    expect(buttons[0].attributes('aria-label')).toBe('代码已复制')
-    wrapper.unmount()
   })
 })

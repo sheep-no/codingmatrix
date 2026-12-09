@@ -21,10 +21,6 @@ const router = createRouter({
       redirect: legacyAgentRedirect('project-generate')
     },
     {
-      path: '/projects',
-      redirect: legacyAgentRedirect('projects')
-    },
-    {
       path: '/code-review',
       redirect: legacyAgentRedirect('code-review')
     },
