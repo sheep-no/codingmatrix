@@ -262,7 +262,7 @@ export function createAiCloudClient(client) {
         throw new Error(detail || `知识库检索失败 (${response.status})`)
       } catch (error) {
         if (timedOut) {
-          throw new Error('知识库检索超时，请稍后重试')
+          throw new Error('知识库检索超时，请稍后重试', { cause: error })
         }
         throw error
       } finally {
