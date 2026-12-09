@@ -60,37 +60,6 @@ describe('tokenManager.refreshAccessToken 并发去重', () => {
     expect(refreshCallCount()).toBe(2)
   })
 
-  it('即使 Cookie 已有 CSRF，也强制换取最新 token 再刷新', async () => {
-    document.cookie = 'csrf_token=stale; path=/'
-    const tokenManager = useTokenManager()
-
-    expect(await tokenManager.refreshAccessToken()).toBe(true)
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/csrf-token'))).toBe(true)
-    const refreshCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/refresh'))
-    expect(refreshCall[1].headers['X-CSRF-Token']).toBe('csrf')
-  })
-
-  it('刷新返回 401 时静默清理并广播会话过期', async () => {
-    fetchMock.mockImplementation(async (url) => {
-      const target = String(url)
-      if (target.includes('/csrf-token')) {
-        return { ok: true, json: async () => ({ csrf_token: 'csrf' }) }
-      }
-      if (target.includes('/refresh')) {
-        return { ok: false, status: 401, json: async () => ({}) }
-      }
-      throw new Error(`unexpected fetch: ${target}`)
-    })
-    const onExpired = vi.fn()
-    window.addEventListener('session-expired', onExpired)
-
-    const tokenManager = useTokenManager()
-    expect(await tokenManager.refreshAccessToken()).toBe(false)
-    expect(onExpired).toHaveBeenCalledTimes(1)
-
-    window.removeEventListener('session-expired', onExpired)
-  })
-
   it('刷新在途时登出，晚到的刷新结果不得写回 token', async () => {
     const tokenManager = useTokenManager()
 
@@ -128,39 +97,5 @@ describe('tokenManager.refreshAccessToken 并发去重', () => {
     hang = false
     expect(await tokenManager.refreshAccessToken()).toBe(true)
     vi.useRealTimers()
-  })
-})
-
-describe('tokenManager 本地 token 恢复', () => {
-  beforeEach(() => {
-    localStorage.clear()
-    sessionStorage.clear()
-    useTokenManager().clearToken()
-  })
-
-  it('localStorage 中只有 JWT 时按 exp 恢复登录态和用户信息', () => {
-    const payload = {
-      exp: Math.floor(Date.now() / 1000) + 3600,
-      username: 'token-user',
-      permission_level: 'admin'
-    }
-    const token = `header.${btoa(JSON.stringify(payload))}.signature`
-    localStorage.setItem('access_token', token)
-    const tokenManager = useTokenManager()
-
-    expect(tokenManager.getToken()).toBe(token)
-    expect(tokenManager.isTokenValid()).toBe(true)
-    expect(tokenManager.getTokenPayload()).toMatchObject({
-      username: 'token-user',
-      permission_level: 'admin'
-    })
-  })
-
-  it('丢弃没有有效 exp 的 localStorage token', () => {
-    localStorage.setItem('access_token', 'not-a-jwt')
-    const tokenManager = useTokenManager()
-
-    expect(tokenManager.getToken()).toBeNull()
-    expect(localStorage.getItem('access_token')).toBeNull()
   })
 })

@@ -3,7 +3,6 @@
  *
  * 注意：使用纯 JS 变量而非 Vue ref，避免 HMR 导致状态丢失
  */
-import { fetchCsrfToken, getCsrfToken } from './csrf'
 
 // 纯 JS 变量（不会被 HMR 重置）
 let accessToken = null
@@ -19,33 +18,6 @@ let inFlightRefresh = null
 // 单次刷新请求超时：网络或后端挂起时必须尽快失败，否则 inFlightRefresh
 // 会永久占位，所有等待刷新的请求随之卡死，首屏遮罩也无法结束。
 const REFRESH_TIMEOUT_MS = 6000
-
-function decodeTokenPayload(token) {
-  if (typeof token !== 'string') return null
-  const parts = token.split('.')
-  if (parts.length !== 3 || !parts[1]) return null
-  try {
-    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/')
-    const padded = base64 + '='.repeat((4 - base64.length % 4) % 4)
-    return JSON.parse(atob(padded))
-  } catch (_e) {
-    return null
-  }
-}
-
-function tokenExpiryFromClaims(token) {
-  const payload = decodeTokenPayload(token)
-  const exp = Number(payload?.exp)
-  return Number.isFinite(exp) && exp > 0 ? exp * 1000 : 0
-}
-
-function resolveStoredExpiry(token, savedExpiry) {
-  const saved = Number(savedExpiry)
-  const claimExpiry = tokenExpiryFromClaims(token)
-  if (!Number.isFinite(saved) || saved <= 0) return claimExpiry
-  if (!claimExpiry) return saved
-  return Math.min(saved, claimExpiry)
-}
 
 async function fetchWithTimeout(url, options = {}) {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
@@ -71,9 +43,9 @@ async function fetchWithTimeout(url, options = {}) {
 try {
   const savedToken = sessionStorage.getItem('_token')
   const savedExpiry = sessionStorage.getItem('_token_expiry')
-  if (savedToken) {
-    const expiry = resolveStoredExpiry(savedToken, savedExpiry)
-    if (expiry && Date.now() <= expiry) {
+  if (savedToken && savedExpiry) {
+    const expiry = parseInt(savedExpiry, 10)
+    if (Date.now() <= expiry) {
       accessToken = savedToken
       tokenExpiry = expiry
     } else {
@@ -122,8 +94,8 @@ export const useTokenManager = () => {
     const sessionToken = sessionStorage.getItem('_token')
     if (sessionToken) {
       const savedExpiry = sessionStorage.getItem('_token_expiry')
-      const expiry = resolveStoredExpiry(sessionToken, savedExpiry)
-      if (expiry && Date.now() <= expiry) {
+      const expiry = savedExpiry ? parseInt(savedExpiry, 10) : 0
+      if (Date.now() <= expiry) {
         accessToken = sessionToken
         tokenExpiry = expiry
         return accessToken
@@ -136,14 +108,12 @@ export const useTokenManager = () => {
     const localToken = localStorage.getItem('access_token')
     if (localToken) {
       const savedExpiry = localStorage.getItem('_token_expiry')
-      const expiry = resolveStoredExpiry(localToken, savedExpiry)
-      if (expiry && Date.now() <= expiry) {
+      const expiry = savedExpiry ? parseInt(savedExpiry, 10) : 0
+      if (Date.now() <= expiry) {
         accessToken = localToken
         tokenExpiry = expiry
         return accessToken
       }
-      localStorage.removeItem('access_token')
-      localStorage.removeItem('_token_expiry')
     }
 
     return null
@@ -153,20 +123,9 @@ export const useTokenManager = () => {
    * 检查 token 是否有效
    */
   function isTokenValid() {
-    if (!getToken()) return false
-    if (!tokenExpiry) {
-      tokenExpiry = tokenExpiryFromClaims(accessToken)
-    }
+    if (!accessToken) return false
     if (!tokenExpiry) return false
     return Date.now() <= tokenExpiry
-  }
-
-  /**
-   * 获取当前 access token 的 JWT 载荷（仅用于恢复本地用户信息）
-   */
-  function getTokenPayload() {
-    const token = accessToken || getToken()
-    return token ? decodeTokenPayload(token) : null
   }
 
   /**
@@ -190,9 +149,17 @@ export const useTokenManager = () => {
   async function performRefresh() {
     const epochAtStart = sessionEpoch
     try {
-      // 强制换取最新 CSRF：登录/上次刷新都会轮换 Cookie，旧值会导致 403。
-      // 换取失败时回退到当前 Cookie，至少保留一次尝试机会。
-      const csrfToken = (await fetchCsrfToken({ force: true })) || getCsrfToken()
+      // 首先获取 CSRF token
+      let csrfToken = null
+      try {
+        const csrfResp = await fetchWithTimeout('/api/v1/csrf-token', { credentials: 'same-origin' })
+        if (csrfResp.ok) {
+          const csrfData = await csrfResp.json()
+          csrfToken = csrfData.csrf_token
+        }
+      } catch (e) {
+        // CSRF token 获取失败，继续尝试刷新
+      }
 
       const headers = { 'Content-Type': 'application/json' }
       if (csrfToken) {
@@ -207,14 +174,9 @@ export const useTokenManager = () => {
 
       if (!response.ok) {
         if (response.status === 401 || response.status === 403) {
-          console.debug('[Token] Refresh token invalid, please re-login')
+          console.warn('[WARN] Refresh token invalid, please re-login')
           if (!isTokenValid()) {
             clearToken()
-          }
-          if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-            window.dispatchEvent(new CustomEvent('session-expired', {
-              detail: { message: '会话已过期，请重新登录' }
-            }))
           }
           return false
         }
@@ -244,7 +206,7 @@ export const useTokenManager = () => {
       }
       return false
     } catch (error) {
-      console.debug('[Token] Refresh failed:', error?.message || error)
+      console.error('[ERR] Token refresh failed:', error)
       clearToken()
       return false
     }
@@ -266,7 +228,6 @@ export const useTokenManager = () => {
     setToken,
     getToken,
     isTokenValid,
-    getTokenPayload,
     clearToken,
     refreshAccessToken
   }
