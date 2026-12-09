@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../application/auth_controller.dart';
 import '../infrastructure/agent/agent_project_client.dart';
 import '../application/github_controller.dart';
+import '../infrastructure/auth/cloud_auth_client.dart';
 import '../infrastructure/github/github_client.dart';
 import '../domain/models/github_binding.dart';
 import 'github_settings_page.dart';
@@ -15,9 +16,32 @@ final agentProjectClientProvider = Provider<AgentProjectClient>(
   (ref) => AgentProjectClient(ref.watch(authenticatedClientProvider)),
 );
 
+/// 只取路径最后一段文件名，避免把应用私有目录的绝对路径暴露给用户。
+String _fileName(String path) => path.split(RegExp(r'[\\/]')).last;
+
+/// 顶部标题优先用会话标题，其次用创建时间，最后退回通用文案，避免把
+/// `1/desktop-1795521330377` 这类内部路径直接展示给用户。
+String _projectFilesTitle(String? title, DateTime? createdAt) {
+  final trimmed = title?.trim();
+  if (trimmed != null && trimmed.isNotEmpty) return trimmed;
+  if (createdAt != null) {
+    final local = createdAt.toLocal();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '项目文件 · 创建于 ${two(local.hour)}:${two(local.minute)}';
+  }
+  return '项目文件';
+}
+
 class ProjectFilesPage extends ConsumerStatefulWidget {
-  const ProjectFilesPage({super.key, required this.project});
+  const ProjectFilesPage({
+    super.key,
+    required this.project,
+    this.title,
+    this.createdAt,
+  });
   final String project;
+  final String? title;
+  final DateTime? createdAt;
   @override
   ConsumerState<ProjectFilesPage> createState() => _ProjectFilesPageState();
 }
@@ -134,11 +158,18 @@ class _ProjectFilesPageState extends ConsumerState<ProjectFilesPage> {
           if (mounted && epoch == _epoch) setState(() => bytes = count);
         },
         active: () => mounted && epoch == _epoch,
+        fileName: widget.title,
       );
       if (mounted && epoch == _epoch) setState(() => savedPath = path);
-    } catch (_) {
+    } catch (error) {
       if (mounted && epoch == _epoch) {
-        setState(() => downloadError = '下载未完成，请重试；单个项目包上限 200 MB');
+        setState(
+          () => downloadError = error is StateError
+              ? error.message
+              : error is CloudAuthException
+              ? error.message
+              : '下载未完成，请重试',
+        );
       }
     } finally {
       if (mounted && epoch == _epoch) setState(() => downloading = false);
@@ -246,15 +277,27 @@ class _ProjectFilesPageState extends ConsumerState<ProjectFilesPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(widget.project),
+                Text(_projectFilesTitle(widget.title, widget.createdAt)),
                 FilledButton.icon(
                   onPressed: downloading ? null : download,
                   icon: const Icon(Icons.download),
                   label: Text(downloading ? '已下载 $bytes 字节' : '下载 ZIP 到应用文档'),
                 ),
                 if (savedPath != null) ...[
-                  SelectableText('已保存：$savedPath'),
-                  SavedFileActions(path: savedPath!),
+                  SelectableText('已保存到应用文档：${_fileName(savedPath!)}'),
+                  const Text('如需在手机文件管理器中查看，请点击「导出到...」保存到下载目录。'),
+                  SavedFileActions(
+                    path: savedPath!,
+                    onExported: (message) {
+                      // The system save dialog already confirmed the write.
+                      // Leaving this page open made users think the export
+                      // never finished, so close it and hand the result to the
+                      // caller's still-alive ScaffoldMessenger. Guard against
+                      // popping the root route when the page is opened alone.
+                      final navigator = Navigator.of(context);
+                      if (navigator.canPop()) navigator.pop(message);
+                    },
+                  ),
                 ],
                 if (downloadError != null)
                   Text(
@@ -293,8 +336,40 @@ class _ProjectFilesPageState extends ConsumerState<ProjectFilesPage> {
               ],
             ),
           ),
-          if (loading) const LinearProgressIndicator(),
-          if (error != null) TextButton(onPressed: load, child: Text(error!)),
+          if (loading) ...[
+            const LinearProgressIndicator(),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Text('正在读取项目文件…'),
+            ),
+          ],
+          if (!loading && error != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    size: 18,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    key: const Key('projectFilesRetryButton'),
+                    onPressed: load,
+                    child: const Text('重试'),
+                  ),
+                ],
+              ),
+            ),
           if (!loading && error == null && paths.isEmpty)
             const Text('项目暂未返回可预览文件。'),
           Expanded(child: ListView(children: tree(paths))),

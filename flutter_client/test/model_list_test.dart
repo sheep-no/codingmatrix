@@ -56,6 +56,24 @@ void main() {
     );
   });
 
+  test('切换默认模型调用超管接口', () async {
+    String? path;
+    String? method;
+    Object? body;
+    final client = ModelClient(
+      DeliveryApi((requestPath, requestMethod, requestBody) async {
+        path = requestPath;
+        method = requestMethod;
+        body = requestBody;
+        return {'success': true};
+      }),
+    );
+    await client.switchDefault('m2');
+    expect(path, '/api/v2/models/default');
+    expect(method, 'POST');
+    expect(body, {'model_id': 'm2'});
+  });
+
   testWidgets('加载后显示默认模型', (tester) async {
     final container = ProviderContainer(
       overrides: [
@@ -81,6 +99,95 @@ void main() {
     expect(find.text('GLM-4'), findsOneWidget);
     expect(find.textContaining('通用对话'), findsOneWidget);
     expect(find.text('默认'), findsOneWidget);
+    expect(find.text('模型配置只读'), findsOneWidget);
+    expect(find.textContaining('当前账号仅可查看'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('modelSwitchDefaultAction')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('modelSwitchPermissionDialog')),
+      findsOneWidget,
+    );
+    expect(find.text('默认模型由超级管理员统一配置，当前账号只有查看权限。'), findsOneWidget);
+    await tester.tap(find.text('知道了'));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('超管可通过操作栏切换默认模型', (tester) async {
+    var defaultId = 'm1';
+    Map<String, Object?> model(String id, String name, bool isDefault) => {
+      'id': id,
+      'name': name,
+      'model_key': id,
+      'description': '$name 描述',
+      'capabilities': const ['chat'],
+      'is_default': isDefault,
+    };
+    final auth = ModuleAuth(Fixture())
+      ..switchAccount('root', level: 'superadmin');
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith((_) => auth),
+        authenticatedClientProvider.overrideWithValue(
+          DeliveryApi((path, method, body) async {
+            if (path == '/api/v1/models/') {
+              return {
+                'models': [
+                  model('m1', 'GLM-4', defaultId == 'm1'),
+                  model('m2', 'Qwen3', defaultId == 'm2'),
+                ],
+              };
+            }
+            expect(path, '/api/v2/models/default');
+            expect(method, 'POST');
+            expect(body, {'model_id': 'm2'});
+            defaultId = 'm2';
+            return {'success': true};
+          }),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: ModelListPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byKey(const Key('modelSwitchDefaultAction')), findsOneWidget);
+    expect(find.textContaining('可通过右上角切换'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('modelSwitchDefaultAction')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('modelSwitchDialog')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('modelDefaultOption_m2')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('modelDefaultConfirm')));
+    await tester.pumpAndSettle();
+
+    expect(defaultId, 'm2');
+    expect(find.text('默认模型已切换为 Qwen3'), findsOneWidget);
+    final oldCard = find.ancestor(
+      of: find.text('GLM-4'),
+      matching: find.byType(Card),
+    );
+    final newCard = find.ancestor(
+      of: find.text('Qwen3'),
+      matching: find.byType(Card),
+    );
+    expect(
+      find.descendant(of: oldCard, matching: find.text('默认')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: newCard, matching: find.text('默认')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('切换账号清空旧模型并重新拉列表', (tester) async {
@@ -128,6 +235,49 @@ void main() {
     expect(find.text('旧模型'), findsNothing);
     expect(find.text('GLM-4'), findsOneWidget);
     expect(lists, 2);
+  });
+
+  testWidgets('切换账号关闭默认模型弹窗并收回切换权限', (tester) async {
+    final auth = ModuleAuth(Fixture())
+      ..switchAccount('root', level: 'superadmin');
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith((_) => auth),
+        authenticatedClientProvider.overrideWithValue(
+          DeliveryApi(
+            (_, __, ___) async => {
+              'models': [modelItem],
+            },
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: ModelListPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('modelSwitchDefaultAction')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('modelSwitchDialog')), findsOneWidget);
+
+    auth.switchAccount('bob');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('modelSwitchDialog')), findsNothing);
+    expect(find.textContaining('当前账号仅可查看'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('modelSwitchDefaultAction')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('modelSwitchPermissionDialog')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('切换账号时旧账号未完成的加载不会卡住新账号', (tester) async {

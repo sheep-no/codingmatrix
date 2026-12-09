@@ -44,12 +44,17 @@ void main() {
   test('聊天历史读取网页端 items 契约', () async {
     final client = ChatClient(
       DeliveryApi((path, method, body) async {
-        expect(path, '/api/v1/history');
-        expect(method, 'POST');
-        expect((body as Map)['offset'], 0);
+        expect(path, '/api/v1/conversations?limit=20&offset=0');
+        expect(method, 'GET');
+        expect(body, isNull);
         return {
           'items': [
-            {'conversation_id': 7, 'prompt': '第一次提问'},
+            {
+              'conversation_id': 7,
+              'prompt': '第一次提问',
+              'created_at': '2026-11-20T03:41:00',
+              'message_count': 3,
+            },
           ],
         };
       }),
@@ -58,6 +63,30 @@ void main() {
     final items = await client.history();
     expect(items.single.id, 7);
     expect(items.single.title, '第一次提问');
+    expect(items.single.prompt, '第一次提问');
+    expect(items.single.createdAt, '2026-11-20T03:41:00');
+    expect(items.single.messageCount, 3);
+  });
+
+  test('重命名和删除会话按 conversation_id 调用', () async {
+    final requests = <String>[];
+    final client = ChatClient(
+      DeliveryApi((path, method, body) async {
+        requests.add('$method $path');
+        if (method == 'PATCH') {
+          expect((body as Map)['title'], '新标题');
+        }
+        return <String, dynamic>{};
+      }),
+    );
+
+    await client.renameConversation(7, '新标题');
+    await client.deleteConversation(7);
+
+    expect(requests, [
+      'PATCH /api/v1/conversations/7',
+      'DELETE /api/v1/conversations/7',
+    ]);
   });
 
   test('聊天详情发送 conversation_id 并解析消息', () async {

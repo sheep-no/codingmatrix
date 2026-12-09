@@ -53,6 +53,48 @@ class GirlApi extends DeliveryApi {
   }
 }
 
+/// Emits a server `error` event so the controller's display path is exercised.
+class ErrorEventApi extends GirlApi {
+  ErrorEventApi(this.message) : super((_, __, ___) async => {});
+
+  final String message;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final event = jsonEncode({'event': 'error', 'message': message});
+    return http.StreamedResponse(
+      Stream.value(utf8.encode('data: $event\n\n')),
+      200,
+      headers: {'content-type': 'text/event-stream'},
+    );
+  }
+}
+
+/// Keeps the stream alive with heartbeats but never sends a turn, reproducing
+/// the backend's slow-provider behaviour.
+class HeartbeatOnlyApi extends DeliveryApi {
+  HeartbeatOnlyApi()
+    : super((_, __, ___) async => throw TimeoutException('reconcile skipped'));
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final controller = StreamController<List<int>>();
+    late final Timer timer;
+    timer = Timer.periodic(const Duration(milliseconds: 20), (_) {
+      if (controller.isClosed) return;
+      controller.add(
+        utf8.encode('data: ${jsonEncode({'event': 'heartbeat'})}\n\n'),
+      );
+    });
+    controller.onCancel = timer.cancel;
+    return http.StreamedResponse(
+      controller.stream,
+      200,
+      headers: {'content-type': 'text/event-stream'},
+    );
+  }
+}
+
 Map<String, dynamic> turnReply({String text = '嗨'}) => {
   'assistant_text': text,
   'turn_id': 't1',
@@ -109,6 +151,14 @@ void main() {
     expect(state.loading, false);
   });
 
+  test('情绪和意图使用中文展示，未知意图不展示', () {
+    expect(const EmotionState(label: 'neutral').displayLabel, '平静');
+    expect(const EmotionState(label: 'happy').displayLabel, '开心');
+    expect(const IntentState(label: 'chat').displayLabel, '闲聊');
+    expect(const IntentState(label: 'task_execution').displayLabel, '执行任务');
+    expect(const IntentState(label: 'unknown').isUnknown, isTrue);
+  });
+
   test('发送中网络断开保留用户原文并显示错误', () async {
     api = GirlApi(
       (_, __, ___) async => throw const SocketException('connection lost'),
@@ -123,6 +173,76 @@ void main() {
     expect(state.canRetryTurn, isTrue);
     expect(state.loading, false);
     expect(state.messages.single.content, '你好');
+  });
+
+  test('服务端 error 事件去掉 Bad state 前缀', () async {
+    api = ErrorEventApi('AI 服务暂时不可用，请稍后重试');
+    container.dispose();
+    container = ProviderContainer(
+      overrides: [authenticatedClientProvider.overrideWithValue(api)],
+    );
+    await container.read(girlAiControllerProvider.notifier).send('你好');
+    final state = container.read(girlAiControllerProvider);
+    expect(state.error, 'AI 服务暂时不可用，请稍后重试');
+    expect(state.error, isNot(contains('Bad state')));
+    expect(state.canRetryTurn, isTrue);
+  });
+
+  test('持续心跳不会无限延长等待，超时后给出重试提示', () async {
+    final container = ProviderContainer(
+      overrides: [
+        authenticatedClientProvider.overrideWithValue(HeartbeatOnlyApi()),
+        girlAiControllerProvider.overrideWith(
+          () => GirlAiController(
+            turnIdleTimeout: const Duration(milliseconds: 120),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(girlAiControllerProvider.notifier).send('你好');
+    final state = container.read(girlAiControllerProvider);
+    expect(state.error, '等待 AI 回复超时，服务可能繁忙，请点击重试');
+    expect(state.canRetryTurn, isTrue);
+    expect(state.loading, false);
+    expect(state.messages.single.content, '你好');
+  });
+
+  testWidgets('空输入点发送给出明确提示而不是毫无反应', (tester) async {
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: VirtualGirlPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    // 空输入点发送应给出明确提示，而不是毫无反应。
+    // 先聚焦输入框模拟真机弹出键盘，再点空发送：提示不应被键盘挡住，
+    // 且输入焦点应被清除（收起键盘）。
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus?.hasFocus, isTrue);
+    await tester.tap(find.byKey(const Key('girlSendButton')));
+    await tester.pump();
+    expect(find.text('请先输入消息内容'), findsWidgets);
+    // 行内错误常驻在输入框下方，不依赖可能被键盘遮挡的 SnackBar。
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).decoration!.errorText,
+      '请先输入消息内容',
+    );
+    await tester.enterText(find.byType(TextField), '你好');
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).decoration!.errorText,
+      isNull,
+    );
+    expect(
+      FocusManager.instance.primaryFocus?.context?.widget,
+      isNot(isA<EditableText>()),
+    );
   });
 
   testWidgets('发送完成后退出再进入仍显示对话', (tester) async {
@@ -141,7 +261,7 @@ void main() {
     await settleNetwork(tester);
     expect(find.text('你好'), findsOneWidget);
     expect(find.text('嗨'), findsOneWidget);
-    expect(find.text('情绪: happy'), findsOneWidget);
+    expect(find.text('情绪: 开心'), findsOneWidget);
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -160,6 +280,50 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('你好'), findsOneWidget);
+    expect(find.text('嗨'), findsOneWidget);
+  });
+
+  testWidgets('等待回复时显示正在输入占位', (tester) async {
+    final pending = Completer<Object?>();
+    api = GirlApi((path, method, body) async {
+      if (path == '/api/v1/GirlAi/characters') {
+        return {
+          'characters': [
+            {'id': 'gentle', 'name': '温柔'},
+          ],
+        };
+      }
+      if (path == '/api/v1/GirlAi/companion/turn') {
+        return pending.future;
+      }
+      fail('unexpected $path');
+    });
+    container.dispose();
+    container = ProviderContainer(
+      overrides: [authenticatedClientProvider.overrideWithValue(api)],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: VirtualGirlPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    await tester.enterText(find.byType(TextField), '你好');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pump();
+
+    // 回复未到之前显示「正在输入」占位，避免用户以为卡死。
+    expect(find.byKey(const Key('girlTypingIndicator')), findsOneWidget);
+    expect(find.text('正在输入…'), findsOneWidget);
+
+    pending.complete(turnReply());
+    await settleNetwork(tester);
+
+    // 回复到达后占位消失。
+    expect(find.byKey(const Key('girlTypingIndicator')), findsNothing);
     expect(find.text('嗨'), findsOneWidget);
   });
 
@@ -205,8 +369,8 @@ void main() {
     await tester.tap(find.byIcon(Icons.send));
     await settleNetwork(tester);
 
-    expect(find.text('情绪: stressed'), findsOneWidget);
-    expect(find.text('意图: task_execution'), findsOneWidget);
+    expect(find.text('情绪: 压力大'), findsOneWidget);
+    expect(find.text('意图: 执行任务'), findsOneWidget);
     expect(find.text('语音已识别'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -788,6 +952,54 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('历史记录的角色标签渲染在正文上方', (tester) async {
+    // 回归 A146：角色名（温柔/我）应在正文上方，符合聊天记录阅读顺序。
+    final scoped = ProviderContainer(
+      overrides: [
+        authenticatedClientProvider.overrideWithValue(
+          GirlApi((path, method, body) async {
+            if (path == '/api/v1/GirlAi/characters') {
+              return {
+                'characters': [
+                  {'id': 'gentle', 'name': '温柔姐姐'},
+                ],
+              };
+            }
+            if (path == '/api/v1/GirlAi/history') {
+              return {
+                'records': [
+                  {'id': 'h1', 'role': 'user', 'content': '用户正文'},
+                  {'id': 'h2', 'role': 'assistant', 'content': '助手正文'},
+                ],
+              };
+            }
+            fail('unexpected $path');
+          }),
+        ),
+      ],
+    );
+    addTearDown(scoped.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: scoped,
+        child: const MaterialApp(home: VirtualGirlPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.byTooltip('历史记录'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final userLabel = tester.getTopLeft(find.text('我')).dy;
+    final userBody = tester.getTopLeft(find.text('用户正文')).dy;
+    final assistantLabel = tester.getTopLeft(find.text('温柔姐姐').last).dy;
+    final assistantBody = tester.getTopLeft(find.text('助手正文')).dy;
+    expect(userLabel, lessThan(userBody));
+    expect(assistantLabel, lessThan(assistantBody));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('切账号后旧账号的历史弹层不会弹出', (tester) async {
     final auth = ModuleAuth(Fixture())..switchAccount('alice');
     final pending = Completer<Object?>();
@@ -1198,7 +1410,8 @@ void main() {
     expect(state.voiceInput?.status, 'received');
   });
 
-  testWidgets('打开语音模式后发送走转写接口', (tester) async {
+  testWidgets('打开语音播报后发送仍走普通对话接口', (tester) async {
+    var turns = 0;
     var transcribed = 0;
     useApi(
       GirlApi((path, method, body) async {
@@ -1208,6 +1421,10 @@ void main() {
               {'id': 'gentle', 'name': '温柔'},
             ],
           };
+        }
+        if (path == '/api/v1/GirlAi/companion/turn') {
+          turns++;
+          return turnReply(text: '在呢');
         }
         if (path == '/api/v1/GirlAi/voice/transcriptions') {
           transcribed++;
@@ -1227,15 +1444,99 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    await tester.tap(find.byTooltip('语音输入'));
+    await tester.tap(find.byTooltip('语音播报'));
     await tester.pump();
-    expect(find.text('语音模式：发送将按语音转写处理'), findsOneWidget);
+    expect(find.text('语音播报：回复将尝试朗读，暂不可用时回退为文字'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '你好');
     await tester.tap(find.byIcon(Icons.send));
     await settleNetwork(tester);
-    expect(transcribed, 1);
+    expect(turns, 1);
+    expect(transcribed, 0);
     expect(find.text('在呢'), findsOneWidget);
-    expect(find.text('语音已识别'), findsOneWidget);
+    // Typed text is never a transcript, so the misleading chip must stay gone.
+    expect(find.text('语音已识别'), findsNothing);
+    expect(find.byTooltip('语音播报暂不可用'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('点回复气泡上的播报按钮给出暂不可用提示', (tester) async {
+    // 回归 A146：TTS 尚未接入，点击播放按钮必须给出明确反馈。
+    useApi(
+      GirlApi((path, method, body) async {
+        if (path == '/api/v1/GirlAi/characters') {
+          return {
+            'characters': [
+              {'id': 'gentle', 'name': '温柔'},
+            ],
+          };
+        }
+        if (path == '/api/v1/GirlAi/companion/turn') {
+          return turnReply(text: '在呢');
+        }
+        fail('unexpected $path');
+      }),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: VirtualGirlPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), '你好');
+    await tester.tap(find.byIcon(Icons.send));
+    await settleNetwork(tester);
+
+    expect(find.text('在呢'), findsOneWidget);
+    await tester.tap(find.byTooltip('语音播报暂不可用'));
+    await tester.pump();
+    expect(find.text('语音播报暂不可用，已显示文字回复'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('情绪和意图芯片跟随各自轮次的回复气泡', (tester) async {
+    var round = 0;
+    useApi(
+      GirlApi((path, method, body) async {
+        if (path == '/api/v1/GirlAi/characters') {
+          return {
+            'characters': [
+              {'id': 'gentle', 'name': '温柔'},
+            ],
+          };
+        }
+        if (path == '/api/v1/GirlAi/companion/turn') {
+          round++;
+          return {
+            'assistant_text': round == 1 ? '第一轮回复' : '第二轮回复',
+            'turn_id': 't$round',
+            'emotion': {'label': round == 1 ? 'happy' : 'tired'},
+            'intent': {'label': round == 1 ? 'chat' : 'rest_request'},
+          };
+        }
+        fail('unexpected $path');
+      }),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: VirtualGirlPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    for (final text in ['第一句', '第二句']) {
+      await tester.enterText(find.byType(TextField), text);
+      await tester.tap(find.byIcon(Icons.send));
+      await settleNetwork(tester);
+    }
+    // Each reply owns its own chips; the first turn's chips are not hoisted to
+    // the top of the list or merged into the second turn.
+    expect(find.text('情绪: 开心'), findsOneWidget);
+    expect(find.text('意图: 闲聊'), findsOneWidget);
+    expect(find.text('情绪: 疲惫'), findsOneWidget);
+    expect(find.text('意图: 想休息'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1321,6 +1622,125 @@ void main() {
       container.read(girlAiControllerProvider).history.single.content,
       '二',
     );
+  });
+
+  test('角色名回退到伴侣，加载后使用选中角色名', () async {
+    expect(container.read(girlAiControllerProvider).characterName, '伴侣');
+    await container.read(girlAiControllerProvider.notifier).load();
+    expect(container.read(girlAiControllerProvider).characterName, '温柔');
+  });
+
+  test('继续对话把历史记录按时间正序载入当前消息', () {
+    container.read(girlAiControllerProvider.notifier).continueConversation(
+      const [
+        GirlHistory(id: 'h2', role: 'assistant', content: '二'),
+        GirlHistory(id: 'h1', role: 'user', content: '一'),
+      ],
+    );
+    expect(
+      container
+          .read(girlAiControllerProvider)
+          .messages
+          .map((message) => message.content),
+      ['一', '二'],
+    );
+  });
+
+  testWidgets('首次进入显示引导问题和开场白', (tester) async {
+    api = GirlApi((path, method, body) async {
+      if (path == '/api/v1/GirlAi/characters') {
+        return {
+          'characters': [
+            {'id': 'gentle', 'name': '温柔姐姐'},
+          ],
+        };
+      }
+      fail('unexpected $path');
+    });
+    container.dispose();
+    container = ProviderContainer(
+      overrides: [authenticatedClientProvider.overrideWithValue(api)],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: VirtualGirlPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('今天想和温柔姐姐聊点什么？'), findsOneWidget);
+    expect(find.text('陪我吐槽一下'), findsOneWidget);
+    expect(find.text('讲讲你的一天'), findsOneWidget);
+    expect(find.text('听我说说心事'), findsOneWidget);
+  });
+
+  testWidgets('历史按会话分组并显示角色名和继续入口', (tester) async {
+    api = GirlApi((path, method, body) async {
+      if (path == '/api/v1/GirlAi/characters') {
+        return {
+          'characters': [
+            {'id': 'gentle', 'name': '温柔姐姐'},
+          ],
+        };
+      }
+      if (path == '/api/v1/GirlAi/history') {
+        return {
+          'records': [
+            {
+              'id': 'h4',
+              'role': 'assistant',
+              'content': '晚二',
+              'created_at': '2026-11-27T13:00:00Z',
+            },
+            {
+              'id': 'h3',
+              'role': 'user',
+              'content': '晚一',
+              'created_at': '2026-11-27T12:55:00Z',
+            },
+            {
+              'id': 'h2',
+              'role': 'assistant',
+              'content': '早二',
+              'created_at': '2026-11-27T10:00:00Z',
+            },
+            {
+              'id': 'h1',
+              'role': 'user',
+              'content': '早一',
+              'created_at': '2026-11-27T09:55:00Z',
+            },
+          ],
+        };
+      }
+      fail('unexpected $path');
+    });
+    container.dispose();
+    container = ProviderContainer(
+      overrides: [authenticatedClientProvider.overrideWithValue(api)],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: VirtualGirlPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.byTooltip('历史记录'));
+    await tester.pumpAndSettle();
+    // 两段会话各有一个「继续这段对话」入口。
+    expect(find.text('继续这段对话'), findsNWidgets(2));
+    // 角色名显示成「我 / 温柔姐姐」（顶部角色选择器也含角色名，历史里各 2 条）。
+    expect(find.text('我'), findsNWidgets(2));
+    expect(find.text('温柔姐姐'), findsNWidgets(3));
+    // 角色标签渲染在正文上方（A146）。
+    final userLabelY = tester.getTopLeft(find.text('我').first).dy;
+    final userBodyY = tester.getTopLeft(find.text('晚一')).dy;
+    expect(userLabelY, lessThan(userBodyY));
+    // 每组展示开始时间。
+    expect(find.textContaining('2026-11-27'), findsNWidgets(2));
   });
 
   test('加载并删除已保存记忆', () async {
@@ -1636,7 +2056,7 @@ void main() {
     expect(calls, 2);
   });
 
-  testWidgets('对话中断展示可执行错误并复用同一回合重试', (tester) async {
+  testWidgets('对话中断后自动对账并回填服务端已落库回复', (tester) async {
     var turns = 0;
     final bodies = <Map<String, dynamic>>[];
     useApi(
@@ -1669,16 +2089,48 @@ void main() {
     await tester.enterText(find.byType(TextField), 'hi');
     await tester.tap(find.byIcon(Icons.send));
     await settleNetwork(tester);
-    expect(find.text('网络中断，请点击重试'), findsOneWidget);
-    expect(find.byKey(const Key('girlRetryTurnButton')), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('girlRetryTurnButton')));
-    await settleNetwork(tester);
     expect(find.text('恢复成功'), findsOneWidget);
     expect(find.text('hi'), findsOneWidget);
     expect(find.text('网络中断，请点击重试'), findsNothing);
+    expect(find.byKey(const Key('girlRetryTurnButton')), findsNothing);
     expect(bodies.length, 2);
     expect(bodies[0]['turn_id'], bodies[1]['turn_id']);
+  });
+
+  testWidgets('对账也失败时保留手动重试入口', (tester) async {
+    var turns = 0;
+    useApi(
+      GirlApi((path, _, body) async {
+        if (path == '/api/v1/GirlAi/characters') {
+          return {
+            'characters': [
+              {'id': 'gentle', 'name': '温柔'},
+            ],
+          };
+        }
+        if (path == '/api/v1/GirlAi/companion/turn') {
+          turns++;
+          throw const SocketException('connection lost');
+        }
+        fail('unexpected $path');
+      }),
+    );
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: VirtualGirlPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'hi');
+    await tester.tap(find.byIcon(Icons.send));
+    await settleNetwork(tester);
+    expect(turns, 2);
+    expect(find.text('网络中断，请点击重试'), findsOneWidget);
+    expect(find.byKey(const Key('girlRetryTurnButton')), findsOneWidget);
+    expect(find.text('hi'), findsOneWidget);
   });
 
   testWidgets('角色库为空时显示统一空态并可重试', (tester) async {
@@ -1735,6 +2187,156 @@ void main() {
     await tester.tapAt(const Offset(8, 8));
     await tester.pumpAndSettle();
     expect(find.text('角色库'), findsNothing);
+  });
+
+  testWidgets('删除自定义角色前需要确认', (tester) async {
+    final deleted = <String>[];
+    useApi(
+      GirlApi((path, method, _) async {
+        if (path == '/api/v1/GirlAi/characters') {
+          return {
+            'characters': [
+              {'id': 'gentle', 'name': '温柔'},
+            ],
+          };
+        }
+        if (path == '/api/v1/GirlAi/characters/custom/list') {
+          return {
+            'characters': [
+              {
+                'id': 'u1',
+                'name': '小助手',
+                'tags': [],
+                'avatar_color': '#667eea',
+              },
+            ],
+          };
+        }
+        if (path.endsWith('/api/v1/GirlAi/characters/gentle/avatar')) {
+          return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1">'
+              '<rect width="1" height="1" fill="#667eea"/></svg>';
+        }
+        if (path == '/api/v1/GirlAi/characters/custom/u1' &&
+            method == 'DELETE') {
+          deleted.add(path);
+          return {'status': 'deleted'};
+        }
+        fail('unexpected $path');
+      }),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: VirtualGirlPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.byTooltip('角色库'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('删除角色 小助手'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除角色'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('小助手'), findsOneWidget);
+    expect(deleted, isEmpty);
+
+    await tester.tap(find.byTooltip('删除角色 小助手'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('girlDeleteConfirmButton')));
+    await tester.pumpAndSettle();
+    expect(find.text('小助手'), findsNothing);
+    expect(deleted.single, '/api/v1/GirlAi/characters/custom/u1');
+  });
+
+  testWidgets('新建角色表单标记必填项', (tester) async {
+    useApi(
+      GirlApi((path, _, __) async {
+        if (path == '/api/v1/GirlAi/characters') {
+          return {
+            'characters': [
+              {'id': 'gentle', 'name': '温柔'},
+            ],
+          };
+        }
+        if (path == '/api/v1/GirlAi/characters/custom/list') {
+          return {'characters': []};
+        }
+        fail('unexpected $path');
+      }),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: VirtualGirlPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.byTooltip('角色库'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新建角色'));
+    await tester.pumpAndSettle();
+    expect(find.text('名称（必填）'), findsOneWidget);
+  });
+
+  testWidgets('手机键盘弹出时新建角色可以滚动到开场白', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    useApi(
+      GirlApi((path, _, __) async {
+        if (path == '/api/v1/GirlAi/characters') {
+          return {
+            'characters': [
+              {'id': 'gentle', 'name': '温柔'},
+            ],
+          };
+        }
+        if (path == '/api/v1/GirlAi/characters/custom/list') {
+          return {'characters': []};
+        }
+        fail('unexpected $path');
+      }),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: VirtualGirlPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.byTooltip('角色库'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新建角色'));
+    await tester.pumpAndSettle();
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('characterGreeting')));
+    await tester.pumpAndSettle();
+
+    final dialog = tester.getRect(find.byType(AlertDialog));
+    final greeting = tester.getRect(find.byKey(const Key('characterGreeting')));
+    expect(greeting.bottom, lessThanOrEqualTo(dialog.bottom));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('发送按钮提供无障碍提示', (tester) async {
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: VirtualGirlPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.byTooltip('发送消息'), findsOneWidget);
   });
 
   testWidgets('历史弹窗提供搜索提示和清空说明', (tester) async {

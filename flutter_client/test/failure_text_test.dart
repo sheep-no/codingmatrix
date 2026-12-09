@@ -13,12 +13,38 @@ void main() {
     expect(httpFailureText(502), contains('上游服务不可用'));
     expect(httpFailureText(503), contains('服务暂不可用'));
     expect(httpFailureText(507), contains('磁盘空间不足'));
+    expect(httpFailureText(413), contains('超过服务端限制'));
+    expect(httpFailureText(415), contains('不支持该文件类型'));
     expect(httpFailureText(418), contains('HTTP 418'));
   });
 
   test('未知 5xx 与未知 4xx 使用不同兜底文案', () {
     expect(httpFailureReason(599), '服务端异常，请稍后重试');
     expect(httpFailureReason(418), '请求失败');
+  });
+
+  test('变更请求按状态码区分恢复提示，403 不再提示恢复任务', () {
+    // A160：管理员权限拒绝提示管理员处理，不要求用户恢复任务。
+    expect(
+      mutationFailureText(403, '需要管理员权限'),
+      '当前账号无管理员权限，请联系管理员调整（HTTP 403）',
+    );
+    expect(mutationFailureText(403, '需要管理员权限'), isNot(contains('恢复')));
+    // 其他 403 原因保留后端原文，避免被管理员文案掩盖。
+    expect(
+      mutationFailureText(403, '无效的用户身份，请重新登录'),
+      '无效的用户身份，请重新登录（HTTP 403）',
+    );
+    expect(mutationFailureText(403, null), '当前账号无管理员权限，请联系管理员调整（HTTP 403）');
+    // 非法参数是确定性拒绝，保留原因且不带恢复话术。
+    expect(mutationFailureText(422, '限制值必须为正整数'), '限制值必须为正整数（HTTP 422）');
+    expect(mutationFailureText(422, '限制值必须为正整数'), isNot(contains('恢复')));
+    // 服务端异常时结果未知，才提示确认任务状态。
+    expect(mutationFailureText(500, '生成失败'), '生成失败（HTTP 500），请确认任务状态后手动恢复');
+    expect(
+      mutationFailureText(507, null),
+      '服务器磁盘空间不足，请清理后重试（HTTP 507），请确认任务状态后手动恢复',
+    );
   });
 
   test('错误体提取后端可操作原因', () {

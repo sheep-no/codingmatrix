@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../application/auth_controller.dart';
+import '../infrastructure/auth/login_draft_store.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
@@ -14,19 +16,65 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  final _baseUrlController = TextEditingController(
-    text: 'http://127.0.0.1:8080',
-  );
+  final _baseUrlController = TextEditingController();
+  late final String _defaultBaseUrl;
   bool _obscurePassword = true;
+  // Keep the form quiet until the first submit. Validating on the very first
+  // focus interaction made an untouched password field show a red error.
+  bool _showValidation = false;
+  // 程序性回填草稿时不应清除刚显示的过期提示，只有用户输入/自动填充才清。
+  bool _restoringDraft = false;
 
   @override
   void initState() {
     super.initState();
-    _baseUrlController.text = ref.read(cloudAuthClientProvider).baseUrl;
+    _defaultBaseUrl = _initialBaseUrl(
+      ref.read(cloudAuthClientProvider).baseUrl,
+    );
+    _baseUrlController.text = _defaultBaseUrl;
+    // 监听 controller 而非仅依赖输入框的 onChanged：密码管理器/系统自动填充
+    // 直接写入文本时不会触发 onChanged，红字会一直残留。
+    _emailController.addListener(_clearAuthError);
+    _passwordController.addListener(_clearAuthError);
+    _baseUrlController.addListener(_clearAuthError);
+    _loadDraft();
+  }
+
+  void _clearAuthError() {
+    if (_restoringDraft) return;
+    ref.read(authControllerProvider.notifier).clearError();
+  }
+
+  String _initialBaseUrl(String configured) {
+    final mobile =
+        defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    if (mobile && configured == 'http://127.0.0.1:8080') return '';
+    return configured;
+  }
+
+  Future<void> _loadDraft() async {
+    final draft = await ref.read(loginDraftStoreProvider).read();
+    if (!mounted || draft == null) return;
+    _restoringDraft = true;
+    setState(() {
+      final baseUrl = _baseUrlController.text.trim();
+      if (draft.baseUrl.isNotEmpty &&
+          (baseUrl.isEmpty || baseUrl == _defaultBaseUrl)) {
+        _baseUrlController.text = draft.baseUrl;
+      }
+      if (draft.email.isNotEmpty && _emailController.text.trim().isEmpty) {
+        _emailController.text = draft.email;
+      }
+    });
+    _restoringDraft = false;
   }
 
   @override
   void dispose() {
+    _emailController.removeListener(_clearAuthError);
+    _passwordController.removeListener(_clearAuthError);
+    _baseUrlController.removeListener(_clearAuthError);
     _emailController.dispose();
     _passwordController.dispose();
     _baseUrlController.dispose();
@@ -34,15 +82,24 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 
   Future<void> _submit() async {
+    if (!_showValidation) {
+      setState(() => _showValidation = true);
+    }
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
     }
+    final email = _emailController.text.trim();
+    final serviceUrl = _baseUrlController.text.trim();
+    await ref
+        .read(loginDraftStoreProvider)
+        .save(baseUrl: serviceUrl, email: email);
+    if (!mounted) return;
     await ref
         .read(authControllerProvider.notifier)
         .login(
-          email: _emailController.text.trim(),
+          email: email,
           password: _passwordController.text,
-          serviceUrl: _baseUrlController.text.trim(),
+          serviceUrl: serviceUrl,
         );
   }
 
@@ -61,6 +118,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   padding: const EdgeInsets.all(28),
                   child: Form(
                     key: _formKey,
+                    autovalidateMode: _showValidation
+                        ? AutovalidateMode.onUserInteraction
+                        : AutovalidateMode.disabled,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -69,16 +129,16 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           width: 56,
                           height: 56,
                           decoration: BoxDecoration(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.primaryContainer,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .primaryContainer,
                             borderRadius: BorderRadius.circular(16),
                           ),
                           child: Icon(
                             Icons.auto_awesome,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onPrimaryContainer,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onPrimaryContainer,
                             size: 28,
                           ),
                         ),
@@ -99,7 +159,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           decoration: const InputDecoration(
                             prefixIcon: Icon(Icons.link),
                             labelText: 'API Base URL',
-                            helperText: '云端服务地址',
+                            helperText: '云端服务地址，真机请填写可访问的域名或 IP',
                           ),
                           validator: (value) =>
                               value == null || value.trim().isEmpty
@@ -150,17 +210,17 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             key: const Key('loginError'),
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.errorContainer,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .errorContainer,
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Text(
                               auth.errorMessage!,
                               style: TextStyle(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onErrorContainer,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onErrorContainer,
                               ),
                             ),
                           ),
@@ -170,12 +230,19 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           key: const Key('loginButton'),
                           onPressed: auth.isLoading ? null : _submit,
                           child: auth.isLoading
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
+                              ? const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    ),
+                                    SizedBox(width: 10),
+                                    Text('登录'),
+                                  ],
                                 )
                               : const Text('登录'),
                         ),

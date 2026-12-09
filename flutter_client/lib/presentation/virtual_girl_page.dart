@@ -17,36 +17,100 @@ class VirtualGirlPage extends ConsumerStatefulWidget {
 
 class _VirtualGirlPageState extends ConsumerState<VirtualGirlPage> {
   final input = TextEditingController();
+  final _scrollController = ScrollController();
   bool historyBusy = false;
   bool libraryBusy = false;
-  bool voiceMode = false;
+  // When enabled, replies are read aloud (TTS). Typed input stays text; the
+  // toggle no longer pretends a transcript was captured.
+  bool voiceReply = false;
   // Bumped on account change so an in-flight library request does not open a
   // sheet over the next account.
   int _epoch = 0;
+  // Persistent inline hint for an empty send; see ChatPage for the rationale.
+  bool _emptySendHint = false;
   @override
   void initState() {
     super.initState();
+    _scheduleScrollToBottom();
+    input.addListener(_onInputChanged);
     Future.microtask(() => ref.read(girlAiControllerProvider.notifier).load());
+  }
+
+  void _onInputChanged() {
+    if (!mounted) return;
+    setState(() {
+      if (_emptySendHint && input.text.trim().isNotEmpty) {
+        _emptySendHint = false;
+      }
+    });
   }
 
   @override
   void dispose() {
+    input.removeListener(_onInputChanged);
     input.dispose();
+    _scrollController.dispose();
     super.dispose();
+  }
+
+  void _scheduleScrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+    });
+  }
+
+  // Follow the conversation only when the user is already near the bottom, so
+  // scrolling up to read history is not yanked away by a new reply.
+  void _followNewContent(GirlAiState? previous, GirlAiState next) {
+    if (previous == null) return;
+    if (previous.messages.length == next.messages.length &&
+        previous.loading == next.loading) {
+      return;
+    }
+    if (_scrollController.hasClients) {
+      final position = _scrollController.position;
+      if (position.maxScrollExtent - position.pixels > 80) return;
+    }
+    _scheduleScrollToBottom();
   }
 
   void _send() {
     final value = input.text.trim();
     // Enter bypasses the disabled send button, so keep the draft whenever the
     // controller would refuse it (an in-flight reply already owns the turn).
-    if (value.isEmpty || ref.read(girlAiControllerProvider).loading) return;
+    if (ref.read(girlAiControllerProvider).loading) return;
+    if (value.isEmpty) {
+      // 空输入不再静默无反应：与工作台/PPT/图片生成一致给出明确提示。
+      // 先收起键盘，避免浮动提示被输入法挡住导致看起来仍无反馈。
+      FocusManager.instance.primaryFocus?.unfocus();
+      setState(() => _emptySendHint = true);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('请先输入消息内容')));
+      return;
+    }
+    if (_emptySendHint) setState(() => _emptySendHint = false);
     input.clear();
     final controller = ref.read(girlAiControllerProvider.notifier);
-    if (voiceMode) {
-      controller.sendVoice(value);
-    } else {
-      controller.send(value);
-    }
+    controller.send(value);
+  }
+
+  // TTS is not wired up yet, so make the fallback explicit instead of leaving
+  // the user with a dead button.
+  void _playReply(String text) {
+    if (text.trim().isEmpty) return;
+    // 收起键盘，避免浮动提示被输入法挡住，让用户确实看到反馈。
+    FocusManager.instance.primaryFocus?.unfocus();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('语音播报暂不可用，已显示文字回复'),
+          duration: Duration(seconds: 3),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   void _resetAccount() {
@@ -134,9 +198,10 @@ class _VirtualGirlPageState extends ConsumerState<VirtualGirlPage> {
       (_, __) => _resetAccount(),
     );
     ref.listen(apiBaseUrlProvider, (_, __) => _resetAccount());
+    ref.listen(girlAiControllerProvider, _followNewContent);
     final state = ref.watch(girlAiControllerProvider);
     return ShellScaffold(
-      title: '虚拟姬',
+      title: 'GirlAI 伴侣',
       actions: [
         IconButton(
           tooltip: '角色库',
@@ -176,25 +241,6 @@ class _VirtualGirlPageState extends ConsumerState<VirtualGirlPage> {
                   ],
                 ),
               ),
-            if (state.emotion != null || state.intent != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 4,
-                ),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    if (state.emotion != null)
-                      Chip(label: Text('情绪: ${state.emotion!.label}')),
-                    if (state.intent != null)
-                      Chip(label: Text('意图: ${state.intent!.label}')),
-                    if (state.voiceInput?.status == 'received')
-                      const Chip(label: Text('语音已识别')),
-                  ],
-                ),
-              ),
             Expanded(
               child: state.loading && state.messages.isEmpty
                   ? const Center(child: CircularProgressIndicator())
@@ -206,19 +252,90 @@ class _VirtualGirlPageState extends ConsumerState<VirtualGirlPage> {
                       onRetry: () =>
                           ref.read(girlAiControllerProvider.notifier).load(),
                     )
+                  : state.messages.isEmpty
+                  ? _FirstUseGuide(
+                      characterName: state.characterName,
+                      onPrompt: (prompt) {
+                        input.text = prompt;
+                        _send();
+                      },
+                    )
                   : ListView.builder(
+                      controller: _scrollController,
                       padding: const EdgeInsets.all(16),
-                      itemCount: state.messages.length,
+                      // 等待回复时在列表末尾追加一个「正在输入」占位，避免用户
+                      // 以为卡死。
+                      itemCount:
+                          state.messages.length + (state.loading ? 1 : 0),
                       itemBuilder: (context, index) {
+                        if (index >= state.messages.length) {
+                          return const _TypingIndicator();
+                        }
                         final message = state.messages[index];
+                        final isUser = message.role == 'user';
+                        final hasMeta =
+                            !isUser &&
+                            (message.emotionLabel != null ||
+                                message.intentLabel != null ||
+                                message.voiceReceived);
                         return Align(
-                          alignment: message.role == 'user'
+                          alignment: isUser
                               ? Alignment.centerRight
                               : Alignment.centerLeft,
                           child: Card(
                             child: Padding(
                               padding: const EdgeInsets.all(12),
-                              child: Text(message.content),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (hasMeta)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 6),
+                                      child: Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        children: [
+                                          if (message.emotionLabel != null)
+                                            _MetaChip(
+                                              label:
+                                                  '情绪: ${message.emotionLabel}',
+                                            ),
+                                          if (message.intentLabel != null)
+                                            _MetaChip(
+                                              label:
+                                                  '意图: ${message.intentLabel}',
+                                            ),
+                                          if (message.voiceReceived)
+                                            const _MetaChip(label: '语音已识别'),
+                                        ],
+                                      ),
+                                    ),
+                                  Text(message.content),
+                                  if (!isUser)
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        const Text(
+                                          '语音播报暂不可用',
+                                          style: TextStyle(fontSize: 11),
+                                        ),
+                                        IconButton(
+                                          tooltip: '语音播报暂不可用',
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed: () =>
+                                              _playReply(message.content),
+                                          icon: Icon(
+                                            Icons.volume_off,
+                                            size: 18,
+                                            color: Theme.of(context)
+                                                .disabledColor,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
                         );
@@ -243,6 +360,17 @@ class _VirtualGirlPageState extends ConsumerState<VirtualGirlPage> {
                                   .retryLastTurn(),
                         icon: const Icon(Icons.refresh),
                         label: const Text('点击重试'),
+                      ),
+                    if (!state.canRetryTurn)
+                      TextButton.icon(
+                        key: const Key('girlReloadButton'),
+                        onPressed: state.loading
+                            ? null
+                            : () => ref
+                                  .read(girlAiControllerProvider.notifier)
+                                  .load(),
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('重新加载'),
                       ),
                   ],
                 ),
@@ -278,12 +406,12 @@ class _VirtualGirlPageState extends ConsumerState<VirtualGirlPage> {
                   ),
                 ),
               ),
-            if (voiceMode)
+            if (voiceReply)
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 12),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text('语音模式：发送将按语音转写处理'),
+                  child: Text('语音播报：回复将尝试朗读，暂不可用时回退为文字'),
                 ),
               ),
             Padding(
@@ -291,23 +419,34 @@ class _VirtualGirlPageState extends ConsumerState<VirtualGirlPage> {
               child: Row(
                 children: [
                   IconButton(
-                    tooltip: voiceMode ? '退出语音模式' : '语音输入',
-                    isSelected: voiceMode,
+                    tooltip: voiceReply ? '关闭语音播报' : '语音播报',
+                    isSelected: voiceReply,
                     onPressed: state.loading
                         ? null
-                        : () => setState(() => voiceMode = !voiceMode),
-                    icon: const Icon(Icons.mic),
+                        : () => setState(() => voiceReply = !voiceReply),
+                    icon: const Icon(Icons.volume_up),
                   ),
                   Expanded(
                     child: TextField(
                       controller: input,
                       onSubmitted: (_) => _send(),
-                      decoration: const InputDecoration(hintText: '和虚拟姬聊天'),
+                      decoration: InputDecoration(
+                        hintText: '和${state.characterName}聊天',
+                        errorText: _emptySendHint ? '请先输入消息内容' : null,
+                      ),
                     ),
                   ),
-                  IconButton(
-                    onPressed: state.loading ? null : _send,
-                    icon: const Icon(Icons.send),
+                  Opacity(
+                    // 空输入时置灰，但仍可点击以给出「请先输入消息内容」。
+                    opacity: input.text.trim().isEmpty && !state.loading
+                        ? 0.5
+                        : 1,
+                    child: IconButton(
+                      key: const Key('girlSendButton'),
+                      tooltip: '发送消息',
+                      onPressed: state.loading ? null : _send,
+                      icon: const Icon(Icons.send),
+                    ),
                   ),
                 ],
               ),
@@ -315,6 +454,89 @@ class _VirtualGirlPageState extends ConsumerState<VirtualGirlPage> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _TypingIndicator extends StatelessWidget {
+  const _TypingIndicator();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Align(
+      alignment: Alignment.centerLeft,
+      child: Card(
+        child: Padding(
+          padding: EdgeInsets.all(12),
+          child: Text('正在输入…', key: Key('girlTypingIndicator')),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact chip used for per-turn companion metadata (emotion/intent/voice).
+class _MetaChip extends StatelessWidget {
+  const _MetaChip({required this.label});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Chip(
+      label: Text(label),
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+  }
+}
+
+/// Empty-state guidance shown before the first message so a fresh page offers
+/// concrete ways to start chatting instead of only a blank list.
+class _FirstUseGuide extends StatelessWidget {
+  const _FirstUseGuide({required this.characterName, required this.onPrompt});
+
+  final String characterName;
+  final ValueChanged<String> onPrompt;
+
+  static const _prompts = ['陪我吐槽一下', '讲讲你的一天', '听我说说心事'];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // Scrollable so the empty state stays reachable when the on-screen
+    // keyboard shrinks the viewport.
+    return ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      children: [
+        Column(
+          children: [
+            Icon(
+              Icons.forum_outlined,
+              size: 40,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '今天想和$characterName聊点什么？',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleSmall,
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                for (final prompt in _prompts)
+                  ActionChip(
+                    label: Text(prompt),
+                    onPressed: () => onPrompt(prompt),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -437,6 +659,13 @@ class _LibraryEmpty extends StatelessWidget {
   }
 }
 
+class _HistoryGroup {
+  _HistoryGroup({required this.start, required this.records});
+
+  final DateTime? start;
+  final List<GirlHistory> records;
+}
+
 class _HistorySheet extends ConsumerStatefulWidget {
   const _HistorySheet();
   @override
@@ -468,7 +697,7 @@ class _HistorySheetState extends ConsumerState<_HistorySheet> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('清空历史记录'),
-        content: const Text('将删除当前账号的全部虚拟姬对话历史，且无法恢复。'),
+        content: const Text('将删除当前账号的全部伴侣对话历史，且无法恢复。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -489,9 +718,47 @@ class _HistorySheetState extends ConsumerState<_HistorySheet> {
     );
   }
 
+  static String _formatTime(DateTime? time) {
+    if (time == null) return '未知时间';
+    final local = time.toLocal();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${local.year}-${two(local.month)}-${two(local.day)} '
+        '${two(local.hour)}:${two(local.minute)}';
+  }
+
+  static String _roleLabel(String role, String characterName) =>
+      role == 'user' ? '我' : characterName;
+
+  /// Group newest-first records into conversations by a 30-minute gap, so the
+  /// flat message stream reads as discrete sessions with a start time.
+  static List<_HistoryGroup> _groupHistory(List<GirlHistory> records) {
+    final groups = <List<GirlHistory>>[];
+    for (final record in records) {
+      if (groups.isEmpty) {
+        groups.add([record]);
+        continue;
+      }
+      final last = groups.last;
+      final lastTime = last.last.createdAt;
+      if (record.createdAt != null &&
+          lastTime != null &&
+          lastTime.difference(record.createdAt!).inMinutes < 30) {
+        last.add(record);
+      } else {
+        groups.add([record]);
+      }
+    }
+    return [
+      for (final group in groups)
+        _HistoryGroup(start: group.last.createdAt, records: group),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
-    final records = ref.watch(girlAiControllerProvider).history;
+    final state = ref.watch(girlAiControllerProvider);
+    final records = state.history;
+    final characterName = state.characterName;
     final controller = ref.read(girlAiControllerProvider.notifier);
     return SafeArea(
       child: SizedBox(
@@ -544,24 +811,108 @@ class _HistorySheetState extends ConsumerState<_HistorySheet> {
                       title: '暂无历史记录',
                       subtitle: '完成一次对话后，记录会出现在这里',
                     )
-                  : ListView.builder(
-                      itemCount: records.length,
-                      itemBuilder: (_, index) {
-                        final item = records[index];
-                        return ListTile(
-                          title: Text(item.content),
-                          subtitle: Text(item.role),
-                          trailing: IconButton(
-                            tooltip: '删除记录',
-                            onPressed: busy
-                                ? null
-                                : () => _run(
-                                    () => controller.deleteHistoryRecords(
-                                      ids: [item.id],
+                  : Builder(
+                      builder: (context) {
+                        final groups = _groupHistory(records);
+                        return ListView.builder(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          itemCount: groups.length,
+                          itemBuilder: (_, index) {
+                            final group = groups[index];
+                            return Card(
+                              margin: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      12,
+                                      8,
+                                      8,
+                                      0,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            _formatTime(group.start),
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .labelMedium,
+                                          ),
+                                        ),
+                                        TextButton(
+                                          onPressed: busy
+                                              ? null
+                                              : () {
+                                                  controller
+                                                      .continueConversation(
+                                                        group.records,
+                                                      );
+                                                  Navigator.of(context).pop();
+                                                },
+                                          child: const Text('继续这段对话'),
+                                        ),
+                                      ],
                                     ),
                                   ),
-                            icon: const Icon(Icons.delete_outline),
-                          ),
+                                  for (final item in group.records.reversed)
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        16,
+                                        6,
+                                        8,
+                                        6,
+                                      ),
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                // 角色标签放在正文上方，符合聊天记录
+                                                // 的常见阅读顺序。
+                                                Text(
+                                                  _roleLabel(
+                                                    item.role,
+                                                    characterName,
+                                                  ),
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .labelMedium,
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(item.content),
+                                              ],
+                                            ),
+                                          ),
+                                          IconButton(
+                                            tooltip: '删除记录',
+                                            onPressed: busy
+                                                ? null
+                                                : () => _run(
+                                                    () => controller
+                                                        .deleteHistoryRecords(
+                                                          ids: [item.id],
+                                                        ),
+                                                  ),
+                                            icon: const Icon(
+                                              Icons.delete_outline,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            );
+                          },
                         );
                       },
                     ),
@@ -599,6 +950,31 @@ class _CharacterSheetState extends ConsumerState<_CharacterSheet> {
       context: context,
       builder: (_) => const _CreateCharacterDialog(),
     );
+  }
+
+  Future<void> _confirmDelete(GirlCharacter character) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('删除角色'),
+        content: Text('确定删除「${character.name}」吗？此操作无法撤销。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('girlDeleteConfirmButton'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await ref
+        .read(girlAiControllerProvider.notifier)
+        .deleteCharacter(character.id);
   }
 
   @override
@@ -675,9 +1051,7 @@ class _CharacterSheetState extends ConsumerState<_CharacterSheet> {
                               },
                               onDelete: state.busyIds.contains(character.id)
                                   ? null
-                                  : () => controller.deleteCharacter(
-                                      character.id,
-                                    ),
+                                  : () => _confirmDelete(character),
                             ),
                         ],
                       ],
@@ -832,9 +1206,8 @@ class _CreateCharacterDialogState
     setState(() => busy = false);
     final message = ref.read(girlAiControllerProvider).error;
     if (message != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
@@ -848,7 +1221,7 @@ class _CreateCharacterDialogState
           TextField(
             key: const Key('characterName'),
             controller: name,
-            decoration: const InputDecoration(labelText: '名称'),
+            decoration: const InputDecoration(labelText: '名称（必填）'),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -867,6 +1240,7 @@ class _CreateCharacterDialogState
           ),
           const SizedBox(height: 12),
           TextField(
+            key: const Key('characterGreeting'),
             controller: greeting,
             decoration: const InputDecoration(labelText: '开场白'),
           ),

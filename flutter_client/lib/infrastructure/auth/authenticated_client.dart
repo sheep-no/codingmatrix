@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:pointycastle/digests/sha256.dart';
 
 import 'package:http/http.dart' as http;
@@ -30,7 +32,19 @@ class AuthenticatedClient extends http.BaseClient {
     Duration? timeout,
     Duration? streamTimeout,
   }) async {
+    // Uploads carry a file body, so a fixed 20-second request timeout aborts
+    // perfectly healthy transfers on slow mobile networks and reports them as
+    // "connection interrupted". Scale the deadline with the body size instead.
+    final isUpload = request is http.MultipartRequest;
     final limit = timeout ?? auth.timeout;
+    final uploadLimit = isUpload
+        ? Duration(
+            seconds: (120 + request.contentLength ~/ (64 * 1024)).clamp(
+              120,
+              1800,
+            ),
+          )
+        : limit;
     final streamLimit = streamTimeout ?? limit;
     final session = auth.session;
     if (session == null) throw CloudAuthException('请重新登录');
@@ -48,8 +62,19 @@ class AuthenticatedClient extends http.BaseClient {
     request.headers.addAll(headers);
     request.followRedirects = false;
     retry?.headers.addAll(request.headers);
+    // A fresh clone is needed for replaying a dropped connection: once sent, a
+    // BaseRequest is finalized and cannot be sent again.
+    final connectionRetry = safe
+        ? (http.Request(request.method, request.url)
+            ..headers.addAll(request.headers)
+            ..followRedirects = false)
+        : null;
     try {
-      final response = await transport.send(request).timeout(limit);
+      final response = await _sendWithRetry(
+        request,
+        connectionRetry,
+        uploadLimit,
+      );
       if (auth.session?.accessTokenRef != ref) {
         await response.stream.drain<void>().timeout(limit);
         throw CloudAuthException('认证上下文已切换');
@@ -80,10 +105,49 @@ class AuthenticatedClient extends http.BaseClient {
       return await _checked(retried, safe, streamLimit);
     } on CloudAuthException {
       rethrow;
+    } on TimeoutException {
+      throw CloudAuthException(
+        isUpload
+            ? '上传超时，请检查网络后重试'
+            : (safe ? '网络请求超时，请重试' : '请求超时，请求结果未知，请确认任务状态后手动恢复'),
+      );
     } catch (_) {
       throw CloudAuthException(
-        safe ? '网络请求失败，请重试' : '连接中断，请求结果未知，请确认任务状态后手动恢复',
+        isUpload
+            ? '上传中断，请检查网络后重试'
+            : (safe ? '网络请求失败，请重试' : '连接中断，请求结果未知，请确认任务状态后手动恢复'),
       );
+    }
+  }
+
+  /// Sends a request, retrying a safe (GET/HEAD) request once when the
+  /// connection fails before the server replies.
+  ///
+  /// The device and the gateway sometimes drop a reused keep-alive connection
+  /// right as the app opens it: the first call reports "网络请求失败" after the
+  /// socket closes, and the user's immediate second tap succeeds on a fresh
+  /// connection. Those calls are idempotent, so replaying them hides the cold
+  /// start hiccup without risking duplicate mutations. Streaming responses are
+  /// not retried here because their body has already started once the future
+  /// completes.
+  Future<http.StreamedResponse> _sendWithRetry(
+    http.BaseRequest request,
+    http.BaseRequest? retry,
+    Duration limit,
+  ) async {
+    try {
+      return await transport.send(request).timeout(limit);
+    } on TimeoutException {
+      // A timeout already used the full budget; retrying would double the wait
+      // instead of rescuing a fast connection reset.
+      rethrow;
+    } on CloudAuthException {
+      rethrow;
+    } catch (_) {
+      if (retry == null) rethrow;
+      // A retried GET/HEAD is cheap and safe: opening a brand-new connection
+      // is exactly what a user's manual second attempt does.
+      return await transport.send(retry).timeout(limit);
     }
   }
 
@@ -99,8 +163,11 @@ class AuthenticatedClient extends http.BaseClient {
       final body = await _readErrorBody(response.stream, limit);
       final detail = serverFailureDetail(body);
       throw CloudAuthException(
-        '${detail == null ? httpFailureText(response.statusCode) : '$detail（HTTP ${response.statusCode}）'}'
-        '${safe ? '' : '，请确认任务状态后手动恢复'}',
+        safe
+            ? (detail == null
+                  ? httpFailureText(response.statusCode)
+                  : '$detail（HTTP ${response.statusCode}）')
+            : mutationFailureText(response.statusCode, detail),
         statusCode: response.statusCode,
       );
     }
@@ -186,15 +253,40 @@ class AuthenticatedClient extends http.BaseClient {
     return response.body;
   }
 
-  Future<Map<String, dynamic>> uploadFile(String path) async {
+  /// Uploads one file and reports byte progress. A large attachment can spend
+  /// minutes on a slow mobile network, so uploads use a size-scaled timeout
+  /// instead of the 20-second request timeout used by ordinary API calls.
+  Future<Map<String, dynamic>> uploadFile(
+    String path, {
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    final file = File(path);
+    final length = await file.length();
+    final name = path.split(RegExp(r'[/\\]')).last;
+    var sent = 0;
+    final stream = file.openRead().transform(
+      StreamTransformer<List<int>, List<int>>.fromHandlers(
+        handleData: (chunk, sink) {
+          sent += chunk.length;
+          onProgress?.call(sent, length);
+          sink.add(chunk);
+        },
+      ),
+    );
     final request = http.MultipartRequest(
       'POST',
       Uri.parse(auth.baseUrl).resolve('/api/v1/files/upload'),
     );
-    request.files.add(await http.MultipartFile.fromPath('file', path));
-    final response = await http.Response.fromStream(await send(request));
-    final decoded = jsonDecode(response.body);
-    return Map<String, dynamic>.from(decoded as Map);
+    request.files.add(
+      http.MultipartFile('file', stream, length, filename: name),
+    );
+    try {
+      final response = await http.Response.fromStream(await send(request));
+      final decoded = jsonDecode(response.body);
+      return Map<String, dynamic>.from(decoded as Map);
+    } on TimeoutException {
+      throw CloudAuthException('上传超时，请检查网络后重试');
+    }
   }
 
   Future<Map<String, dynamic>> uploadFileResumable(String path) async {
@@ -206,12 +298,10 @@ class AuthenticatedClient extends http.BaseClient {
         .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
         .join();
     final name = path.split(Platform.pathSeparator).last;
-    final init =
-        await requestJson(
-              '/api/v1/files/upload/init?filename=${Uri.encodeQueryComponent(name)}&file_size=$length&file_hash=$digest',
-              method: 'POST',
-            )
-            as Map;
+    final init = await requestJson(
+      '/api/v1/files/upload/init?filename=${Uri.encodeQueryComponent(name)}&file_size=$length&file_hash=$digest',
+      method: 'POST',
+    ) as Map;
     final fileId = '${init['file_id']}';
     if (init['status'] == 'exists') {
       return _flattenFileRecord(init['existing_file']);
@@ -246,13 +336,36 @@ class AuthenticatedClient extends http.BaseClient {
         throw CloudAuthException('分片上传失败：${response.statusCode}');
       }
     }
-    final merged =
-        await requestJson(
-              '/api/v1/files/upload/merge/$fileId?filename=${Uri.encodeQueryComponent(name)}&file_hash=$digest&file_size=$length',
-              method: 'POST',
-            )
-            as Map;
+    final merged = await requestJson(
+      '/api/v1/files/upload/merge/$fileId?filename=${Uri.encodeQueryComponent(name)}&file_hash=$digest&file_size=$length',
+      method: 'POST',
+    ) as Map;
     return _flattenFileRecord(merged['file'] ?? merged);
+  }
+
+  Future<void> deleteFile(int id) async {
+    await requestJson('/api/v1/files/$id', method: 'DELETE');
+  }
+
+  // Lists the current account's uploaded files (server enforces user scope).
+  // Returns the raw `files` records so the page can render them like freshly
+  // uploaded ones.
+  Future<List<Map<String, dynamic>>> listFiles({
+    int page = 1,
+    int pageSize = 50,
+    int? conversationId,
+  }) async {
+    final query = StringBuffer('page=$page&page_size=$pageSize');
+    if (conversationId != null) {
+      query.write('&conversation_id=$conversationId');
+    }
+    final result = await requestJson('/api/v1/files?$query', method: 'GET');
+    final records = result is Map ? result['files'] : result;
+    if (records is! List) return const [];
+    return records
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
   }
 
   // The resumable endpoints wrap the file record in an envelope; uploadFile

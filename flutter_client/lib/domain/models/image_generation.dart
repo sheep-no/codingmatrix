@@ -18,7 +18,7 @@ class ImageGenerationInput {
   bool get valid =>
       prompt.trim().isNotEmpty &&
       steps >= 20 &&
-      steps <= 100 &&
+      steps <= 49 &&
       guidance >= 1 &&
       guidance <= 20 &&
       count >= 1 &&

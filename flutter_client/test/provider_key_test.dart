@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -91,77 +92,71 @@ void main() {
     expect(deletes, 0);
     expect(tester.takeException(), isNull);
   });
-  test(
-    'SPKI key submission uses randomized OAEP SHA256 and token response',
-    () async {
-      final secure = Random.secure();
-      final random = FortunaRandom()
-        ..seed(
-          KeyParameter(
-            Uint8List.fromList(List.generate(32, (_) => secure.nextInt(256))),
-          ),
-        );
-      final generator = RSAKeyGenerator()
-        ..init(
-          ParametersWithRandom(
-            RSAKeyGeneratorParameters(BigInt.from(65537), 2048, 64),
-            random,
-          ),
-        );
-      final pair = generator.generateKeyPair();
-      final public = pair.publicKey as RSAPublicKey;
-      final rsa = ASN1Sequence(
-        elements: [ASN1Integer(public.modulus), ASN1Integer(public.exponent)],
-      );
-      final spki = ASN1Sequence(
-        elements: [
-          ASN1Sequence(
-            elements: [
-              ASN1ObjectIdentifier.fromIdentifierString('1.2.840.113549.1.1.1'),
-              ASN1Null(),
-            ],
-          ),
-          ASN1BitString(stringValues: rsa.encode()),
-        ],
-      );
-      final pem =
-          '-----BEGIN PUBLIC KEY-----\n${base64Encode(spki.encode())}\n-----END PUBLIC KEY-----';
-      final ciphertexts = <String>[];
-      final client = ProviderKeyClient(
-        RecordingApi((path, method, body) async {
-          if (path.endsWith('/public-key')) return {'public_key': pem};
-          expect(path, '/api/v1/agent/apikey');
-          expect(method, 'POST');
-          final payload = body as Map;
-          expect(payload['provider'], 'siliconflow');
-          expect(payload['ttl'], 86400);
-          final encrypted = payload['encrypted_key'] as String;
-          ciphertexts.add(encrypted);
-          final decrypt = OAEPEncoding.withSHA256(RSAEngine())
-            ..init(
-              false,
-              PrivateKeyParameter<RSAPrivateKey>(
-                pair.privateKey as RSAPrivateKey,
-              ),
-            );
-          expect(
-            utf8.decode(decrypt.process(base64Decode(encrypted))),
-            'test-provider-secret',
-          );
-          return {'success': true, 'token': 'opaque-reference'};
-        }),
-      );
-      expect(
-        await client.submit(
-          key: 'test-provider-secret',
-          provider: 'siliconflow',
+  test('SPKI key submission uses randomized OAEP SHA256 and token response', () async {
+    final secure = Random.secure();
+    final random = FortunaRandom()
+      ..seed(
+        KeyParameter(
+          Uint8List.fromList(List.generate(32, (_) => secure.nextInt(256))),
         ),
-        'opaque-reference',
       );
-      await client.submit(key: 'test-provider-secret', provider: 'siliconflow');
-      expect(ciphertexts[0], isNot(ciphertexts[1]));
-    },
-  );
+    final generator = RSAKeyGenerator()
+      ..init(
+        ParametersWithRandom(
+          RSAKeyGeneratorParameters(BigInt.from(65537), 2048, 64),
+          random,
+        ),
+      );
+    final pair = generator.generateKeyPair();
+    final public = pair.publicKey as RSAPublicKey;
+    final rsa = ASN1Sequence(
+      elements: [ASN1Integer(public.modulus), ASN1Integer(public.exponent)],
+    );
+    final spki = ASN1Sequence(
+      elements: [
+        ASN1Sequence(
+          elements: [
+            ASN1ObjectIdentifier.fromIdentifierString('1.2.840.113549.1.1.1'),
+            ASN1Null(),
+          ],
+        ),
+        ASN1BitString(stringValues: rsa.encode()),
+      ],
+    );
+    final pem =
+        '-----BEGIN PUBLIC KEY-----\n${base64Encode(spki.encode())}\n-----END PUBLIC KEY-----';
+    final ciphertexts = <String>[];
+    final client = ProviderKeyClient(
+      RecordingApi((path, method, body) async {
+        if (path.endsWith('/public-key')) return {'public_key': pem};
+        expect(path, '/api/v1/agent/apikey');
+        expect(method, 'POST');
+        final payload = body as Map;
+        expect(payload['provider'], 'siliconflow');
+        expect(payload['ttl'], 86400);
+        final encrypted = payload['encrypted_key'] as String;
+        ciphertexts.add(encrypted);
+        final decrypt = OAEPEncoding.withSHA256(RSAEngine())
+          ..init(
+            false,
+            PrivateKeyParameter<RSAPrivateKey>(
+              pair.privateKey as RSAPrivateKey,
+            ),
+          );
+        expect(
+          utf8.decode(decrypt.process(base64Decode(encrypted))),
+          'test-provider-secret',
+        );
+        return {'success': true, 'token': 'opaque-reference'};
+      }),
+    );
+    expect(
+      await client.submit(key: 'test-provider-secret', provider: 'siliconflow'),
+      'opaque-reference',
+    );
+    await client.submit(key: 'test-provider-secret', provider: 'siliconflow');
+    expect(ciphertexts[0], isNot(ciphertexts[1]));
+  });
 
   test('list selection, disable and delete follow backend contracts', () async {
     var enabled = true;
@@ -213,7 +208,18 @@ void main() {
         return {'success': false, 'message': 'private provider detail'};
       }),
     );
-    await expectLater(client.test('ref'), throwsStateError);
+    await expectLater(
+      client.test('ref'),
+      throwsA(
+        isA<CloudAuthException>()
+            .having((error) => error.statusCode, 'statusCode', 200)
+            .having(
+              (error) => error.message,
+              'message',
+              contains('private provider detail'),
+            ),
+      ),
+    );
   });
 
   testWidgets('加载中网络断开显示配置加载失败', (tester) async {
@@ -417,7 +423,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.text('Provider 设置'), findsOneWidget);
+    expect(find.text('Provider 授权'), findsOneWidget);
     expect(find.text('openai · 授权 1'), findsNothing);
 
     await tester.pumpWidget(
@@ -594,6 +600,91 @@ void main() {
     );
   });
 
+  testWidgets('有效期显示到秒且不带微秒', (tester) async {
+    final container = ProviderContainer(
+      overrides: [
+        providerKeyControllerProvider.overrideWith(
+          (_) => ProviderKeyController(
+            ProviderKeyClient(
+              RecordingApi((path, method, body) async {
+                if (path == '/api/v1/agent/apikeys') {
+                  return [
+                    {
+                      'token': 'sensitive-token-reference',
+                      'provider': 'siliconflow',
+                      'status': 'verified',
+                      'enabled': true,
+                      'expires_at': '2026-11-26T03:09:58.883270',
+                    },
+                  ];
+                }
+                if (path == '/api/v1/agent/apikey/selection') {
+                  return {'token': null};
+                }
+                fail('unexpected $path');
+              }),
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: ProviderSettingsPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('有效期：2026-11-26 03:09:58'), findsOneWidget);
+    expect(find.textContaining('883270'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('历史长期 Key 单独标注，避免与 24 小时文案矛盾', (tester) async {
+    final container = ProviderContainer(
+      overrides: [
+        providerKeyControllerProvider.overrideWith(
+          (_) => ProviderKeyController(
+            ProviderKeyClient(
+              RecordingApi((path, method, body) async {
+                if (path == '/api/v1/agent/apikeys') {
+                  return [
+                    {
+                      'token': 'sensitive-token-reference',
+                      'provider': 'siliconflow',
+                      'status': 'verified',
+                      'enabled': true,
+                      'expires_at': '2036-11-21T04:17:10.720694+00:00',
+                    },
+                  ];
+                }
+                if (path == '/api/v1/agent/apikey/selection') {
+                  return {'token': null};
+                }
+                fail('unexpected $path');
+              }),
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: ProviderSettingsPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.textContaining('长期授权（历史数据）'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   Map<String, Object> listedKey() => {
     'token': 'sensitive-token-reference',
     'provider': 'openai',
@@ -631,10 +722,133 @@ void main() {
     await tester.tap(find.text('测试连接'));
     await tester.pump();
     await tester.pump();
-    expect(find.text('Provider Key 测试失败，请重试'), findsOneWidget);
+    expect(find.text('Provider Key 测试失败，请重试'), findsWidgets);
+    expect(find.byType(SnackBar), findsOneWidget);
     expect(find.text('连接测试通过'), findsNothing);
     expect(find.textContaining('connection lost'), findsNothing);
     expect(find.textContaining('sensitive-token'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('测试连接显示请求中状态并在成功后提示', (tester) async {
+    final pending = Completer<Object?>();
+    final container = ProviderContainer(
+      overrides: [
+        providerKeyControllerProvider.overrideWith(
+          (_) => ProviderKeyController(
+            ProviderKeyClient(
+              RecordingApi((path, method, body) async {
+                if (path == '/api/v1/agent/apikeys') return [listedKey()];
+                if (path == '/api/v1/agent/apikey/selection') {
+                  return {'token': null};
+                }
+                if (path == '/api/v1/agent/apikey/test') return pending.future;
+                throw StateError('unexpected $method $path');
+              }),
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: ProviderSettingsPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    await tester.tap(find.text('测试连接'));
+    await tester.pump();
+    expect(find.text('测试中'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    pending.complete({'success': true});
+    await tester.pumpAndSettle();
+    expect(find.text('测试中'), findsNothing);
+    expect(find.text('连接测试通过'), findsOneWidget);
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('测试连接失败提示 HTTP 状态和后端错误信息', (tester) async {
+    final container = ProviderContainer(
+      overrides: [
+        providerKeyControllerProvider.overrideWith(
+          (_) => ProviderKeyController(
+            ProviderKeyClient(
+              RecordingApi((path, method, body) async {
+                if (path == '/api/v1/agent/apikeys') return [listedKey()];
+                if (path == '/api/v1/agent/apikey/test') {
+                  throw CloudAuthException(
+                    '模型服务不可用（HTTP 502）',
+                    statusCode: 502,
+                  );
+                }
+                throw StateError('unexpected $method $path');
+              }),
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: ProviderSettingsPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('测试连接'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.textContaining('模型服务不可用'), findsWidgets);
+    expect(find.textContaining('HTTP 502'), findsWidgets);
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.text('连接测试通过'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('测试接口返回未通过时保留后端原因', (tester) async {
+    final container = ProviderContainer(
+      overrides: [
+        providerKeyControllerProvider.overrideWith(
+          (_) => ProviderKeyController(
+            ProviderKeyClient(
+              RecordingApi((path, method, body) async {
+                if (path == '/api/v1/agent/apikeys') return [listedKey()];
+                if (path == '/api/v1/agent/apikey/test') {
+                  return {'success': false, 'message': '模型鉴权失败'};
+                }
+                throw StateError('unexpected $method $path');
+              }),
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: ProviderSettingsPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('测试连接'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.textContaining('模型鉴权失败'), findsWidgets);
+    expect(find.textContaining('HTTP 200'), findsWidgets);
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.text('连接测试通过'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -857,9 +1071,96 @@ void main() {
     await tester.tap(find.byType(Switch));
     await tester.pump();
     await tester.pump();
-    expect(find.text('更新 Provider 状态失败，请重试'), findsOneWidget);
+    expect(find.text('更新 Provider 状态失败，请重试'), findsWidgets);
+    expect(find.byType(SnackBar), findsOneWidget);
     expect(find.textContaining('已启用'), findsOneWidget);
     expect(find.textContaining('connection lost'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('停用授权后提示已停用并刷新开关状态', (tester) async {
+    var enabled = true;
+    final container = ProviderContainer(
+      overrides: [
+        providerKeyControllerProvider.overrideWith(
+          (_) => ProviderKeyController(
+            ProviderKeyClient(
+              RecordingApi((path, method, body) async {
+                if (path == '/api/v1/agent/apikeys') {
+                  return [
+                    {
+                      'token': 'sensitive-token-reference',
+                      'provider': 'openai',
+                      'status': 'verified',
+                      'enabled': enabled,
+                      'expires_at': DateTime.now()
+                          .add(const Duration(hours: 1))
+                          .toIso8601String(),
+                    },
+                  ];
+                }
+                if (path == '/api/v1/agent/apikey/selection') {
+                  return {'token': null};
+                }
+                if (method == 'PUT' && path.contains('/enabled')) {
+                  enabled = false;
+                  return {};
+                }
+                throw StateError('unexpected $method $path');
+              }),
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: ProviderSettingsPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(enabled, false);
+    expect(find.text('已停用生成授权'), findsOneWidget);
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('授权操作使用带边框的小按钮', (tester) async {
+    final container = ProviderContainer(
+      overrides: [
+        providerKeyControllerProvider.overrideWith(
+          (_) => ProviderKeyController(
+            ProviderKeyClient(
+              RecordingApi((path, method, body) async {
+                if (path == '/api/v1/agent/apikeys') return [listedKey()];
+                if (path == '/api/v1/agent/apikey/selection') {
+                  return {'token': null};
+                }
+                throw StateError('unexpected $method $path');
+              }),
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: ProviderSettingsPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.widgetWithText(OutlinedButton, '用于生成'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, '测试连接'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

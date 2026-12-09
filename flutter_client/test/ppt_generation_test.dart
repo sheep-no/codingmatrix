@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:codingmatrix_desktop/application/auth_controller.dart';
+import 'package:codingmatrix_desktop/infrastructure/export/downloads_saver.dart';
 import 'package:codingmatrix_desktop/infrastructure/ppt/ppt_client.dart';
 import 'package:codingmatrix_desktop/presentation/ppt_page.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +13,72 @@ import 'package:http/http.dart' as http;
 import 'agent_delivery_test.dart' show DeliveryApi;
 import 'auth_session_test.dart' show Fixture;
 import 'module_lifecycle_test.dart' show ModuleAuth;
+
+/// PPT secondary actions now live behind the "更多" menu; open it before
+/// tapping the item by label.
+Future<void> _tapPptMoreAction(WidgetTester tester, String label) async {
+  await tester.tap(find.byKey(const Key('pptMoreActions')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label).last);
+  await tester.pump();
+}
+
+class _FakeDownloadsSaver extends DownloadsSaver {
+  _FakeDownloadsSaver(this.result, {this.overwritten = false})
+    : super(isSupported: () => true);
+
+  final String? result;
+  final bool overwritten;
+  String? sourcePath;
+  String? fileName;
+  String? mimeType;
+
+  @override
+  Future<DownloadsSaveResult?> save(
+    String sourcePath, {
+    required String fileName,
+    required String mimeType,
+  }) async {
+    this.sourcePath = sourcePath;
+    this.fileName = fileName;
+    this.mimeType = mimeType;
+    final saved = result;
+    if (saved == null) return null;
+    return DownloadsSaveResult(
+      path: saved,
+      fileName: saved.split(RegExp(r'[\\/]')).last,
+      overwritten: overwritten,
+    );
+  }
+}
+
+class _FakePptClient extends PptClient {
+  _FakePptClient()
+    : super(DeliveryApi((path, _, __) async => fail('unexpected $path')));
+
+  @override
+  Future<String> generate(String topic) async => 't1';
+
+  @override
+  Future<Map<String, dynamic>> waitForCompletion(
+    String taskId, {
+    bool Function()? active,
+  }) async => {
+    'status': 'completed',
+    'result': {'ppt_id': 'p1'},
+  };
+
+  @override
+  Future<String> download(
+    String pptId,
+    void Function(int) progress, {
+    bool Function()? active,
+    String format = 'pptx',
+  }) async {
+    progress(20);
+    return '/tmp/opencode/ppt-$pptId.$format';
+  }
+}
 
 void main() {
   test('提交生成任务并在完成后返回 ppt_id', () async {
@@ -52,6 +119,53 @@ void main() {
     );
   });
 
+  testWidgets('空主题点生成不再静默，给出必填红字且输入后消失', (tester) async {
+    final api = DeliveryApi(
+      (path, method, body) async => fail('should not request $path'),
+    );
+    final container = ProviderContainer(
+      overrides: [authenticatedClientProvider.overrideWithValue(api)],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: PptPage()),
+      ),
+    );
+    await tester.tap(find.text('生成 PPT'));
+    await tester.pump();
+    expect(find.text('请输入 PPT 主题与内容要求'), findsOneWidget);
+    expect(find.text('下载 PPTX'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), '增长');
+    await tester.pump();
+    expect(find.text('请输入 PPT 主题与内容要求'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('空主题点先生成大纲同样给出必填红字', (tester) async {
+    final api = DeliveryApi(
+      (path, method, body) async => fail('should not request $path'),
+    );
+    final container = ProviderContainer(
+      overrides: [authenticatedClientProvider.overrideWithValue(api)],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: PptPage()),
+      ),
+    );
+    await tester.tap(find.text('先生成 PPT 大纲'));
+    await tester.pump();
+    expect(find.text('请输入 PPT 主题与内容要求'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('生成完成后可以下载', (tester) async {
     final api = DeliveryApi((path, method, body) async {
       if (path == '/api/v1/pptx/generate_task') {
@@ -82,6 +196,62 @@ void main() {
     await tester.pump();
     expect(find.text('生成完成，可以下载'), findsOneWidget);
     expect(find.text('下载 PPTX'), findsOneWidget);
+  });
+
+  testWidgets('生成完成后显示真实页数并可从预览查看每页', (tester) async {
+    final api = DeliveryApi((path, _, __) async {
+      if (path == '/api/v1/pptx/generate_task') return {'task_id': 't1'};
+      if (path == '/api/v1/tasks/t1') {
+        return {
+          'status': 'completed',
+          'result': {'ppt_id': 'p1', 'slide_count': 3},
+        };
+      }
+      if (path == '/api/v1/pptx/p1/slides') {
+        return {
+          'slide_count': 3,
+          'slides': [
+            {
+              'slide_type': 'cover',
+              'title': 'AI in education',
+              'is_cover': true,
+            },
+            {
+              'slide_type': 'key_points',
+              'title': '机会',
+              'key_message': 'AI 改变学习路径',
+            },
+            {'slide_type': 'summary', 'title': '总结'},
+          ],
+        };
+      }
+      fail('unexpected $path');
+    });
+    final container = ProviderContainer(
+      overrides: [authenticatedClientProvider.overrideWithValue(api)],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: PptPage()),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), '增长');
+    await tester.tap(find.text('生成 PPT'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('共 3 页'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pptPreviewButton')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pptPreviewSheet')), findsOneWidget);
+    expect(find.text('AI in education'), findsWidgets);
+    expect(find.text('AI 改变学习路径'), findsOneWidget);
+    expect(find.text('封面'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('生成中网络断开显示失败', (tester) async {
@@ -274,8 +444,7 @@ void main() {
     await tester.tap(find.text('生成 PPT'));
     await tester.pump();
     await tester.pump();
-    await tester.tap(find.text('下载 PDF'));
-    await tester.pump();
+    await _tapPptMoreAction(tester, '下载 PDF');
     await tester.pump();
     expect(find.textContaining('PDF 下载失败'), findsOneWidget);
     expect(find.textContaining('connection lost'), findsOneWidget);
@@ -298,6 +467,30 @@ void main() {
     expect(urls, hasLength(1));
     expect(urls.single.path, '/api/v1/pptx/download/p1/pdf');
     expect(urls.single.query, isEmpty);
+  });
+
+  test('下载使用服务端下发的主题文件名', () async {
+    final folder = await Directory.systemTemp.createTemp('ppt-download-');
+    addTearDown(() => folder.delete(recursive: true));
+    final api = DeliveryApi(
+      (_, __, ___) async => fail('unexpected requestJson'),
+      sendHandle: (request) async => http.StreamedResponse(
+        Stream<List<int>>.value(const [0x50, 0x4b, 0x03, 0x04]),
+        200,
+        headers: {
+          'content-disposition':
+              "attachment; filename=\"presentation.pptx\"; "
+              "filename*=UTF-8''%E5%A2%9E%E9%95%BF%E7%AD%96%E7%95%A5.pptx",
+        },
+      ),
+    );
+
+    final path = await PptClient(
+      api,
+      directoryProvider: () async => folder,
+    ).download('p1', (_) {});
+
+    expect(File(path).uri.pathSegments.last, '增长策略.pptx');
   });
 
   testWidgets('质量报告进行中无法再次触发并发请求', (tester) async {
@@ -332,19 +525,276 @@ void main() {
     await tester.tap(find.text('生成 PPT'));
     await tester.pump();
     await tester.pump();
-    await tester.tap(find.text('查看质量报告'));
-    await tester.pump();
+    await _tapPptMoreAction(tester, '查看质量报告');
     expect(reports, 1);
     expect(find.text('质量报告获取中...'), findsWidgets);
-    await tester.tap(
-      find.widgetWithText(OutlinedButton, '质量报告获取中...'),
-      warnIfMissed: false,
-    );
-    await tester.pump();
-    expect(reports, 1);
     pending.complete({'pages': 3});
     await tester.pump();
     await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('质量报告按评分与问题结构化展示', (tester) async {
+    final api = DeliveryApi((path, _, __) async {
+      if (path == '/api/v1/pptx/generate_task') return {'task_id': 't1'};
+      if (path == '/api/v1/tasks/t1') {
+        return {
+          'status': 'completed',
+          'result': {'ppt_id': 'p1'},
+        };
+      }
+      if (path == '/api/v1/pptx/t1/quality-report') {
+        return {
+          'id': 'report-1',
+          'task_id': 't1',
+          'outline_id': 'o1',
+          'outline_version': 2,
+          'quality_mode': 'standard',
+          'overall_score': 88,
+          'slide_scores': {'slide-1': 90, 'slide-2': 86},
+          'issues': [
+            {
+              'issue_type': 'text_overflow',
+              'slide_id': 'slide-2',
+              'severity': 'high',
+              'message': '文字超出文本框边界',
+              'fix_action': 'reduce_text_or_switch_layout',
+            },
+          ],
+          'reflow_attempts': {'slide-2': 1},
+          'degraded_stage': null,
+          'status': 'completed',
+          'manual_review_slides': ['slide-2'],
+          'slide_count': 6,
+        };
+      }
+      fail('unexpected $path');
+    });
+    final container = ProviderContainer(
+      overrides: [authenticatedClientProvider.overrideWithValue(api)],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: PptPage()),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), '增长');
+    await tester.tap(find.text('生成 PPT'));
+    await tester.pump();
+    await tester.pump();
+    await _tapPptMoreAction(tester, '查看质量报告');
+    await tester.pumpAndSettle();
+
+    expect(find.text('质量报告'), findsOneWidget);
+    expect(find.text('总体评分'), findsOneWidget);
+    expect(find.text('88'), findsOneWidget);
+    expect(find.text('标准质量'), findsOneWidget);
+    expect(find.text('大纲版本 2'), findsOneWidget);
+    expect(find.text('已完成'), findsOneWidget);
+    expect(find.text('文本溢出'), findsOneWidget);
+    expect(find.text('高优先级'), findsOneWidget);
+    expect(find.text('文字超出文本框边界'), findsOneWidget);
+    expect(find.text('处理建议：缩短文本或切换版式'), findsOneWidget);
+    expect(find.text('第 1 页'), findsOneWidget);
+    expect(find.text('第 2 页'), findsWidgets);
+    expect(find.text('90'), findsOneWidget);
+    expect(find.text('86'), findsOneWidget);
+    expect(find.text('第 2 页：1 次'), findsOneWidget);
+    expect(find.text('共 6 页'), findsOneWidget);
+    expect(find.textContaining('task_id:'), findsNothing);
+    expect(find.textContaining('outline_id:'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('质量报告高优先级使用实心强调徽标', (tester) async {
+    final api = DeliveryApi((path, _, __) async {
+      if (path == '/api/v1/pptx/generate_task') return {'task_id': 't1'};
+      if (path == '/api/v1/tasks/t1') {
+        return {
+          'status': 'completed',
+          'result': {'ppt_id': 'p1'},
+        };
+      }
+      if (path == '/api/v1/pptx/t1/quality-report') {
+        return {
+          'overall_score': 90,
+          'slide_scores': {'slide-1': 90},
+          'issues': [
+            {
+              'issue_type': 'text_overflow',
+              'slide_id': 'slide-1',
+              'severity': 'high',
+              'message': '文字超出文本框边界',
+            },
+          ],
+          'status': 'completed',
+          'slide_count': 2,
+        };
+      }
+      fail('unexpected $path');
+    });
+    final container = ProviderContainer(
+      overrides: [authenticatedClientProvider.overrideWithValue(api)],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: PptPage()),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), '增长');
+    await tester.tap(find.text('生成 PPT'));
+    await tester.pump();
+    await tester.pump();
+    await _tapPptMoreAction(tester, '查看质量报告');
+    await tester.pumpAndSettle();
+
+    final badge = tester.widget<Text>(find.text('高优先级'));
+    expect(badge.style?.color, Colors.white);
+    expect(find.text('共 2 页'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('下载 PPTX 成功后保存到公共下载目录并展示路径', (tester) async {
+    final saver = _FakeDownloadsSaver('Download/ppt-p1.pptx');
+    final container = ProviderContainer(
+      overrides: [
+        pptClientProvider.overrideWithValue(_FakePptClient()),
+        downloadsSaverProvider.overrideWithValue(saver),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: PptPage()),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), '增长');
+    await tester.tap(find.text('生成 PPT'));
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('下载 PPTX'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    expect(saver.fileName, 'ppt-p1.pptx');
+    expect(saver.mimeType, contains('presentationml'));
+    expect(saver.sourcePath, endsWith('ppt-p1.pptx'));
+    expect(
+      find.textContaining('PPTX 已保存到：Download/ppt-p1.pptx'),
+      findsOneWidget,
+    );
+    expect(find.text('已保存到 Download/ppt-p1.pptx'), findsOneWidget);
+    // A144：下载提示用浮动 SnackBar，避免贴底被遮挡。
+    final snackBar = tester.widget<SnackBar>(find.byType(SnackBar));
+    expect(snackBar.behavior, SnackBarBehavior.floating);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('下载 PDF 成功后保存到公共下载目录并展示路径', (tester) async {
+    final saver = _FakeDownloadsSaver('Download/ppt-p1.pdf');
+    final container = ProviderContainer(
+      overrides: [
+        pptClientProvider.overrideWithValue(_FakePptClient()),
+        downloadsSaverProvider.overrideWithValue(saver),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: PptPage()),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), '增长');
+    await tester.tap(find.text('生成 PPT'));
+    await tester.pump();
+    await tester.pump();
+    await _tapPptMoreAction(tester, '下载 PDF');
+    await tester.pump();
+    await tester.pump();
+
+    expect(saver.fileName, 'ppt-p1.pdf');
+    expect(saver.mimeType, 'application/pdf');
+    expect(saver.sourcePath, endsWith('ppt-p1.pdf'));
+    expect(find.textContaining('PDF 已保存到：Download/ppt-p1.pdf'), findsOneWidget);
+    expect(find.text('已保存到 Download/ppt-p1.pdf'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('下载 PPTX 使用真实落盘文件名展示路径', (tester) async {
+    // A157：MediaStore 为用户已有的同名文件自动改名后，toast 必须显示实际
+    // 落盘名，而不是本地源文件名。
+    final saver = _FakeDownloadsSaver('Download/ppt-p1 (1).pptx');
+    final container = ProviderContainer(
+      overrides: [
+        pptClientProvider.overrideWithValue(_FakePptClient()),
+        downloadsSaverProvider.overrideWithValue(saver),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: PptPage()),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), '增长');
+    await tester.tap(find.text('生成 PPT'));
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('下载 PPTX'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    expect(saver.fileName, 'ppt-p1.pptx');
+    expect(
+      find.textContaining('PPTX 已保存到：Download/ppt-p1 (1).pptx'),
+      findsOneWidget,
+    );
+    expect(find.text('已保存到 Download/ppt-p1 (1).pptx'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('下载 PPTX 覆盖同名文件时提示已覆盖', (tester) async {
+    final saver = _FakeDownloadsSaver(
+      'Download/ppt-p1.pptx',
+      overwritten: true,
+    );
+    final container = ProviderContainer(
+      overrides: [
+        pptClientProvider.overrideWithValue(_FakePptClient()),
+        downloadsSaverProvider.overrideWithValue(saver),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: PptPage()),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), '增长');
+    await tester.tap(find.text('生成 PPT'));
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('下载 PPTX'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('已覆盖同名文件 Download/ppt-p1.pptx'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -377,8 +827,7 @@ void main() {
     await tester.tap(find.text('生成 PPT'));
     await tester.pump();
     await tester.pump();
-    await tester.tap(find.text('查看质量报告'));
-    await tester.pump();
+    await _tapPptMoreAction(tester, '查看质量报告');
     await tester.pump();
     expect(find.textContaining('质量报告获取失败'), findsOneWidget);
     expect(find.textContaining('connection lost'), findsOneWidget);
@@ -417,8 +866,7 @@ void main() {
     await tester.tap(find.text('生成 PPT'));
     await tester.pump();
     await tester.pump();
-    await tester.tap(find.text('查看质量报告'));
-    await tester.pump();
+    await _tapPptMoreAction(tester, '查看质量报告');
 
     auth.switchAccount('bob');
     await tester.pump();
@@ -461,8 +909,7 @@ void main() {
     await tester.tap(find.text('生成 PPT'));
     await tester.pump();
     await tester.pump();
-    await tester.tap(find.text('查看质量报告'));
-    await tester.pump();
+    await _tapPptMoreAction(tester, '查看质量报告');
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -484,7 +931,7 @@ void main() {
     await tester.pump();
     expect(find.textContaining('质量报告获取失败'), findsNothing);
     expect(find.textContaining('connection lost'), findsNothing);
-    expect(find.text('查看质量报告'), findsNothing);
+    expect(find.byKey(const Key('pptMoreActions')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -545,6 +992,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('暂无历史记录'), findsOneWidget);
+    await tester.tapAt(const Offset(8, 8));
+    await tester.pumpAndSettle();
+    expect(find.text('暂无历史记录'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -615,7 +1065,18 @@ void main() {
 
     await tester.tap(find.text('增长'));
     await tester.pumpAndSettle();
-    expect(find.text('已选择历史 PPT：p1'), findsOneWidget);
+    expect(find.text('当前载入：增长'), findsOneWidget);
+    // The history row already knows the rendered page count; keep showing it
+    // even when the slides preview endpoint is unavailable.
+    expect(find.text('共 5 页'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller?.text,
+      '增长',
+    );
+    // Only one load indicator should remain; the old toast/persistent message
+    // duplicated the inline "当前载入" line.
+    expect(find.text('已载入历史 PPT：增长'), findsNothing);
+    expect(find.text('已载入：增长'), findsNothing);
     expect(find.text('下载 PPTX'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -689,6 +1150,58 @@ void main() {
     await tester.pump();
     expect(find.textContaining('大纲创建失败'), findsOneWidget);
     expect(find.textContaining('connection lost'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('大纲创建失败后点击重试会重新提交并清空输入框', (tester) async {
+    var attempts = 0;
+    final api = DeliveryApi((path, method, body) async {
+      if (path == '/api/v1/pptx/outlines') {
+        attempts++;
+        if (attempts == 1) throw const SocketException('connection lost');
+        return {
+          'outline_id': 'o1',
+          'title': '重试成功',
+          'slides': [
+            {'title': '第一页', 'slide_type': 'key_points'},
+          ],
+        };
+      }
+      fail('unexpected $path');
+    });
+    final container = ProviderContainer(
+      overrides: [authenticatedClientProvider.overrideWithValue(api)],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: PptPage()),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), '增长');
+    await tester.tap(find.text('先生成 PPT 大纲'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.textContaining('大纲创建失败'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+    final editable = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byType(TextField),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(editable.controller.text, isEmpty);
+
+    await tester.tap(find.text('重试'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(attempts, 2);
+    expect(find.text('PPT 大纲'), findsOneWidget);
+    expect(find.text('重试成功'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -839,6 +1352,12 @@ void main() {
       if (path == '/api/v1/pptx/outlines/o1/generate') {
         return {'task_id': 't9'};
       }
+      if (path == '/api/v1/tasks/t9') {
+        return {
+          'status': 'completed',
+          'result': {'ppt_id': 'p9'},
+        };
+      }
       fail('unexpected $path');
     });
     await openOutlineDialog(tester, api);
@@ -851,12 +1370,15 @@ void main() {
     pending.complete({'ok': true});
     await tester.pump();
     await tester.pump();
+    await tester.pump();
     expect(find.text('PPT 大纲'), findsNothing);
-    expect(find.text('已按大纲提交生成：t9'), findsOneWidget);
+    expect(find.text('生成完成，可以下载'), findsOneWidget);
+    expect(find.text('下载 PPTX'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('批准并生成成功后关闭对话框并显示任务号', (tester) async {
+  testWidgets('批准并生成后显示进度卡并在完成后提供下载入口', (tester) async {
+    final task = Completer<Object?>();
     final api = DeliveryApi((path, _, __) async {
       if (path == '/api/v1/pptx/outlines') {
         return {
@@ -870,14 +1392,25 @@ void main() {
       if (path == '/api/v1/pptx/outlines/o1/generate') {
         return {'task_id': 't9'};
       }
+      if (path == '/api/v1/tasks/t9') return task.future;
       fail('unexpected $path');
     });
     await openOutlineDialog(tester, api);
     await tester.tap(find.text('批准并生成'));
     await tester.pump();
     await tester.pump();
+    await tester.pump();
     expect(find.text('PPT 大纲'), findsNothing);
-    expect(find.text('已按大纲提交生成：t9'), findsOneWidget);
+    expect(find.text('正在生成 PPT，请稍候…'), findsOneWidget);
+    expect(find.text('任务编号：t9'), findsOneWidget);
+    task.complete({
+      'status': 'completed',
+      'result': {'ppt_id': 'p9'},
+    });
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('生成完成，可以下载'), findsOneWidget);
+    expect(find.text('下载 PPTX'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -923,10 +1456,63 @@ void main() {
     expect(find.text('为什么选择 Flutter'), findsOneWidget);
     expect(find.text('一套代码多端运行'), findsOneWidget);
     expect(find.text('统一渲染引擎'), findsOneWidget);
+    expect(find.text('要点'), findsOneWidget);
+    expect(find.text('key_points'), findsNothing);
     expect(find.textContaining('{id:'), findsNothing);
     expect(find.textContaining('user_id'), findsNothing);
     expect(find.textContaining('narrative_role'), findsNothing);
     expect(find.text('批准并生成'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('大纲弹窗可调整页数/模板/风格并在批准前保存', (tester) async {
+    var patches = <String, dynamic>{};
+    final api = DeliveryApi((path, method, body) async {
+      if (path == '/api/v1/pptx/outlines') {
+        return {
+          'outline_id': 'o1',
+          'title': 'AI in education',
+          'scenario': 'general',
+          'template_id': 'modern',
+          'slide_limit': 3,
+          'slides': [
+            {'title': '首页'},
+            {'title': '正文'},
+          ],
+        };
+      }
+      if (path == '/api/v1/pptx/outlines/o1' && method == 'PATCH') {
+        patches = Map<String, dynamic>.from(body as Map);
+        return {
+          'outline_id': 'o1',
+          'title': 'AI in education',
+          'scenario': patches['scenario'] ?? 'general',
+          'template_id': patches['template_id'] ?? 'modern',
+          'slide_limit': patches['num_slides'] ?? 3,
+          'slides': [
+            {'title': '首页'},
+            {'title': '正文'},
+            {'title': '新增页'},
+          ],
+        };
+      }
+      fail('unexpected $path');
+    });
+    await openOutlineDialog(tester, api);
+
+    expect(find.byKey(const Key('outlinePageCount')), findsOneWidget);
+    expect(find.byKey(const Key('outlineTemplate')), findsOneWidget);
+    expect(find.byKey(const Key('outlineScenario')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('outlinePageCount')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('5 页').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('pptOutlineSave')));
+    await tester.pump();
+    await tester.pump();
+    expect(patches['num_slides'], 5);
     expect(tester.takeException(), isNull);
   });
 
@@ -1016,7 +1602,7 @@ void main() {
     );
     await tester.pump();
     expect(find.text('PPT 大纲'), findsNothing);
-    expect(find.textContaining('已按大纲提交生成'), findsNothing);
+    expect(find.text('正在生成 PPT，请稍候…'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

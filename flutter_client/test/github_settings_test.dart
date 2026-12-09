@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,7 @@ import 'package:codingmatrix_desktop/application/github_controller.dart';
 import 'package:codingmatrix_desktop/presentation/github_settings_page.dart';
 import 'package:codingmatrix_desktop/infrastructure/github/github_client.dart';
 import 'package:codingmatrix_desktop/domain/models/github_binding.dart';
+
 import 'agent_delivery_test.dart' show DeliveryApi;
 
 void main() {
@@ -16,6 +18,14 @@ void main() {
     'persisted': true,
     'has_token': true,
     'credential_state': 'stored',
+    'verified': false,
+  };
+  const emptyConfig = {
+    'username': '',
+    'use_github': false,
+    'persisted': false,
+    'has_token': false,
+    'credential_state': 'missing',
     'verified': false,
   };
   test(
@@ -118,37 +128,34 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-  test(
-    'GitHub config maps GET and POST contracts without retaining token in UI model',
-    () async {
-      final client = GithubClient(
-        DeliveryApi((path, method, body) async {
-          if (method == 'GET') {
-            return {'username': 'alice', 'token': '', 'use_github': false};
-          }
-          expect(path, '/api/v1/github/config');
-          expect((body as Map)['use_github'], true);
-          return {
-            'success': true,
-            'message': '已保存',
-            'username': 'alice',
-            'use_github': true,
-          };
-        }),
-      );
-      final current = await client.load();
-      expect(current, isA<GithubBinding>());
-      expect(current.token, isEmpty);
-      final saved = await client.save(
-        username: 'alice',
-        token: 'secret',
-        useGithub: true,
-      );
-      expect(saved.username, 'alice');
-      expect(saved.token, isEmpty);
-      expect(saved.verified, false);
-    },
-  );
+  test('GitHub config maps GET and POST contracts without retaining token in UI model', () async {
+    final client = GithubClient(
+      DeliveryApi((path, method, body) async {
+        if (method == 'GET') {
+          return {'username': 'alice', 'token': '', 'use_github': false};
+        }
+        expect(path, '/api/v1/github/config');
+        expect((body as Map)['use_github'], true);
+        return {
+          'success': true,
+          'message': '已保存',
+          'username': 'alice',
+          'use_github': true,
+        };
+      }),
+    );
+    final current = await client.load();
+    expect(current, isA<GithubBinding>());
+    expect(current.token, isEmpty);
+    final saved = await client.save(
+      username: 'alice',
+      token: 'secret',
+      useGithub: true,
+    );
+    expect(saved.username, 'alice');
+    expect(saved.token, isEmpty);
+    expect(saved.verified, false);
+  });
   test('verify and list contracts map repos branches and commits', () async {
     final client = GithubClient(
       DeliveryApi((path, method, body) async {
@@ -210,11 +217,7 @@ void main() {
         DeliveryApi((path, method, _) async {
           if (method == 'GET') return stored;
           expect(path, '/api/v1/github/verify');
-          return {
-            'success': true,
-            'verified': true,
-            'message': 'GitHub 凭据有效',
-          };
+          return {'success': true, 'verified': true, 'message': 'GitHub 凭据有效'};
         }),
       ),
     );
@@ -225,26 +228,25 @@ void main() {
     expect(controller.state.binding!.token, isEmpty);
     controller.dispose();
   });
-  test('saveProject omits github_config when using stored credentials', () async {
-    final client = GithubClient(
-      DeliveryApi((path, method, body) async {
-        expect(path, '/api/v1/github/save');
-        expect(method, 'POST');
-        expect((body as Map).containsKey('github_config'), false);
-        return {
-          'success': true,
-          'message': 'ok',
-          'commit_id': 'abc',
-        };
-      }),
-    );
-    final result = await client.saveProject(
-      projectName: 'demo',
-      projectDescription: '',
-      projectData: '{"README.md":"# demo"}',
-    );
-    expect(result['success'], true);
-  });
+  test(
+    'saveProject omits github_config when using stored credentials',
+    () async {
+      final client = GithubClient(
+        DeliveryApi((path, method, body) async {
+          expect(path, '/api/v1/github/save');
+          expect(method, 'POST');
+          expect((body as Map).containsKey('github_config'), false);
+          return {'success': true, 'message': 'ok', 'commit_id': 'abc'};
+        }),
+      );
+      final result = await client.saveProject(
+        projectName: 'demo',
+        projectDescription: '',
+        projectData: '{"README.md":"# demo"}',
+      );
+      expect(result['success'], true);
+    },
+  );
 
   test('githubRepoNameFromProject uses last path segment', () {
     expect(githubRepoNameFromProject('42/demo-app'), 'demo-app');
@@ -404,6 +406,15 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('GitHub 配置提交失败或结果未知，请重新读取配置确认状态'), findsOneWidget);
+    // 错误提示统一为红底圆角容器，与登录页保持一致。
+    final errorText = find.text('GitHub 配置提交失败或结果未知，请重新读取配置确认状态');
+    final errorBox = tester.widget<Container>(
+      find.ancestor(of: errorText, matching: find.byType(Container)).first,
+    );
+    expect(
+      (errorBox.decoration as BoxDecoration).color,
+      Theme.of(tester.element(errorText)).colorScheme.errorContainer,
+    );
     expect(find.textContaining('connection lost'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -904,11 +915,7 @@ void main() {
     await tester.pump();
     pending.complete({
       'commits': [
-        {
-          'sha': 'deadbeef',
-          'message': 'late commit',
-          'author': 'alice',
-        },
+        {'sha': 'deadbeef', 'message': 'late commit', 'author': 'alice'},
       ],
     });
     await tester.pump();
@@ -923,5 +930,106 @@ void main() {
     expect(find.text('凭据状态：已加密保存'), findsOneWidget);
     expect(find.text('alice/demo'), findsNothing);
     expect(find.text('late commit'), findsNothing);
+  });
+
+  testWidgets('空配置下验证凭据提示先填写用户名和 Token', (tester) async {
+    var posts = 0;
+    final container = ProviderContainer(
+      overrides: [
+        githubControllerProvider.overrideWith(
+          (_) => GithubController(
+            GithubClient(
+              DeliveryApi((path, method, body) async {
+                if (method == 'GET') return emptyConfig;
+                posts += 1;
+                throw StateError('unexpected $method $path');
+              }),
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: GithubSettingsPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('githubVerify')));
+    await tester.pump();
+    expect(find.text('请先填写 GitHub 用户名和 Personal Access Token'), findsOneWidget);
+    expect(posts, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('空配置下读取仓库列表提示先填写用户名和 Token', (tester) async {
+    var requests = 0;
+    final container = ProviderContainer(
+      overrides: [
+        githubControllerProvider.overrideWith(
+          (_) => GithubController(
+            GithubClient(
+              DeliveryApi((path, method, body) async {
+                if (method == 'GET') return emptyConfig;
+                requests += 1;
+                throw StateError('unexpected $method $path');
+              }),
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: GithubSettingsPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('githubListRepos')));
+    await tester.pump();
+    expect(find.text('请先填写 GitHub 用户名和 Personal Access Token'), findsOneWidget);
+    expect(requests, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('空配置提交被拒绝且不显示配置已保存', (tester) async {
+    var posts = 0;
+    final container = ProviderContainer(
+      overrides: [
+        githubControllerProvider.overrideWith(
+          (_) => GithubController(
+            GithubClient(
+              DeliveryApi((path, method, body) async {
+                if (method == 'GET') return emptyConfig;
+                posts += 1;
+                throw StateError('unexpected $method $path');
+              }),
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: GithubSettingsPage()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('githubSave')));
+    await tester.pump();
+    expect(find.text('请先填写 GitHub 用户名和 Personal Access Token'), findsOneWidget);
+    expect(find.text('配置已保存'), findsNothing);
+    expect(find.text('配置状态：尚未配置'), findsOneWidget);
+    expect(posts, 0);
+    expect(tester.takeException(), isNull);
   });
 }

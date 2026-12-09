@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 
 import 'package:codingmatrix_desktop/application/auth_controller.dart';
 import 'package:codingmatrix_desktop/application/workbench_controller.dart';
@@ -69,6 +70,9 @@ class Fixture {
     store = CredentialStore(storage: this.storage);
     transport = MockClient((request) async {
       requests.add(request);
+      if (networkDown) {
+        throw const SocketException('no route to host');
+      }
       switch (request.url.path) {
         case '/api/v1/csrf-token':
           return http.Response(
@@ -115,6 +119,7 @@ class Fixture {
   int refreshes = 0;
   bool expired = false;
   bool refreshFails = false;
+  bool networkDown = false;
   String subject = '1';
   Completer<http.Response>? refreshGate;
   Future<http.Response> Function(http.Request)? business;
@@ -152,6 +157,22 @@ void main() {
     );
     expect(published, contains('https://two.example'));
     controller.dispose();
+  });
+
+  test('会话静默失效时给出「登录已过期」提示', () async {
+    final f = Fixture();
+    final controller = AuthController(f.auth, f.store);
+    addTearDown(controller.dispose);
+    await controller.login(
+      email: 'alice@example.com',
+      password: 'password-secret',
+    );
+    expect(controller.state.session, isNotNull);
+
+    // 模拟刷新失败后会话被清空，登录页应能拿到可读的过期提示。
+    f.auth.onSessionChanged?.call(null);
+    expect(controller.state.session, isNull);
+    expect(controller.state.errorMessage, '登录已过期，请重新登录');
   });
 
   test(
@@ -388,6 +409,76 @@ void main() {
   );
 
   test(
+    'offline cold start keeps the saved session and never bounces to login',
+    () async {
+      final first = Fixture();
+      await first.login();
+      final restarted = Fixture(storage: first.storage)..networkDown = true;
+      final controller = AuthController(restarted.auth, restarted.store);
+      addTearDown(controller.dispose);
+
+      await controller.restore();
+
+      // The user is offline, not signed out: stay authenticated with a banner
+      // and keep the credentials for the retry.
+      expect(controller.state.isAuthenticated, true);
+      expect(controller.state.offline, true);
+      expect(controller.state.errorMessage, isNull);
+      expect(restarted.storage.value, isNotNull);
+    },
+  );
+
+  test(
+    'restoring connectivity clears the offline state without re-login',
+    () async {
+      final first = Fixture();
+      await first.login();
+      final restarted = Fixture(storage: first.storage)..networkDown = true;
+      final controller = AuthController(
+        restarted.auth,
+        restarted.store,
+        retryInterval: const Duration(milliseconds: 20),
+      );
+      addTearDown(controller.dispose);
+      await controller.restore();
+      expect(controller.state.offline, true);
+
+      restarted.networkDown = false;
+      // The background retry timer must recover the session on its own, without
+      // the user opening the login page again.
+      final deadline = DateTime.now().add(const Duration(seconds: 2));
+      while (!controller.state.isAuthenticated ||
+          controller.state.offline) {
+        if (DateTime.now().isAfter(deadline)) {
+          fail('background retry did not recover the session');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+
+      expect(controller.state.isAuthenticated, true);
+      expect(controller.state.offline, false);
+      expect(controller.state.errorMessage, isNull);
+    },
+  );
+
+  test(
+    'a real auth rejection still clears the saved session on restore',
+    () async {
+      final first = Fixture();
+      await first.login();
+      final restarted = Fixture(storage: first.storage)..refreshFails = true;
+      final controller = AuthController(restarted.auth, restarted.store);
+      addTearDown(controller.dispose);
+
+      await controller.restore();
+
+      expect(controller.state.isAuthenticated, false);
+      expect(controller.state.offline, false);
+      expect(restarted.storage.value, isNull);
+    },
+  );
+
+  test(
     'expired access token refreshes before the first business request',
     () async {
       final f = Fixture()..expired = true;
@@ -484,6 +575,52 @@ void main() {
       f.requests.where((r) => r.url.path.contains('/agent/')),
       hasLength(1),
     );
+  });
+
+  test('a dropped connection replays a GET once on a fresh request', () async {
+    final f = Fixture();
+    await f.login();
+    var calls = 0;
+    f.business = (_) async {
+      calls += 1;
+      if (calls == 1) {
+        throw const SocketException('connection reset by peer');
+      }
+      return http.Response('{"ok":true}', 200);
+    };
+
+    final response = await f.api.get(
+      Uri.parse('https://one.example/api/v1/agent/generate/files'),
+    );
+
+    expect(response.statusCode, 200);
+    expect(calls, 2);
+    expect(
+      f.requests.where((r) => r.url.path.endsWith('/generate/files')),
+      hasLength(2),
+    );
+  });
+
+  test('a GET that timed out is not replayed', () async {
+    final f = Fixture(timeout: const Duration(milliseconds: 40));
+    await f.login();
+    var calls = 0;
+    f.business = (_) async {
+      calls += 1;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      return http.Response('{}', 200);
+    };
+
+    await expectLater(
+      f.api.get(Uri.parse('https://one.example/api/v1/agent/generate/files')),
+      throwsA(
+        predicate(
+          (e) => e is CloudAuthException && e.toString().contains('超时'),
+        ),
+      ),
+    );
+    // Retrying a timeout would double the wait, so it must stay a single call.
+    expect(calls, 1);
   });
 
   test(

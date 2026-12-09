@@ -13,13 +13,21 @@ class GirlAiClient {
     String p, {
     String method = 'GET',
     Object? body,
+    Duration? timeout,
   }) async => Map<String, dynamic>.from(
-    await api.requestJson('/api/v1$p', method: method, body: body) as Map,
+    await api.requestJson(
+          '/api/v1$p',
+          method: method,
+          body: body,
+          timeout: timeout,
+        )
+        as Map,
   );
   Future<CompanionTurnResponse> turn(
     String prompt,
     String characterId, {
     String? turnId,
+    Duration? timeout,
   }) async => CompanionTurnResponse.fromJson(
     await _map(
       '/GirlAi/companion/turn',
@@ -29,6 +37,7 @@ class GirlAiClient {
         'character_id': characterId,
         if (turnId != null) 'turn_id': turnId,
       },
+      timeout: timeout,
     ),
   );
   Stream<Map<String, dynamic>> turnStream(
