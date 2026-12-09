@@ -72,6 +72,14 @@ async function uploadJson(wrapper, name, data) {
   await vi.waitFor(() => expect(wrapper.findAll('.data-item')).toHaveLength(data.length ? 1 : 0))
 }
 
+async function uploadRaw(wrapper, name, bytes, type) {
+  const input = wrapper.get('input[type="file"]')
+  const file = new File([bytes], name, { type })
+  Object.defineProperty(input.element, 'files', { configurable: true, value: [file] })
+  await input.trigger('change')
+  await flushPromises()
+}
+
 async function addChart(wrapper) {
   await wrapper.get('.toolbar-btn-primary').trigger('click')
   await flushPromises()

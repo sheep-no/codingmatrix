@@ -1,6 +1,13 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('element-plus', () => ({
+  ElMessage: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
+  ElMessageBox: { confirm: vi.fn(() => Promise.resolve()) },
+}))
+
+import { ElMessage, ElMessageBox } from 'element-plus'
+
 enableAutoUnmount(afterEach)
 afterEach(() => vi.unstubAllGlobals())
 
@@ -40,10 +47,6 @@ vi.mock('@/utils/api/index', () => ({
       deleteHistory: vi.fn().mockResolvedValue({ success: true }),
     },
   },
-}))
-
-vi.mock('element-plus', () => ({
-  ElMessage: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }))
 
 import PPTGenerate from './PPTGenerate.vue'

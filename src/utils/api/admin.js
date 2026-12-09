@@ -336,7 +336,7 @@ export function createAdminClient(client) {
         throw new Error(await responseErrorDetail(response, `保存配置失败（${response.status}）`))
       } catch (error) {
         if (error instanceof Error && error.message) throw error
-        throw new Error('保存配置失败')
+        throw new Error('保存配置失败', { cause: error })
       }
     },
 
@@ -349,7 +349,7 @@ export function createAdminClient(client) {
         throw new Error(await responseErrorDetail(response, `批量配置保存失败（${response.status}）`))
       } catch (error) {
         if (error instanceof Error && error.message) throw error
-        throw new Error('批量配置保存失败')
+        throw new Error('批量配置保存失败', { cause: error })
       }
     },
 
@@ -441,7 +441,7 @@ export function createAdminClient(client) {
         throw new Error(await responseErrorDetail(response, `备份创建失败（${response.status}）`))
       } catch (error) {
         if (error instanceof Error && error.message) throw error
-        throw new Error('备份创建失败')
+        throw new Error('备份创建失败', { cause: error })
       }
     },
 
@@ -454,7 +454,7 @@ export function createAdminClient(client) {
         throw new Error(await responseErrorDetail(response, `备份列表加载失败（${response.status}）`))
       } catch (error) {
         if (error instanceof Error && error.message) throw error
-        throw new Error('备份列表加载失败')
+        throw new Error('备份列表加载失败', { cause: error })
       }
     },
 

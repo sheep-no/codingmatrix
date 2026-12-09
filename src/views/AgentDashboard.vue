@@ -409,7 +409,7 @@ const doCreateNewSession = async () => {
   if (created && mobilePanel.value) await closeMobilePanel()
   return created
 }
-let routeSessionReady = false
+const routeSessionReady = false
 const syncSessionQuery = (id) => {
   if (!router?.currentRoute?.value || typeof router.replace !== 'function') return
   const query = { ...router.currentRoute.value.query }

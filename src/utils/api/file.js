@@ -158,7 +158,7 @@ export function createFileClient(client) {
       } catch (error) {
         if (error?.name === 'AbortError' || error?.code === 'REQUEST_ABORTED') {
           if (abortedByUser) throw canceledUploadError()
-          throw new Error('上传超时，请检查网络后重试')
+          throw new Error('上传超时，请检查网络后重试', { cause: error })
         }
         throw error
       } finally {

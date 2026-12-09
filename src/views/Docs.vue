@@ -560,7 +560,7 @@ const go = (id) => {
 const scrollToCurrentHash = (behavior = 'auto') => {
   const raw = window.location.hash.slice(1)
   if (!raw) return false
-  let id = raw
+  let id
   try {
     id = decodeURIComponent(raw)
   } catch {
