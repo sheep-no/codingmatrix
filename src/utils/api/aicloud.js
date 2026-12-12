@@ -46,10 +46,11 @@ export function createAiCloudClient(client) {
       throw new Error('写入沙箱文件失败')
     },
 
-    async executeCode(code, language = 'python') {
+    async executeCode(code, language = 'python', timeout = 10) {
       const response = await client.post('/aicloud/execute', {
         code,
-        language
+        language,
+        timeout
       })
       if (response.ok) {
         return await response.json()
@@ -186,7 +187,14 @@ export function createAiCloudClient(client) {
       if (response.ok) {
         return await response.json()
       }
-      throw new Error('上传知识库文档失败')
+      let detail
+      try {
+        const payload = await response.clone().json()
+        detail = payload?.detail || payload?.message || null
+      } catch {
+        detail = null
+      }
+      throw new Error(detail || `上传知识库文档失败 (${response.status})`)
     },
 
     async listKnowledgeDocs() {
@@ -213,15 +221,52 @@ export function createAiCloudClient(client) {
       }
     },
 
-    async searchKnowledge(query) {
+    async retryKnowledgeDoc(docId) {
+      const response = await client.post(`/aicloud/knowledge/docs/${docId}/retry`)
+      if (response.ok) {
+        return await response.json()
+      }
+      let detail
       try {
-        const response = await client.post('/aicloud/knowledge/search', { query })
+        const payload = await response.clone().json()
+        detail = payload?.detail || payload?.message || null
+      } catch {
+        detail = null
+      }
+      throw new Error(detail || `重试文档处理失败 (${response.status})`)
+    },
+
+    async searchKnowledge(query, { timeoutMs = 25000 } = {}) {
+      const controller = new AbortController()
+      let timedOut = false
+      const timer = setTimeout(() => {
+        timedOut = true
+        controller.abort()
+      }, timeoutMs)
+      try {
+        const response = await client.post(
+          '/aicloud/knowledge/search',
+          { query },
+          { signal: controller.signal }
+        )
         if (response.ok) {
           return await response.json()
         }
-        return { results: [] }
+        let detail
+        try {
+          const payload = await response.clone().json()
+          detail = payload?.detail || payload?.message || null
+        } catch {
+          detail = null
+        }
+        throw new Error(detail || `知识库检索失败 (${response.status})`)
       } catch (error) {
-        return { results: [] }
+        if (timedOut) {
+          throw new Error('知识库检索超时，请稍后重试', { cause: error })
+        }
+        throw error
+      } finally {
+        clearTimeout(timer)
       }
     }
   }

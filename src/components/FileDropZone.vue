@@ -87,12 +87,12 @@
     z-index: 100;
     background: rgba(37, 99, 235, 0.08);
     backdrop-filter: blur(8px);
-    border: 3px dashed #2563eb;
-    border-radius: 16px;
+    border: 2px dashed var(--accent-primary);
+    border-radius: var(--radius-card);
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.3s ease;
+    transition: background var(--motion-fast), border-color var(--motion-fast), opacity var(--motion-fast);
   }
 
   .file-drop-zone.has-files {
@@ -114,23 +114,19 @@
     width: 80px;
     height: 80px;
     margin: 0 auto 16px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, #2563eb, #3b82f6);
+    border: 1px solid var(--control-border);
+    border-radius: var(--radius-card);
+    background: var(--surface-app);
+    color: var(--accent-primary);
     display: flex;
     align-items: center;
     justify-content: center;
-    animation: bounce 1.5s ease-in-out infinite;
   }
 
   .drop-icon svg {
     width: 40px;
     height: 40px;
-    color: white;
-  }
-
-  @keyframes bounce {
-    0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-10px); }
+    color: currentColor;
   }
 
   .drop-title {
@@ -142,14 +138,14 @@
 
   .drop-hint {
     font-size: 13px;
-    color: #64748b;
+    color: var(--text-tertiary);
     margin: 0 0 12px;
   }
 
   .drop-files-count {
     font-size: 14px;
     font-weight: 500;
-    color: #2563eb;
+    color: var(--accent-primary);
     margin: 0 0 8px;
   }
 
@@ -161,13 +157,13 @@
 
   .drop-errors li {
     font-size: 12px;
-    color: #ef4444;
+    color: var(--danger);
     padding: 4px 0;
   }
 
   .drop-zone-enter-active,
   .drop-zone-leave-active {
-    transition: opacity 0.3s ease;
+    transition: opacity var(--motion-fast);
   }
 
   .drop-zone-enter-from,

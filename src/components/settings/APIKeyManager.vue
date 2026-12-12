@@ -577,7 +577,7 @@ function getRemainingTime(key) {
   margin-bottom: 16px;
   padding: 12px 14px;
   border: 1px solid #f3b7b7;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: #fff5f5;
   color: #b42318;
 }
@@ -590,7 +590,7 @@ function getRemainingTime(key) {
 
 .key-card {
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 16px;
   margin-bottom: 16px;
   background: var(--bg-primary);
@@ -629,13 +629,13 @@ function getRemainingTime(key) {
   background: var(--warning);
   color: white;
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 12px;
 }
 
 .status-badge {
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 12px;
 }
 
@@ -688,10 +688,10 @@ function getRemainingTime(key) {
 .action-btn {
   padding: 6px 12px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   font-size: 14px;
-  transition: all 0.2s;
+  transition: all 150ms;
 }
 
 .test-btn {
@@ -742,7 +742,7 @@ function getRemainingTime(key) {
 .custom-ttl-input {
   padding: 8px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 14px;
 }
 
@@ -769,7 +769,7 @@ function getRemainingTime(key) {
   background: var(--primary);
   color: white;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   font-size: 14px;
 }
@@ -800,7 +800,7 @@ function getRemainingTime(key) {
   padding: 40px;
   color: var(--text-tertiary);
   background: var(--bg-secondary);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 .security-notice {
@@ -808,7 +808,7 @@ function getRemainingTime(key) {
   padding: 16px;
   background: var(--color-primary-50);
   border: 1px solid var(--color-primary-100);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 .notice-title {
@@ -838,7 +838,7 @@ function getRemainingTime(key) {
   margin-top: 32px;
   padding: 20px;
   background: var(--bg-secondary);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 .token-usage-stats {
@@ -851,9 +851,9 @@ function getRemainingTime(key) {
 .stat-card {
   background: var(--bg-primary);
   padding: 16px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   text-align: center;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+  box-shadow: var(--shadow-sm);
 }
 
 .stat-label {
@@ -890,7 +890,7 @@ function getRemainingTime(key) {
   align-items: center;
   padding: 8px 12px;
   background: var(--bg-primary);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   margin-bottom: 8px;
 }
 
@@ -945,7 +945,7 @@ function getRemainingTime(key) {
   gap: 8px;
   padding: 8px;
   background: var(--bg-secondary);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   margin-bottom: 8px;
 }
 
@@ -958,7 +958,7 @@ function getRemainingTime(key) {
 .context-input {
   padding: 4px 8px;
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 13px;
   width: 120px;
 }
@@ -978,7 +978,7 @@ function getRemainingTime(key) {
   padding: 12px;
   text-align: center;
   background: var(--bg-secondary);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 .context-config-add {
@@ -1008,7 +1008,7 @@ function getRemainingTime(key) {
   width: 100%;
   padding: 6px 8px;
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 13px;
   background: var(--bg-primary);
   cursor: pointer;
@@ -1055,7 +1055,7 @@ function getRemainingTime(key) {
   color: var(--text-tertiary);
   padding: 8px 12px;
   background: var(--bg-secondary);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   margin-top: 8px;
 }
 

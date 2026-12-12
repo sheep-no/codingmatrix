@@ -15,6 +15,8 @@ String httpFailureReason(int statusCode) {
     404 => '接口不存在或资源已被删除，请核对服务地址与版本',
     405 => '请求方法不被支持，请核对接口契约',
     409 => '任务状态冲突，可能已在其他地方执行',
+    413 => '文件大小超过服务端限制，请压缩或换更小的文件',
+    415 => '服务端不支持该文件类型',
     422 => '请求参数校验未通过，请检查必填项',
     429 => '请求过于频繁，请稍后重试',
     500 => '服务内部错误，通常是模型服务未配置或后端故障',
@@ -29,6 +31,27 @@ String httpFailureReason(int statusCode) {
 /// `reason（HTTP 404）` keeps the readable cause first and the code second.
 String httpFailureText(int statusCode) =>
     '${httpFailureReason(statusCode)}（HTTP $statusCode）';
+
+/// Error text for a mutation (non-GET) that the server answered with a status.
+///
+/// The old code appended "请确认任务状态后手动恢复" to every failed mutation,
+/// including deterministic rejections such as a 403 permission denial. That
+/// told users to recover a task that was never started (A160). Recovery advice
+/// now applies only to server/network failures where the outcome is unknown;
+/// explicit 4xx rejections keep their own cause.
+String mutationFailureText(int statusCode, String? detail) {
+  final cause = detail == null
+      ? httpFailureText(statusCode)
+      : '$detail（HTTP $statusCode）';
+  if (statusCode == 403) {
+    // 只有缺少原因或原因就是「需要管理员权限」时才提示管理员；越权、身份
+    // 失效等其他 403 保留后端原文，避免把具体原因盖成同一句话（A160）。
+    final lacksReason = detail == null || detail.contains('管理员');
+    return lacksReason ? '当前账号无管理员权限，请联系管理员调整（HTTP 403）' : cause;
+  }
+  if (statusCode >= 500) return '$cause，请确认任务状态后手动恢复';
+  return cause;
+}
 
 /// Extracts the human-readable cause from a JSON error body.
 ///

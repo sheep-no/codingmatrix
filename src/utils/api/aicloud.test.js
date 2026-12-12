@@ -53,4 +53,20 @@ describe('AiCloud 客户端契约', () => {
       params: { keyword: '部署' }
     })
   })
+
+  it('知识库检索超时返回可读错误', async () => {
+    const client = createAiCloudClient({
+      post: (_path, _data, { signal }) => new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          const error = new Error('aborted')
+          error.name = 'AbortError'
+          reject(error)
+        })
+      })
+    })
+
+    await expect(
+      client.searchKnowledge('紫罗兰协议', { timeoutMs: 5 })
+    ).rejects.toThrow('知识库检索超时，请稍后重试')
+  })
 })

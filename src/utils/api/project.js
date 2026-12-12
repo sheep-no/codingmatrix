@@ -16,7 +16,8 @@ export function createProjectClient(baseClient) {
     },
 
     async generateProjectStream(data) {
-      const response = await client.post('/agent/orchestrate/stream', data)
+      // 该接口的 429 表示并发会话已满，由调用方展示会话选择弹窗。
+      const response = await client.post('/agent/orchestrate/stream', data, { notifyRateLimit: false })
       if (response.ok) {
         return response
       }
@@ -59,7 +60,7 @@ export function createProjectClient(baseClient) {
     },
 
     async stopSession(sessionId) {
-      const response = await client.post(`/agent/session/${sessionId}/action?action=cancel`)
+      const response = await client.post(`/agent/session/${sessionId}/action`, { action: 'cancel' })
       if (response.ok) {
         return await response.json()
       }
@@ -146,6 +147,14 @@ export function createProjectClient(baseClient) {
         return await response.json()
       }
       throw new Error('获取项目列表失败')
+    },
+
+    async listSessions(limit = 50) {
+      const response = await client.get('/agent/sessions', { limit })
+      if (response.ok) {
+        return await response.json()
+      }
+      throw new Error('获取会话历史失败')
     },
 
     async getSavedProjects() {

@@ -53,6 +53,13 @@ class GithubController extends StateNotifier<GithubState> {
     username = username.trim();
     token = token.trim();
     final previousBinding = state.binding;
+    if (username.isEmpty && token.isEmpty && !useGithub) {
+      state = GithubState(
+        binding: previousBinding,
+        error: '请先填写 GitHub 用户名和 Personal Access Token',
+      );
+      return false;
+    }
     if ((username.isNotEmpty &&
             !RegExp(
               r'^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$',
@@ -111,8 +118,17 @@ class GithubController extends StateNotifier<GithubState> {
     }
   }
 
-  Future<bool> verify() async {
+  Future<bool> verify({String username = '', String token = ''}) async {
     if (!mounted || state.loading) return false;
+    if (username.trim().isEmpty &&
+        token.trim().isEmpty &&
+        state.binding?.configured != true) {
+      state = GithubState(
+        binding: state.binding,
+        error: '请先填写 GitHub 用户名和 Personal Access Token',
+      );
+      return false;
+    }
     final op = ++_operation;
     final previous = state;
     state = GithubState(binding: previous.binding, loading: true);
@@ -133,8 +149,17 @@ class GithubController extends StateNotifier<GithubState> {
     }
   }
 
-  Future<void> loadRepos() async {
+  Future<void> loadRepos({String username = '', String token = ''}) async {
     if (!mounted || state.loading) return;
+    if (username.trim().isEmpty &&
+        token.trim().isEmpty &&
+        state.binding?.configured != true) {
+      state = GithubState(
+        binding: state.binding,
+        error: '请先填写 GitHub 用户名和 Personal Access Token',
+      );
+      return;
+    }
     final op = ++_operation;
     final previous = state;
     state = GithubState(

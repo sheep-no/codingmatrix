@@ -1,3 +1,5 @@
+import '../../utils/server_time.dart';
+
 /// Unified Agent workbench models compatible with backend snake_case JSON.
 class Agent {
   const Agent({
@@ -317,10 +319,7 @@ class ModelContext {
 }
 
 DateTime? _parseDate(Object? value) {
-  if (value is String && value.isNotEmpty) {
-    return DateTime.tryParse(value);
-  }
-  return null;
+  return parseServerTime(value);
 }
 
 Map<String, dynamic> _asStringKeyedMap(Object? value) {

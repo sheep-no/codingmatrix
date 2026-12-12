@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../domain/models/auth_session.dart';
+import '../errors/failure_text.dart';
 import 'credential_store.dart';
 import 'session_cookies.dart';
 
@@ -11,6 +12,7 @@ class CloudAuthException implements Exception {
     this.message, {
     this.statusCode,
     this.secureStorage = false,
+    this.network = false,
   });
 
   final String message;
@@ -18,6 +20,14 @@ class CloudAuthException implements Exception {
 
   /// The failure came from the platform secure storage backend.
   final bool secureStorage;
+
+  /// The request never reached the server (no connectivity, DNS, timeout).
+  /// A transient failure must never be treated as an invalid session.
+  final bool network;
+
+  /// Worth retrying without asking the user to sign in again: either the
+  /// connection failed or the gateway is temporarily unavailable.
+  bool get transient => network || (statusCode ?? 0) >= 500;
 
   @override
   String toString() => message;
@@ -89,8 +99,11 @@ class CloudAuthClient {
       ).timeout(timeout);
       cookies.merge(response.headers['set-cookie'], uri);
       if (response.statusCode != 200) {
+        final body = utf8.decode(response.bodyBytes, allowMalformed: true);
+        final detail = serverFailureDetail(body);
+        final cause = detail ?? httpFailureReason(response.statusCode);
         throw CloudAuthException(
-          '认证请求失败（HTTP ${response.statusCode}）',
+          '$cause（HTTP ${response.statusCode}，$method ${uri.path}）',
           statusCode: response.statusCode,
         );
       }
@@ -98,7 +111,7 @@ class CloudAuthClient {
     } on CloudAuthException {
       rethrow;
     } catch (_) {
-      throw CloudAuthException('认证连接失败，请检查网络后重试');
+      throw CloudAuthException('认证连接失败，请检查网络后重试', network: true);
     }
   }
 
@@ -240,6 +253,12 @@ class CloudAuthClient {
     } on SecureStorageUnavailableException {
       if (epoch == _epoch) detach();
       rethrow;
+    } on CloudAuthException catch (error) {
+      // A transient failure keeps the saved session so an offline cold start
+      // can still enter the app and retry once the network is back. Only a
+      // real auth rejection clears local credentials.
+      if (!error.transient && epoch == _epoch) await logout();
+      rethrow;
     } catch (_) {
       if (epoch == _epoch) await logout();
       rethrow;
@@ -272,6 +291,11 @@ class CloudAuthClient {
       _check(epoch);
       return await _accept(response, epoch);
     } on CloudAuthException catch (error) {
+      if (error.transient) {
+        // Offline or a temporary gateway failure: keep both the in-memory and
+        // persisted session so the caller can retry when connectivity returns.
+        rethrow;
+      }
       if (error.secureStorage) {
         if (epoch == _epoch) detach();
         rethrow;

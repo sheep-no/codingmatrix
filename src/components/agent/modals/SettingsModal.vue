@@ -5,8 +5,9 @@
         <div class="modal-header"><h3>设置</h3><button class="modal-close" @click="$emit('update:modelValue', false)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg></button></div>
         <div class="modal-body">
           <div class="settings-section"><h4>API Key 配置</h4>
-            <div class="api-key-hint">
-              <p>项目生成需要 SiliconFlow API Key，请在下方配置。</p>
+            <div class="api-key-hint" :class="{ 'api-key-hint-ok': hasAgentKey }">
+              <p v-if="hasAgentKey">已检测到可用的 API Key，项目生成可直接使用。</p>
+              <p v-else>项目生成需要 SiliconFlow API Key，请在下方配置。</p>
               <button class="btn btn-sm btn-primary" @click="$emit('open-api-key')">前往 API Key 管理</button>
             </div>
           </div>
@@ -60,7 +61,7 @@
 import { ref, watch } from 'vue'
 import MCPSettings from '@/components/settings/MCPSettings.vue'
 
-const props = defineProps({ modelValue: Boolean, settings: { type: Object, required: true }, concurrentLimits: { type: Object, required: true }, cacheStats: { type: Object, required: true } })
+const props = defineProps({ modelValue: Boolean, settings: { type: Object, required: true }, concurrentLimits: { type: Object, required: true }, cacheStats: { type: Object, required: true }, hasAgentKey: { type: Boolean, default: false } })
 const emit = defineEmits(['update:modelValue', 'save', 'copy', 'export', 'clear-cache', 'open-api-key', 'open-model-config', 'open-github'])
 
 // Local editable copy
@@ -75,15 +76,16 @@ watch(() => props.modelValue, (open) => {
 <style scoped>
 .settings-modal { max-width: 900px; }
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
-.setting-item { background: var(--bg-tertiary); padding: 10px; border-radius: 8px; }
-.setting-item label { display: block; font-size: 11px; color: var(--text-secondary); margin-bottom: 6px; }
+.setting-item { background: var(--bg-tertiary); padding: 10px; border-radius: var(--radius-control); }
+.setting-item label { display: block; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
 .toggle-item { display: flex; align-items: center; justify-content: space-between; }
 .limit-value { font-size: 16px; font-weight: 700; color: var(--text-primary); }
-.btn { padding: 8px 16px; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 600; }
+.btn { padding: 8px 16px; border: none; border-radius: var(--radius-control); cursor: pointer; font-size: 14px; font-weight: 600; }
 .btn-outline { background: transparent; border: 1px solid var(--border-color); color: var(--text-primary); }
 .btn-sm { padding: 4px 10px; font-size: 12px; }
 .btn-danger { background: var(--danger); color: white; }
 .btn-primary { background: var(--primary); color: white; }
-.api-key-hint { background: var(--bg-tertiary); padding: 12px; border-radius: 8px; border-left: 3px solid var(--warning); }
+.api-key-hint { background: var(--bg-tertiary); padding: 12px; border-radius: var(--radius-control); border-left: 3px solid var(--warning); }
 .api-key-hint p { margin: 0 0 8px 0; font-size: 12px; color: var(--text-secondary); }
+.api-key-hint-ok { border-left-color: var(--success, var(--status-success)); }
 </style>

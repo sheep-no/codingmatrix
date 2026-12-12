@@ -68,14 +68,18 @@
              <div class="node-header">
                <span class="node-type">{{ workflowNodeTypeLabel(node.type) }}</span>
                <span class="node-name">{{ node.name }}</span>
+               <span class="node-status" :class="workflowNodeStatusClass(node)">
+                 {{ workflowNodeStatusLabel(node) }}
+               </span>
              </div>
-             <p class="node-desc">{{ node.description }}</p>
+             <p class="node-desc">{{ node.description || workflowNodeStatusLabel(node) }}</p>
+             <p v-if="node.error" class="node-error">{{ node.error }}</p>
            </article>
         </div>
         <div v-if="history.length" class="history-list">
           <h4>最近工作流</h4>
            <button v-for="item in history" :key="item.workflow_id" type="button" class="history-item" @click="loadHistory(item.workflow_id)">
-            {{ item.workflow_id }} · {{ workflowStatusLabel(item.status) }}
+            {{ item.workflow_id }} · {{ workflowStatusLabel(effectiveWorkflowStatus(item)) }}
           </button>
         </div>
       </aside>
@@ -85,7 +89,11 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
             <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
           </svg>
-          <p>输入需求后点击执行，AI 将自动生成工作流</p>
+          <template v-if="executing">
+            <p class="placeholder-running">正在拆解需求，生成工作流节点...</p>
+            <p class="placeholder-hint">节点会在拆解完成后出现在画布上</p>
+          </template>
+          <p v-else>输入需求后点击执行，AI 将自动生成工作流</p>
         </div>
 
         <div v-else class="workflow-canvas">
@@ -98,9 +106,13 @@
             <div class="node-badge">{{ workflowNodeTypeLabel(node.type) }}</div>
             <h3>{{ node.name }}</h3>
             <p>{{ node.description }}</p>
-             <div v-if="node.output" class="node-output">
-               <pre>{{ node.output }}</pre>
-             </div>
+             <span class="canvas-node-status" :class="workflowNodeStatusClass(node)">
+               {{ workflowNodeStatusLabel(node) }}
+             </span>
+             <p v-if="node.error" class="node-error">{{ node.error }}</p>
+             <div v-if="node.output || node.result" class="node-output">
+               <pre>{{ formatNodeOutput(node) }}</pre>
+            </div>
            </article>
          </div>
       </main>
@@ -158,6 +170,28 @@ function workflowStatusLabel(status) {
   }[status] || status || '未知')
 }
 
+function effectiveWorkflowStatus(item) {
+  const status = item?.status
+  if (status !== 'completed') return status
+  let summary = item?.result_summary
+  if (typeof summary === 'string') {
+    try {
+      summary = JSON.parse(summary)
+    } catch {
+      return status
+    }
+  }
+  if (!summary || typeof summary !== 'object') return status
+  const successful = summary.successful_nodes ?? summary.completed_nodes
+  const failed = Number(summary.failed_nodes || 0)
+  const skipped = Number(summary.skipped_nodes || 0)
+  if (failed > 0) return 'failed'
+  if (successful != null && Number(successful) === 0) {
+    return skipped > 0 ? 'skipped' : 'failed'
+  }
+  return status
+}
+
 function workflowNodeTypeLabel(type) {
   return ({
     web_search: '网页搜索',
@@ -172,12 +206,47 @@ function workflowNodeTypeLabel(type) {
   }[type] || type || '节点')
 }
 
+function workflowNodeStatusLabel(node) {
+  if (node.error) return '失败'
+  if (node.degraded) return '完成（降级）'
+  if (node.status === 'running') return '执行中'
+  if (node.status === 'completed') return '已完成'
+  if (node.status === 'failed') return '失败'
+  if (node.status === 'skipped') return '已跳过'
+  return '等待执行'
+}
+
+function workflowNodeStatusClass(node) {
+  if (node.error) return 'failed'
+  if (node.status === 'completed') return 'completed'
+  if (node.status === 'running') return 'running'
+  if (node.status === 'failed') return 'failed'
+  if (node.status === 'skipped') return 'skipped'
+  return 'pending'
+}
+
+function formatNodeOutput(node) {
+  const output = node.output ?? node.result
+  if (output === undefined || output === null || output === '') return ''
+  if (typeof output === 'string') return output
+  try {
+    return JSON.stringify(output, null, 2)
+  } catch {
+    return String(output)
+  }
+}
+
 async function handleExecute() {
   if (!canExecute.value || executing.value) return
   executing.value = true
   workflowNodes.value = []
   let terminalEventReceived = false
-  taskFeedback.start({ event: 'workflow_started', progress: 0 })
+  taskFeedback.start({
+    event: 'workflow_started',
+    stage: '正在拆解需求，生成工作流节点',
+    progress: 0,
+    nextAction: '如耗时过长可取消后简化描述'
+  })
 
   try {
     abortController = new AbortController()
@@ -217,24 +286,32 @@ function handleTaskFeedbackAction(action) {
 
 function handleWorkflowEvent(data) {
   if (data.event === 'workflow_started') {
+    if (data.workflow_id && data.workflow_id !== 'pending') workflowId.value = data.workflow_id
     if (data.session_id) sessionId.value = data.session_id
   } else if (data.event === 'task_graph_generated') {
     workflowId.value = data.workflow_id || workflowId.value
     workflowNodes.value = (data.nodes || []).map(node => ({
       ...node,
       name: node.name || node.type,
-      description: node.description || '等待执行',
+      description: node.description || '',
       status: 'pending'
     }))
   } else if (data.event === 'node_started') {
     const node = workflowNodes.value.find(item => item.id === data.node_id)
-    if (node) node.status = 'running'
+    if (node) {
+      node.status = 'running'
+      node.error = null
+      node.degraded = false
+    }
   } else if (data.event === 'node_completed') {
     const node = workflowNodes.value.find(item => item.id === data.node_id)
     if (node) {
-      node.status = data.success ? 'completed' : 'failed'
-      node.output = data.data || ''
+      node.status = data.skipped ? 'skipped' : (data.success ? 'completed' : 'failed')
+      node.degraded = Boolean(data.degraded)
+      node.output = data.data ?? ''
       node.error = data.error || null
+      node.durationSeconds = data.duration_seconds ?? null
+      node.reason = data.reason || null
     }
   } else if (data.event === 'node_skipped') {
     const node = workflowNodes.value.find(item => item.id === data.node_id)
@@ -244,8 +321,19 @@ function handleWorkflowEvent(data) {
     if (data.session_id) sessionId.value = data.session_id
   }
 
+  const completionRate = Number(data.summary?.completion_rate)
+  const completionProgress = Number.isFinite(completionRate)
+    ? Math.round(completionRate * 100)
+    : (data.status === 'completed' ? 100 : 0)
   const feedbackEvent = data.event === 'workflow_completed'
-    ? { ...data, progress: 100, nextAction: '查看节点结果或导出工作流' }
+    ? {
+        ...data,
+        status: data.status || 'completed',
+        progress: completionProgress,
+        nextAction: data.status === 'completed'
+          ? '查看节点结果或导出工作流'
+          : '查看失败或跳过的节点后重试'
+      }
     : data.event === 'workflow_error'
       ? { ...data, error: data.message || data.error, nextAction: '检查输入后重新执行' }
       : data
@@ -253,12 +341,16 @@ function handleWorkflowEvent(data) {
 }
 
 async function exportWorkflow() {
-  if (workflowId.value) {
-    const data = await api.exportWorkflow(workflowId.value)
-    downloadJson(data.export_data, `workflow_${workflowId.value}.json`)
-    return
+  try {
+    if (workflowId.value) {
+      const data = await api.exportWorkflow(workflowId.value)
+      downloadJson(data.export_data, `workflow_${workflowId.value}.json`)
+      return
+    }
+    downloadJson(workflowNodes.value, 'workflow.json')
+  } catch (error) {
+    ElMessage.error('导出失败：' + (error?.message || '请稍后重试'))
   }
-  downloadJson(workflowNodes.value, 'workflow.json')
 }
 
 function downloadJson(data, filename) {
@@ -278,25 +370,65 @@ async function importWorkflow(event) {
   const file = event.target.files?.[0]
   if (!file) return
   try {
-    const data = JSON.parse(await file.text())
+    const raw = JSON.parse(await file.text())
+    // 兼容 /workflow/export 的原始结构 { workflow_id, export_data: {...} }。
+    const data = raw?.export_data && typeof raw.export_data === 'object'
+      ? raw.export_data
+      : raw
+    const fileNodes = Array.isArray(data?.nodes) ? data.nodes : []
+    if (fileNodes.length === 0) {
+      ElMessage.error('导入失败：文件里没有节点')
+      return
+    }
     const imported = await api.importWorkflow(data)
     workflowId.value = imported.workflow_id
-    workflowNodes.value = data.nodes || []
+    // 以后端实际接受的节点为准，避免前端与后端解析结果不一致时画布空白。
+    const importedNodes = Array.isArray(imported.nodes) && imported.nodes.length > 0
+      ? imported.nodes
+      : fileNodes
+    workflowNodes.value = importedNodes.map(node => ({
+      ...node,
+      name: node.name || node.type,
+      description: node.description || '',
+      status: node.status || 'pending'
+    }))
     ElMessage.success('工作流导入成功')
   } catch (error) { ElMessage.error(`导入失败：${error.message}`) }
   event.target.value = ''
 }
 
 async function loadHistory(workflowIdValue) {
-  const item = await api.getWorkflowHistoryDetail(workflowIdValue)
-  workflowId.value = workflowIdValue
-  workflowNodes.value = item.task_graph?.nodes || []
-  taskFeedback.reset({
-    status: item.status === 'failed' ? 'failed' : 'completed',
-    stage: '已恢复历史工作流',
-    progress: 100,
-    nextAction: '查看节点结果或导出工作流'
-  })
+  try {
+    const item = await api.getWorkflowHistoryDetail(workflowIdValue)
+    workflowId.value = workflowIdValue
+    workflowNodes.value = item.task_graph?.nodes || []
+    const status = effectiveWorkflowStatus(item)
+    let summary = item.result_summary
+    if (typeof summary === 'string') {
+      try { summary = JSON.parse(summary) } catch { summary = null }
+    }
+    const failedNodes = Number(summary?.failed_nodes || 0)
+    const skippedNodes = Number(summary?.skipped_nodes || 0)
+    const historyError = failedNodes > 0
+      ? `本次执行有 ${failedNodes} 个节点失败`
+      : skippedNodes > 0
+        ? `本次执行有 ${skippedNodes} 个节点被跳过`
+        : null
+    taskFeedback.reset({
+      status: status === 'completed' ? 'completed' : 'failed',
+      stage: status === 'skipped' ? '历史工作流未执行成功节点' : '已恢复历史工作流',
+      progress: 100,
+      error: status === 'completed' ? null : historyError,
+      nextAction: status === 'completed' ? '查看节点结果或导出工作流' : '检查节点结果后重新执行'
+    })
+  } catch (error) {
+    taskFeedback.fail(error, {
+      event: 'workflow_error',
+      stage: '恢复历史工作流失败',
+      nextAction: '重试或选择其它历史工作流'
+    })
+    ElMessage.error('加载历史工作流失败：' + (error?.message || '请稍后重试'))
+  }
 }
 
 onMounted(async () => {
@@ -334,7 +466,7 @@ onMounted(async () => {
   gap: 6px;
   padding: 6px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-tertiary);
   color: var(--text-primary);
   cursor: pointer;
@@ -383,7 +515,7 @@ onMounted(async () => {
   gap: 6px;
   padding: 6px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-tertiary);
   color: var(--text-primary);
   cursor: pointer;
@@ -408,7 +540,7 @@ onMounted(async () => {
 .config-panel {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   padding: 24px;
   display: flex;
   flex-direction: column;
@@ -431,7 +563,7 @@ onMounted(async () => {
 .form-group textarea {
   padding: 10px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-tertiary);
   color: var(--text-primary);
   font-size: 14px;
@@ -446,7 +578,7 @@ onMounted(async () => {
   gap: 8px;
   padding: 12px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--accent-color);
   color: white;
   font-size: 14px;
@@ -465,7 +597,7 @@ onMounted(async () => {
   border: 2px solid rgba(255, 255, 255, 0.3);
   border-top-color: white;
   border-radius: 50%;
-  animation: spin 0.6s linear infinite;
+  animation: spin 300ms linear infinite;
 }
 
 @keyframes spin {
@@ -486,7 +618,7 @@ onMounted(async () => {
 .node-item {
   padding: 10px;
   background: var(--bg-tertiary);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   margin-bottom: 8px;
 }
 
@@ -498,11 +630,11 @@ onMounted(async () => {
 }
 
 .node-type {
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 6px;
   background: var(--accent-color);
   color: white;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 .node-name {
@@ -519,10 +651,63 @@ onMounted(async () => {
   overflow-wrap: break-word;
 }
 
+.node-error {
+  color: var(--error, #dc2626);
+  font-size: 12px;
+  margin: 8px 0 0;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.node-status,
+.canvas-node-status {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: var(--radius-card);
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.node-status.pending,
+.canvas-node-status.pending {
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+}
+
+.node-status.running,
+.canvas-node-status.running {
+  background: var(--accent-color);
+  color: white;
+}
+
+.node-status.completed,
+.canvas-node-status.completed {
+  background: var(--success-bg, rgba(34, 197, 94, 0.15));
+  color: var(--success, #16a34a);
+}
+
+.node-status.failed,
+.canvas-node-status.failed {
+  background: var(--error-bg, rgba(239, 68, 68, 0.15));
+  color: var(--error, #dc2626);
+}
+
+.node-status.skipped,
+.canvas-node-status.skipped {
+  background: var(--bg-secondary);
+  color: var(--text-tertiary);
+}
+
+.canvas-node-status {
+  display: inline-block;
+  margin: 0 0 12px;
+}
+
 .preview-panel {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   padding: 24px;
   overflow-y: auto;
   min-width: 0;
@@ -544,6 +729,16 @@ onMounted(async () => {
   opacity: 0.4;
 }
 
+.preview-placeholder .placeholder-running {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.preview-placeholder .placeholder-hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
 .workflow-canvas {
   display: flex;
   flex-direction: column;
@@ -553,17 +748,17 @@ onMounted(async () => {
 .canvas-node {
   background: var(--bg-tertiary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 16px;
 }
 
 .node-badge {
   display: inline-block;
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 8px;
   background: var(--accent-color);
   color: white;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   margin-bottom: 8px;
 }
 
@@ -585,7 +780,7 @@ onMounted(async () => {
 .node-output {
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   padding: 12px;
 }
 
@@ -611,5 +806,5 @@ onMounted(async () => {
   .preview-panel { min-height: 420px; }
   .preview-placeholder { min-height: 320px; height: auto; text-align: center; line-height: 1.6; }
 }
-button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 3px; }
+button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 </style>

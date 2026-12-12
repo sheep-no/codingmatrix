@@ -8,6 +8,21 @@ import '../infrastructure/provider/provider_key_client.dart';
 import 'account_overlays.dart';
 import 'shell_scaffold.dart';
 
+String formatProviderExpiry(DateTime? value) {
+  if (value == null) return '长期';
+  final local = value.toLocal();
+  String two(int part) => part.toString().padLeft(2, '0');
+  return '${local.year}-${two(local.month)}-${two(local.day)} '
+      '${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
+}
+
+/// 超过 30 天的授权来自历史长期 Key（当前前端新提交固定 24 小时）。
+/// 单独标出，避免与「新提交有效期 24 小时」的说明互相矛盾。
+bool providerExpiryIsLongTerm(DateTime? value) {
+  if (value == null) return true;
+  return value.isAfter(DateTime.now().add(const Duration(days: 30)));
+}
+
 class ProviderSettingsPage extends ConsumerStatefulWidget {
   const ProviderSettingsPage({super.key});
   @override
@@ -16,6 +31,12 @@ class ProviderSettingsPage extends ConsumerStatefulWidget {
 }
 
 class _ProviderSettingsPageState extends ConsumerState<ProviderSettingsPage> {
+  static final _compactOutlineStyle = OutlinedButton.styleFrom(
+    visualDensity: VisualDensity.compact,
+    padding: const EdgeInsets.symmetric(horizontal: 10),
+    minimumSize: const Size(0, 34),
+  );
+
   final keyController = TextEditingController();
   String provider = supportedProviders.first;
   // Bumped on account change so a late submit/test result cannot clear the next
@@ -43,6 +64,12 @@ class _ProviderSettingsPageState extends ConsumerState<ProviderSettingsPage> {
     _scheduleLoad();
   }
 
+  void _showResult(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   void dispose() {
     keyController.dispose();
@@ -59,10 +86,12 @@ class _ProviderSettingsPageState extends ConsumerState<ProviderSettingsPage> {
     final state = ref.watch(providerKeyControllerProvider);
     final controller = ref.read(providerKeyControllerProvider.notifier);
     return ShellScaffold(
-      title: 'Provider 设置',
+      title: 'Provider 授权',
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          const Text('为内置供应商提交 API Key，授权后可选择用于生成。'),
+          const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             initialValue: provider,
             items: supportedProviders
@@ -82,7 +111,7 @@ class _ProviderSettingsPageState extends ConsumerState<ProviderSettingsPage> {
             enableSuggestions: false,
             decoration: const InputDecoration(
               labelText: 'API Key',
-              helperText: '有效期 24 小时；原始 Key 仅用于加密提交',
+              helperText: '新提交的授权有效期 24 小时；原始 Key 仅用于加密提交',
             ),
           ),
           const SizedBox(height: 12),
@@ -102,9 +131,11 @@ class _ProviderSettingsPageState extends ConsumerState<ProviderSettingsPage> {
                   },
             child: const Text('添加 Provider Key'),
           ),
-          TextButton(
+          OutlinedButton.icon(
+            key: const Key('providerRefreshList'),
             onPressed: state.loading ? null : controller.load,
-            child: const Text('刷新列表'),
+            icon: const Icon(Icons.refresh),
+            label: const Text('刷新列表'),
           ),
           if (state.error != null)
             Padding(
@@ -114,7 +145,9 @@ class _ProviderSettingsPageState extends ConsumerState<ProviderSettingsPage> {
                 children: [
                   Text(
                     state.error!,
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
                   ),
                   if (isStorageFailure(state.error!))
                     const Text('后端存储（Redis）不可用，启用后即可读取和保存 Provider 授权。'),
@@ -138,46 +171,83 @@ class _ProviderSettingsPageState extends ConsumerState<ProviderSettingsPage> {
                       '${item.provider} · 授权 ${state.items.indexOf(item) + 1}',
                     ),
                     Text('${item.status} · ${item.enabled ? '已启用' : '已停用'}'),
-                    Text('有效期：${item.expiresAt?.toLocal().toString() ?? '长期'}'),
+                    Text('有效期：${formatProviderExpiry(item.expiresAt)}'),
+                    if (providerExpiryIsLongTerm(item.expiresAt))
+                      Text(
+                        '长期授权（历史数据），建议重新提交以获得 24 小时有效期',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
                     Wrap(
                       spacing: 8,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        TextButton(
+                        OutlinedButton.icon(
+                          style: _compactOutlineStyle,
                           onPressed: state.loading || !item.isUsable
                               ? null
                               : () => controller.select(item),
-                          child: Text(
+                          icon: Icon(
+                            state.selected?.token == item.token
+                                ? Icons.check_circle
+                                : Icons.radio_button_unchecked,
+                            size: 18,
+                          ),
+                          label: Text(
                             state.selected?.token == item.token
                                 ? '当前生成授权'
                                 : '用于生成',
                           ),
                         ),
-                        TextButton(
+                        OutlinedButton.icon(
+                          style: _compactOutlineStyle,
                           onPressed: state.loading
                               ? null
                               : () async {
                                   final epoch = _epoch;
-                                  await controller.test(item);
-                                  if (!context.mounted || epoch != _epoch) {
-                                    return;
-                                  }
-                                  if (ref
-                                          .read(providerKeyControllerProvider)
-                                          .error ==
-                                      null) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('连接测试通过')),
-                                    );
-                                  }
+                                  final ok = await controller.test(item);
+                                  if (!mounted || epoch != _epoch) return;
+                                  final error = ref
+                                      .read(providerKeyControllerProvider)
+                                      .error;
+                                  _showResult(
+                                    ok ? '连接测试通过' : (error ?? '连接测试失败'),
+                                  );
                                 },
-                          child: const Text('测试连接'),
+                          icon: state.testingToken == item.token
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.network_check, size: 18),
+                          label: Text(
+                            state.testingToken == item.token ? '测试中' : '测试连接',
+                          ),
                         ),
                         Switch(
                           value: item.enabled,
                           onChanged: state.loading
                               ? null
-                              : (_) => controller.toggle(item),
+                              : (_) async {
+                                  final epoch = _epoch;
+                                  final targetEnabled = !item.enabled;
+                                  final ok = await controller.toggle(item);
+                                  if (!mounted || epoch != _epoch) return;
+                                  final error = ref
+                                      .read(providerKeyControllerProvider)
+                                      .error;
+                                  _showResult(
+                                    ok
+                                        ? (targetEnabled
+                                              ? '已启用生成授权'
+                                              : '已停用生成授权')
+                                        : (error ?? '更新 Provider 状态失败'),
+                                  );
+                                },
                         ),
                         IconButton(
                           tooltip: '删除授权',

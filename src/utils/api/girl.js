@@ -18,10 +18,14 @@ async function parseResponse(response, fallback, message) {
   }
 
   if (!response.ok) {
-    const error = new Error(data?.detail || message)
+    // 后端错误信封使用 {code, message, details}，FastAPI 原生异常才用 detail。
+    // 两者都兼容，优先保留后端给出的用户可读文案。
+    const error = new Error(data?.detail || data?.message || message)
     error.name = 'ApiError'
     error.status = response.status
     error.detail = data?.detail
+    error.serverMessage = data?.message
+    error.code = data?.code
     throw error
   }
   return data

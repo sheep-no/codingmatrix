@@ -120,13 +120,15 @@ onMounted(() => {
   color: var(--text-primary);
 }
 .page-title { font-size: 24px; margin-bottom: 24px; color: var(--text-primary); }
-.settings-tabs { display: flex; gap: 8px; margin-bottom: 24px; border-bottom: 1px solid var(--border-color); overflow-x: auto; scrollbar-width: thin; }
-.tab { flex: 0 0 auto; padding: 13px 18px; background: transparent; border: none; border-bottom: 3px solid transparent; cursor: pointer; font-size: 15px; color: var(--text-secondary); transition: all 0.2s; display: flex; align-items: center; gap: 8px; }
+.settings-tabs-wrap { position: relative; margin-bottom: 24px; }
+.settings-tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border-color); overflow-x: auto; scrollbar-width: thin; }
+.tabs-scroll-hint { display: none; }
+.tab { flex: 0 0 auto; padding: 13px 18px; background: transparent; border: none; border-bottom: 3px solid transparent; cursor: pointer; font-size: 15px; color: var(--text-secondary); transition: all 150ms; display: flex; align-items: center; gap: 8px; }
 .tab:hover { color: #409eff; }
 .tab.active { color: #409eff; border-bottom-color: #409eff; font-weight: 600; }
 .tab-icon { width: 18px; height: 18px; }
-.settings-content { min-width: 0; background: var(--bg-primary); border-radius: 12px; box-shadow: var(--shadow-sm, 0 2px 12px rgba(0, 0, 0, 0.1)); }
-.tab:focus-visible, .settings-content:focus-visible { outline: 2px solid var(--color-primary, #409eff); outline-offset: 3px; }
+.settings-content { min-width: 0; background: var(--bg-primary); border-radius: var(--radius-card); box-shadow: var(--shadow-sm); }
+.tab:focus-visible, .settings-content:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 @media (max-width: 600px) {
   .settings-page { padding: 20px 16px; }
   .page-title { font-size: 22px; margin-bottom: 18px; }

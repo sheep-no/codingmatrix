@@ -68,6 +68,9 @@ test.describe('Tools E2E Tests', () => {
     await expect(page.locator('#toolkit-menu')).toBeVisible();
     await expect(toolkitBtn).toHaveAttribute('aria-expanded', 'true');
 
+    // useDisclosure 有 350ms 连点保护（DISCLOSURE_GUARD_MS）：打开后立刻再点会被忽略，
+    // 以免连点造成“开了又关”。测试要验证关闭，需越过该保护窗口。
+    await page.waitForTimeout(400);
     await toolkitBtn.click();
     await expect(page.locator('#toolkit-menu')).not.toBeVisible();
     await expect(toolkitBtn).toHaveAttribute('aria-expanded', 'false');

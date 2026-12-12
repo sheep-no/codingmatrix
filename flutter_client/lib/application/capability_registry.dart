@@ -5,6 +5,7 @@ import '../presentation/admin_page.dart';
 import '../presentation/agent_history_page.dart';
 import '../presentation/agent_home_view.dart';
 import '../presentation/chat_page.dart';
+import '../presentation/diagnostics_page.dart';
 import '../presentation/dynamic_provider_page.dart';
 import '../presentation/file_center_page.dart';
 import '../presentation/github_settings_page.dart';
@@ -35,7 +36,9 @@ final List<Capability> capabilityRegistry = <Capability>[
   ),
   Capability(
     id: 'agent_history',
-    label: '会话历史',
+    // Distinct from the chat page's per-conversation history: this capability
+    // lists Agent task sessions, so the label must not read like chat history.
+    label: 'Agent 会话',
     icon: Icons.history,
     group: CapabilityGroup.workspace,
     builder: () => const AgentHistoryPage(),
@@ -98,7 +101,7 @@ final List<Capability> capabilityRegistry = <Capability>[
   ),
   Capability(
     id: 'dynamic_provider',
-    label: '动态 Provider',
+    label: '自定义 Provider',
     icon: Icons.cloud_sync_outlined,
     group: CapabilityGroup.system,
     builder: () => const DynamicProviderPage(),
@@ -125,6 +128,13 @@ final List<Capability> capabilityRegistry = <Capability>[
     group: CapabilityGroup.system,
     access: CapabilityAccess.superadmin,
     builder: () => const McpAdminPage(),
+  ),
+  Capability(
+    id: 'diagnostics',
+    label: '系统诊断',
+    icon: Icons.monitor_heart_outlined,
+    group: CapabilityGroup.system,
+    builder: () => const DiagnosticsPage(),
   ),
 ];
 

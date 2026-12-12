@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createImageThumbnail } from './imageThumbnail'
+import { createImageThumbnail, createImageThumbnailInfo } from './imageThumbnail'
 
 describe('createImageThumbnail', () => {
   const originalCreateImageBitmap = globalThis.createImageBitmap
@@ -26,5 +26,19 @@ describe('createImageThumbnail', () => {
   it('returns an empty value when bitmap decoding is unavailable', async () => {
     globalThis.createImageBitmap = undefined
     await expect(createImageThumbnail(new Blob(['image']))).resolves.toBe('')
+  })
+
+  it('returns original image dimensions with the thumbnail', async () => {
+    const close = vi.fn()
+    globalThis.createImageBitmap = vi.fn().mockResolvedValue({ width: 640, height: 480, close })
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() })
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/webp;base64,thumb')
+
+    await expect(createImageThumbnailInfo(new Blob(['image']))).resolves.toEqual({
+      thumbnail: 'data:image/webp;base64,thumb',
+      width: 640,
+      height: 480
+    })
+    expect(close).toHaveBeenCalledOnce()
   })
 })

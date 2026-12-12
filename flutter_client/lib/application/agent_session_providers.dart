@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'auth_controller.dart';
 import '../infrastructure/agent/agent_session_client.dart';
 
@@ -11,7 +12,7 @@ final agentSessionsProvider = FutureProvider.autoDispose((ref) {
     authControllerProvider.select((s) => s.session?.accessTokenRef),
   );
   if (account == null) return Future.value(<AgentSession>[]);
-  return ref.watch(agentSessionClientProvider).list();
+  return ref.watch(agentSessionClientProvider).listAll();
 });
 
 final agentSessionDetailProvider = FutureProvider.autoDispose

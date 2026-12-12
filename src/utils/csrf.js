@@ -31,18 +31,23 @@ export function isCsrfTokenValid() {
 
 /**
  * 获取 CSRF Token（如果 Cookie 中没有，则从 API 获取）
+ *
+ * force=true 时跳过 Cookie 缓存，强制向服务端换取新 token。
+ * 登录成功后后端会轮换 CSRF，必须强制刷新，否则后续写请求仍带旧 token。
  */
-export async function fetchCsrfToken() {
-  // 先尝试从 Cookie 读取
-  const cachedToken = getCsrfToken()
-  if (cachedToken) {
-    return cachedToken
+export async function fetchCsrfToken({ force = false } = {}) {
+  if (!force) {
+    const cachedToken = getCsrfToken()
+    if (cachedToken) {
+      return cachedToken
+    }
   }
 
   try {
     const response = await fetch('/api/v1/csrf-token', {
       method: 'GET',
-      credentials: 'include'
+      credentials: 'include',
+      cache: 'no-store'
     })
 
     if (!response.ok) {
@@ -55,7 +60,7 @@ export async function fetchCsrfToken() {
     // Cookie 已自动设置，直接返回
     return csrfToken
   } catch (error) {
-    console.error('获取 CSRF Token 失败:', error)
+    console.debug('[CSRF] 获取 CSRF Token 失败:', error?.message || error)
     return null
   }
 }

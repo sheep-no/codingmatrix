@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import '../../domain/models/image_generation.dart';
 import '../auth/authenticated_client.dart';
+import '../auth/cloud_auth_client.dart';
 
 class ImageGenerationClient {
   ImageGenerationClient(this.api, {Future<Directory> Function()? directory})
@@ -44,6 +45,7 @@ class ImageGenerationClient {
     String mode,
     String prompt,
     String style,
+    String token,
   ) async {
     // Unlike /text-to-image, the three shortcut routes (/avatar, /landscape,
     // /icon) declare `prompt` and `style` as scalar parameters, so FastAPI
@@ -52,7 +54,8 @@ class ImageGenerationClient {
     final result = await api.requestJson(
       '/api/v1/kolors/$mode'
       '?prompt=${Uri.encodeQueryComponent(prompt)}'
-      '&style=${Uri.encodeQueryComponent(style)}',
+      '&style=${Uri.encodeQueryComponent(style)}'
+      '&api_key_token=${Uri.encodeQueryComponent(token)}',
       method: 'POST',
     );
     if (result is! Map || result['success'] != true) throw StateError('生成失败');
@@ -69,11 +72,16 @@ class ImageGenerationClient {
     required String prompt,
     required String token,
   }) async {
-    final result = await api.requestJson(
-      '/api/v1/kolors/image-to-image',
-      method: 'POST',
-      body: {'image_path': imagePath, 'prompt': prompt, 'api_key_token': token},
+    // 参考图是客户端本地文件，后端无法按 image_path 读取；必须走
+    // multipart 上传，否则后端会以「无权访问该参考图片」拒绝。
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse(api.auth.baseUrl).resolve('/api/v1/kolors/image-to-image'),
     );
+    request.fields['prompt'] = prompt;
+    request.fields['api_key_token'] = token;
+    request.files.add(_localFile('image', imagePath));
+    final result = await _sendMultipart(request);
     if (result is! Map || result['success'] != true) throw StateError('图生图失败');
     final sources =
         result['images'] is List && (result['images'] as List).isNotEmpty
@@ -91,16 +99,15 @@ class ImageGenerationClient {
     required String prompt,
     required String token,
   }) async {
-    final result = await api.requestJson(
-      '/api/v1/kolors/inpaint',
-      method: 'POST',
-      body: {
-        'image_path': imagePath,
-        'mask_path': maskPath,
-        'prompt': prompt,
-        'api_key_token': token,
-      },
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse(api.auth.baseUrl).resolve('/api/v1/kolors/inpaint'),
     );
+    request.fields['prompt'] = prompt;
+    request.fields['api_key_token'] = token;
+    request.files.add(_localFile('image', imagePath));
+    request.files.add(_localFile('mask', maskPath));
+    final result = await _sendMultipart(request);
     if (result is! Map || result['success'] != true) throw StateError('局部重绘失败');
     final sources =
         result['images'] is List && (result['images'] as List).isNotEmpty
@@ -110,6 +117,22 @@ class ImageGenerationClient {
     return ImageGenerationResult([
       for (final x in sources) '$x',
     ], result['cached'] == true);
+  }
+
+  Future<Object?> _sendMultipart(http.MultipartRequest request) async {
+    final response = await http.Response.fromStream(await api.send(request));
+    if (response.body.trim().isEmpty) return null;
+    try {
+      return jsonDecode(response.body);
+    } on FormatException {
+      throw CloudAuthException('服务响应 JSON 格式错误');
+    }
+  }
+
+  // 同步读取本地文件，避免在点击处理里插入异步间隙导致测试与首帧状态错位。
+  http.MultipartFile _localFile(String field, String path) {
+    final name = path.split(RegExp(r'[\\/]')).last;
+    return http.MultipartFile.fromBytes(field, File(path).readAsBytesSync(), filename: name);
   }
 
   Future<Uint8List> read(String source) async {

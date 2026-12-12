@@ -923,10 +923,10 @@
     justify-content: center;
     background: var(--bg-secondary);
     border: 1px solid var(--border-color);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     color: var(--text-secondary);
-    transition: all 0.2s;
+    transition: all 150ms;
   }
 
   .close-btn:hover {
@@ -961,7 +961,7 @@
     gap: 0.5rem;
     background: rgba(0, 0, 0, 0.2);
     padding: 0.25rem;
-    border-radius: 0.75rem;
+    border-radius: var(--radius-card);
   }
 
   .mode-btn {
@@ -972,9 +972,9 @@
     border: none;
     background: transparent;
     color: #94a3b8;
-    border-radius: 0.5rem;
+    border-radius: var(--radius-control);
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
     font-size: 0.875rem;
   }
 
@@ -1015,11 +1015,11 @@
     padding: 1rem;
     background: rgba(255, 255, 255, 0.05);
     border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 0.75rem;
+    border-radius: var(--radius-card);
     color: #f1f5f9;
     font-size: 1rem;
     resize: vertical;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
   }
 
   .form-textarea:focus {
@@ -1049,9 +1049,9 @@
     padding: 1rem;
     background: rgba(255, 255, 255, 0.05);
     border: 2px solid rgba(255, 255, 255, 0.1);
-    border-radius: 0.75rem;
+    border-radius: var(--radius-card);
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
     text-align: center;
   }
 
@@ -1068,7 +1068,7 @@
   .style-preview {
     width: 100%;
     aspect-ratio: 1;
-    border-radius: 0.5rem;
+    border-radius: var(--radius-control);
     margin-bottom: 0.75rem;
     display: flex;
     align-items: center;
@@ -1103,7 +1103,7 @@
     padding: 0.75rem;
     background: rgba(255, 255, 255, 0.05);
     border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 0.5rem;
+    border-radius: var(--radius-control);
     color: #f1f5f9;
     font-size: 0.95rem;
     cursor: pointer;
@@ -1123,7 +1123,7 @@
   .form-slider {
     flex: 1;
     height: 6px;
-    border-radius: 3px;
+    border-radius: var(--radius-control);
     background: rgba(255, 255, 255, 0.1);
     outline: none;
     -webkit-appearance: none;
@@ -1138,7 +1138,7 @@
     border-radius: 50%;
     background: linear-gradient(135deg, #0d9488 0%, #14b8a6 100%);
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
   }
 
   .form-slider::-webkit-slider-thumb:hover {
@@ -1163,7 +1163,7 @@
     padding: 0.75rem;
     background: rgba(255, 255, 255, 0.05);
     border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 0.5rem;
+    border-radius: var(--radius-control);
     color: #f1f5f9;
     font-size: 0.95rem;
   }
@@ -1181,10 +1181,10 @@
     justify-content: center;
     background: rgba(255, 255, 255, 0.05);
     border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 0.5rem;
+    border-radius: var(--radius-control);
     color: #e2e8f0;
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
   }
 
   .btn-icon:hover {
@@ -1194,11 +1194,11 @@
 
   .upload-area {
     border: 2px dashed rgba(255, 255, 255, 0.2);
-    border-radius: 0.75rem;
+    border-radius: var(--radius-card);
     padding: 2rem;
     text-align: center;
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
     min-height: 200px;
     display: flex;
     align-items: center;
@@ -1253,7 +1253,7 @@
 
   .image-preview img {
     width: 100%;
-    border-radius: 0.5rem;
+    border-radius: var(--radius-control);
     display: block;
   }
 
@@ -1271,7 +1271,7 @@
     border-radius: 50%;
     color: white;
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
   }
 
   .remove-btn:hover {
@@ -1306,17 +1306,17 @@
     gap: 0.75rem;
     background: linear-gradient(135deg, #0d9488 0%, #14b8a6 100%);
     border: none;
-    border-radius: 0.75rem;
+    border-radius: var(--radius-card);
     color: white;
     font-size: 1.1rem;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
   }
 
   .generate-btn:hover:not(:disabled) {
     transform: translateY(-2px);
-    box-shadow: 0 10px 30px rgba(102, 126, 234, 0.4);
+    box-shadow: var(--shadow-md);
   }
 
   .generate-btn:disabled {
@@ -1367,10 +1367,10 @@
     padding: 0.5rem 1rem;
     background: rgba(255, 255, 255, 0.05);
     border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 0.5rem;
+    border-radius: var(--radius-control);
     color: #e2e8f0;
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
     font-size: 0.9rem;
   }
 
@@ -1387,14 +1387,14 @@
 
   .result-card {
     background: rgba(255, 255, 255, 0.05);
-    border-radius: 0.75rem;
+    border-radius: var(--radius-card);
     overflow: hidden;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
   }
 
   .result-card:hover {
     transform: translateY(-4px);
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+    box-shadow: var(--shadow-md);
   }
 
   .result-image-wrapper {
@@ -1408,7 +1408,7 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    transition: opacity 0.3s ease;
+    transition: opacity 200ms ease;
   }
 
   .loading-overlay {
@@ -1441,10 +1441,10 @@
     padding: 0.5rem;
     background: rgba(255, 255, 255, 0.05);
     border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 0.5rem;
+    border-radius: var(--radius-control);
     color: #e2e8f0;
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
     font-size: 0.875rem;
   }
 
@@ -1465,7 +1465,7 @@
     padding: 1rem;
     background: rgba(239, 68, 68, 0.1);
     border: 1px solid rgba(239, 68, 68, 0.3);
-    border-radius: 0.75rem;
+    border-radius: var(--radius-card);
     margin-top: 1rem;
   }
 
@@ -1489,10 +1489,10 @@
     justify-content: center;
     background: transparent;
     border: none;
-    border-radius: 0.5rem;
+    border-radius: var(--radius-control);
     color: var(--danger);
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
   }
 
   .btn-close:hover {
@@ -1503,7 +1503,7 @@
     margin-top: 2rem;
     background: var(--bg-secondary);
     border: 1px solid var(--border-color);
-    border-radius: 1rem;
+    border-radius: var(--radius-dialog);
     padding: 1.5rem;
   }
 
@@ -1535,12 +1535,12 @@
     gap: 0.375rem;
     padding: 0.5rem 1rem;
     border: 1px solid var(--border-color);
-    border-radius: 0.5rem;
+    border-radius: var(--radius-control);
     background: transparent;
     color: var(--text-secondary);
     font-size: 0.875rem;
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: all 200ms ease;
   }
 
   .btn-clear-all:hover:not(:disabled) {
@@ -1578,8 +1578,8 @@
     padding: 0.75rem;
     background: var(--bg-tertiary);
     border: 1px solid var(--border-color);
-    border-radius: 0.75rem;
-    transition: all 0.3s ease;
+    border-radius: var(--radius-card);
+    transition: all 200ms ease;
     position: relative;
   }
 
@@ -1591,7 +1591,7 @@
   .history-preview {
     width: 60px;
     height: 60px;
-    border-radius: 0.5rem;
+    border-radius: var(--radius-control);
     overflow: hidden;
     cursor: pointer;
     flex-shrink: 0;
@@ -1644,7 +1644,7 @@
     background: rgba(13, 148, 136, 0.2);
     color: #0d9488;
     padding: 0.125rem 0.375rem;
-    border-radius: 0.25rem;
+    border-radius: var(--radius-control);
   }
 
   .history-delete {
@@ -1657,8 +1657,8 @@
     border: none;
     color: var(--text-tertiary);
     cursor: pointer;
-    border-radius: 0.25rem;
-    transition: all 0.2s;
+    border-radius: var(--radius-control);
+    transition: all 150ms;
     flex-shrink: 0;
   }
 

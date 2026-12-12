@@ -72,6 +72,7 @@
           :generated-files="generatedFiles"
           :tool-events="workspace.toolEvents"
           :pipeline-mode="workspace.pipelineMode"
+          :recent-projects="recentProjects"
           @select-decision="(id, label) => workspace.decisionAnswers[id] = label"
           @select-file="selectFile"
           @use-default="(id) => { const d = workspace.pendingDecisions.find(x => x.id === id); if (d?.default) workspace.decisionAnswers[id] = d.default }"
@@ -79,6 +80,7 @@
           @clear-thinking="workspace.thinkingMessages = []"
           @clear-steps="workspace.executionDetails = []"
           @clear-logs="workspace.logs = []"
+          @open-project="doSwitchSession"
         />
         <TaskFeedbackPanel
           class="agent-task-feedback"
@@ -265,6 +267,9 @@ const goToGithubConfig = () => {
 // ========== Unwrapped values ==========
 const sessionId = computed(() => session.currentSessionId)
 const sessionHistory = computed(() => session.sessionHistory)
+const recentProjects = computed(() =>
+  sessionHistory.value.filter(item => item.id !== session.currentSessionId).slice(0, 3)
+)
 const projectPrompt = computed(() => session.projectPrompt)
 const generatedFiles = computed(() => files.generatedFiles || [])
 const isGenerating = computed(() => generation.isGenerating)
@@ -404,6 +409,18 @@ const doCreateNewSession = async () => {
   if (created && mobilePanel.value) await closeMobilePanel()
   return created
 }
+const routeSessionReady = false
+const syncSessionQuery = (id) => {
+  if (!router?.currentRoute?.value || typeof router.replace !== 'function') return
+  const query = { ...router.currentRoute.value.query }
+  if (id) query.session = String(id)
+  else delete query.session
+  if ((router.currentRoute.value.query.session || '') === (query.session || '')) return
+  router.replace({ path: '/agent', query })
+}
+watch(() => session.currentSessionId, (id) => {
+  if (routeSessionReady) syncSessionQuery(id)
+}, { flush: 'post' })
 let sessionSwitchRequest = 0
 const doSwitchSession = async (id) => {
   if (generation.isGenerating) {
@@ -502,8 +519,33 @@ const deleteFileFromBackend = (filePath) => backend.deleteFileFromBackend(filePa
 const downloadProject = () => backend.downloadProject(workspace.currentProjectPath)
 const toggleCategory = (category) => files.toggleCategory(category)
 const selectFile = async (file) => {
-  files.selectFile(file)
+  const resolved = files.selectFile(file)
   if (mobilePanel.value === 'files') await closeMobilePanel()
+  const target = files.selectedFile
+  // 历史会话的文件只带元信息，首次点开时按需拉取内容。
+  if (
+    target &&
+    target.content === undefined &&
+    workspace.currentProjectPath &&
+    typeof projectApi.readProjectFile === 'function'
+  ) {
+    try {
+      const response = await projectApi.readProjectFile({
+        project_path: workspace.currentProjectPath,
+        file_path: target.path,
+      })
+      const index = files.generatedFiles.findIndex(item => item.path === target.path)
+      const hydrated = { ...target, content: response?.content ?? '', mimeType: response?.mime_type }
+      if (index >= 0) files.generatedFiles.splice(index, 1, hydrated)
+      files.selectedFile = hydrated
+      backend.ensureInitialFileVersions(session.currentSessionId, target.path)
+    } catch (error) {
+      workspace.addLog('warning', `读取文件内容失败：${error.message}`)
+    }
+    return
+  }
+  if (target?.path) backend.ensureInitialFileVersions(session.currentSessionId, target.path)
+  return resolved
 }
 
 // ========== Modal Actions ==========
@@ -533,6 +575,18 @@ watch([() => files.generatedFiles?.length, () => session.currentSessionId, () =>
 }, { deep: true })
 
 onMounted(() => {
+  const currentRoute = router?.currentRoute?.value
+  const notice = currentRoute?.query?.notice
+  if (notice) {
+    const noticeText = {
+      projects: '「项目」入口已合并到智能体工作台，这里可以查看和管理项目。',
+      'project-generate': '「项目生成」入口已合并到智能体工作台，直接描述需求即可开始。',
+      'code-review': '「代码审查」入口已合并到智能体工作台，可在会话中发起审查任务。'
+    }[notice]
+    if (noticeText) ElMessage.info(noticeText)
+    const { notice: _notice, ...restQuery } = currentRoute.query
+    router.replace({ path: currentRoute.path, query: restQuery })
+  }
   window.addEventListener('keydown', handlePageKeydown)
   apiKeyStore.loadFromStorage()
   providerStore.loadFromStorage()

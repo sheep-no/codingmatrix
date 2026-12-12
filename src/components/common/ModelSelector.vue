@@ -254,10 +254,10 @@ onUnmounted(() => {
   justify-content: space-between;
   padding: 8px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-primary);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 150ms;
 }
 
 .selector-trigger:hover {
@@ -266,7 +266,7 @@ onUnmounted(() => {
 
 .model-selector.is-open .selector-trigger {
   border-color: var(--primary);
-  box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.1);
+  box-shadow: none;
 }
 
 .trigger-content {
@@ -294,7 +294,7 @@ onUnmounted(() => {
   color: var(--text-tertiary);
   padding: 1px 6px;
   background: var(--bg-secondary);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 .placeholder {
@@ -306,7 +306,7 @@ onUnmounted(() => {
   width: 16px;
   height: 16px;
   color: var(--text-tertiary);
-  transition: transform 0.2s;
+  transition: transform 150ms;
   flex-shrink: 0;
 }
 
@@ -322,8 +322,8 @@ onUnmounted(() => {
   right: 0;
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-md);
   z-index: 1000;
   max-height: 400px;
   display: flex;
@@ -369,12 +369,12 @@ onUnmounted(() => {
 .filter-tag {
   padding: 4px 10px;
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   background: var(--bg-secondary);
   color: var(--text-secondary);
   cursor: pointer;
-  transition: all 0.15s;
+  transition: all 150ms;
 }
 
 .filter-tag:hover {
@@ -415,11 +415,11 @@ onUnmounted(() => {
 }
 
 .group-count {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-tertiary);
   padding: 1px 6px;
   background: var(--bg-primary);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
 }
 
 .model-item {
@@ -428,7 +428,7 @@ onUnmounted(() => {
   justify-content: space-between;
   padding: 10px 12px;
   cursor: pointer;
-  transition: background 0.15s;
+  transition: background 150ms;
 }
 
 .model-item:hover {
@@ -463,7 +463,7 @@ onUnmounted(() => {
 }
 
 .model-info .model-id {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-tertiary);
   font-family: monospace;
 }
@@ -485,9 +485,9 @@ onUnmounted(() => {
 }
 
 .meta-item {
-  font-size: 11px;
+  font-size: 12px;
   padding: 1px 6px;
-  border-radius: 3px;
+  border-radius: var(--radius-control);
   background: var(--bg-secondary);
 }
 
@@ -505,9 +505,9 @@ onUnmounted(() => {
 }
 
 .meta-tag {
-  font-size: 11px;
+  font-size: 12px;
   padding: 1px 6px;
-  border-radius: 3px;
+  border-radius: var(--radius-control);
   background: var(--bg-tertiary);
   color: var(--text-tertiary);
 }
@@ -518,10 +518,10 @@ onUnmounted(() => {
 }
 
 .health-indicator {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
 }
 
 .health-indicator.good {
@@ -549,7 +549,7 @@ onUnmounted(() => {
 /* 动画 */
 .dropdown-enter-active,
 .dropdown-leave-active {
-  transition: all 0.2s ease;
+  transition: all 150ms ease;
 }
 
 .dropdown-enter-from,

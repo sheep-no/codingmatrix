@@ -51,7 +51,7 @@ vi.mock('@/utils/api/index', () => ({
 
 import AdminPanel from './AdminPanel.vue'
 
-describe('AdminPanel 退出登录', () => {
+describe('AdminPanel', () => {
   beforeEach(() => {
     localStorage.clear()
     localStorage.setItem('access_token', 'token')
@@ -107,6 +107,20 @@ describe('AdminPanel 退出登录', () => {
 
     expect(mocks.clearUser).toHaveBeenCalledTimes(1)
     expect(mocks.routerPush).toHaveBeenCalledWith('/')
+    wrapper.unmount()
+  })
+
+  it('uses a monitor glyph for the system monitor nav item', async () => {
+    const wrapper = mount(AdminPanel)
+    await flushPromises()
+
+    const monitorLink = wrapper
+      .findAll('.nav-item')
+      .find(node => node.text().includes('系统监控'))
+    const iconPath = monitorLink.get('.nav-icon path').attributes('d')
+
+    expect(iconPath).toContain('M4 4h16')
+    expect(iconPath).not.toBe('M3 3v18h18')
     wrapper.unmount()
   })
 })

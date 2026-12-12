@@ -11,6 +11,8 @@ class ProviderKeyState {
     this.loading = false,
     this.error,
     this.selectedToken,
+    this.testingToken,
+    this.togglingToken,
   });
   final String? selectedToken;
   ProviderKeySummary? get selected {
@@ -23,6 +25,8 @@ class ProviderKeyState {
   final List<ProviderKeySummary> items;
   final bool loading;
   final String? error;
+  final String? testingToken;
+  final String? togglingToken;
   ProviderKeyState copyWith({
     List<ProviderKeySummary>? items,
     bool? loading,
@@ -30,6 +34,10 @@ class ProviderKeyState {
     bool clearError = false,
     String? selectedToken,
     bool clearSelection = false,
+    String? testingToken,
+    bool clearTestingToken = false,
+    String? togglingToken,
+    bool clearTogglingToken = false,
   }) => ProviderKeyState(
     items: items ?? this.items,
     loading: loading ?? this.loading,
@@ -37,6 +45,12 @@ class ProviderKeyState {
     selectedToken: clearSelection
         ? null
         : (selectedToken ?? this.selectedToken),
+    testingToken: clearTestingToken
+        ? null
+        : (testingToken ?? this.testingToken),
+    togglingToken: clearTogglingToken
+        ? null
+        : (togglingToken ?? this.togglingToken),
   );
 }
 
@@ -83,12 +97,16 @@ class ProviderKeyController extends StateNotifier<ProviderKeyState> {
         loading: false,
         selectedToken: persisted ? selected : null,
         clearSelection: !persisted,
+        clearTestingToken: true,
+        clearTogglingToken: true,
       );
     } catch (error) {
       if (!mounted) return;
       state = state.copyWith(
         loading: false,
         error: _failureText('Provider 配置加载失败', error, '，请重试'),
+        clearTestingToken: true,
+        clearTogglingToken: true,
       );
     }
   }
@@ -113,33 +131,47 @@ class ProviderKeyController extends StateNotifier<ProviderKeyState> {
     }
   }
 
-  Future<void> toggle(ProviderKeySummary item) async {
-    if (state.loading) return;
-    state = state.copyWith(loading: true, clearError: true);
+  Future<bool> toggle(ProviderKeySummary item) async {
+    if (state.loading) return false;
+    state = state.copyWith(
+      loading: true,
+      clearError: true,
+      togglingToken: item.token,
+    );
     try {
       await client.setEnabled(item.token, !item.enabled);
       await load();
+      return state.error == null;
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted) return false;
       state = state.copyWith(
         loading: false,
         error: _failureText('更新 Provider 状态失败', error, '，请重试'),
+        clearTogglingToken: true,
       );
+      return false;
     }
   }
 
-  Future<void> test(ProviderKeySummary item) async {
-    if (state.loading) return;
-    state = state.copyWith(loading: true, clearError: true);
+  Future<bool> test(ProviderKeySummary item) async {
+    if (state.loading) return false;
+    state = state.copyWith(
+      loading: true,
+      clearError: true,
+      testingToken: item.token,
+    );
     try {
       await client.test(item.token);
       await load();
+      return state.error == null;
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted) return false;
       state = state.copyWith(
         loading: false,
         error: _failureText('Provider Key 测试失败', error, '，请重试'),
+        clearTestingToken: true,
       );
+      return false;
     }
   }
 

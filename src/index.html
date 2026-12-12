@@ -22,11 +22,36 @@
       .skip-link:focus {
         top: 0;
       }
+      .app-boot {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        color: #94a3b8;
+        font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      .app-boot-spinner {
+        width: 18px;
+        height: 18px;
+        border: 2px solid currentColor;
+        border-right-color: transparent;
+        border-radius: 50%;
+        animation: app-boot-spin 0.8s linear infinite;
+      }
+      @keyframes app-boot-spin {
+        to { transform: rotate(360deg); }
+      }
     </style>
   </head>
   <body>
     <a href="#main-content" class="skip-link">跳到主内容</a>
-    <div id="app"></div>
+    <div id="app">
+      <div class="app-boot" role="status" aria-live="polite">
+        <span class="app-boot-spinner" aria-hidden="true"></span>
+        <span>正在加载工作台…</span>
+      </div>
+    </div>
     <script type="module" src="/main.js"></script>
   </body>
 </html>

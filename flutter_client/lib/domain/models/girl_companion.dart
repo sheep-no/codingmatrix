@@ -1,3 +1,5 @@
+import '../../utils/server_time.dart';
+
 class EmotionState {
   const EmotionState({
     this.label = 'neutral',
@@ -22,6 +24,39 @@ class IntentState {
     label: '${j['label'] ?? 'unknown'}',
     confidence: _d(j['confidence']),
   );
+}
+
+const _emotionDisplayLabels = <String, String>{
+  'neutral': '平静',
+  'happy': '开心',
+  'sad': '难过',
+  'anxious': '焦虑',
+  'stressed': '压力大',
+  'tired': '疲惫',
+  'angry': '生气',
+  'overwhelmed': '不堪重负',
+  'focused': '专注',
+};
+
+const _intentDisplayLabels = <String, String>{
+  'chat': '闲聊',
+  'acknowledge': '确认',
+  'task_planning': '任务规划',
+  'task_execution': '执行任务',
+  'task_review': '任务复盘',
+  'task_blocked': '遇到阻塞',
+  'rest_request': '想休息',
+  'help_request': '寻求帮助',
+  'remember_preference': '记住偏好',
+};
+
+extension EmotionStateDisplay on EmotionState {
+  String get displayLabel => _emotionDisplayLabels[label] ?? '平静';
+}
+
+extension IntentStateDisplay on IntentState {
+  bool get isUnknown => label == 'unknown' || label.isEmpty;
+  String get displayLabel => _intentDisplayLabels[label] ?? label;
 }
 
 class MemoryCandidate {
@@ -150,14 +185,25 @@ class GirlHistory {
     required this.role,
     required this.content,
     this.createdAt,
+    this.emotionLabel,
+    this.intentLabel,
+    this.voiceReceived = false,
   });
   final String id, role, content;
   final DateTime? createdAt;
+  // Per-turn companion metadata. Keeping it on the message (instead of a single
+  // top-level slot) lets the chips stay attached to the reply they describe.
+  final String? emotionLabel;
+  final String? intentLabel;
+  final bool voiceReceived;
   factory GirlHistory.fromJson(Map<String, dynamic> j) => GirlHistory(
     id: '${j['id']}',
     role: '${j['role'] ?? 'assistant'}',
     content: '${j['content'] ?? ''}',
-    createdAt: DateTime.tryParse('${j['created_at'] ?? ''}'),
+    createdAt: parseServerTime(j['created_at']),
+    emotionLabel: j['emotion_label']?.toString(),
+    intentLabel: j['intent_label']?.toString(),
+    voiceReceived: j['voice_received'] == true,
   );
 }
 

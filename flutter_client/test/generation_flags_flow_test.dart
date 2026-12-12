@@ -82,7 +82,18 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.textContaining('生成选项 · 已启用'));
+    final compactScroll = find.byKey(const Key('agentHomeCompactScroll'));
+    tester
+        .state<ScrollableState>(
+          find
+              .descendant(of: compactScroll, matching: find.byType(Scrollable))
+              .first,
+        )
+        .position
+        .jumpTo(0);
+    await tester.pump();
+    final flagsTitle = find.textContaining('生成选项 · 已启用');
+    await tester.tap(flagsTitle);
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('generationFlag_skills')));
     await tester.tap(find.byKey(const Key('generationFlag_skills')));
@@ -137,6 +148,16 @@ void main() {
     await tester.pump();
     expect(bodies.single['enable_skills'], isTrue);
 
+    final compactScroll = find.byKey(const Key('agentHomeCompactScroll'));
+    tester
+        .state<ScrollableState>(
+          find
+              .descendant(of: compactScroll, matching: find.byType(Scrollable))
+              .first,
+        )
+        .position
+        .jumpTo(0);
+    await tester.pump();
     await tester.tap(find.textContaining('生成选项 · 已启用'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('generationFlag_skills')));
@@ -320,5 +341,64 @@ void main() {
     expect(bodies, hasLength(1));
     expect(bodies.single['incremental'], isFalse);
     expect(bodies.single.containsKey('project_path'), isFalse);
+  });
+
+  testWidgets('开始执行会收起键盘并把任务概览滚入可视区', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    final source = StreamController<List<int>>();
+    addTearDown(() => unawaited(source.close()));
+    final store = CredentialStore();
+    final token = store.storeAccessToken('test-access');
+    final workbench = WorkbenchController(
+      streamClient: AgentStreamClient(
+        baseUrl: 'https://example.com',
+        httpClient: MockClient.streaming(
+          (request, bodyStream) async =>
+              http.StreamedResponse(source.stream, 200),
+        ),
+        credentialStore: store,
+      ),
+    );
+    await tester.pumpWidget(
+      _app(
+        store: store,
+        tokenRef: token,
+        workbench: workbench,
+        preferences: MemoryCapabilityPreferences(),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('requirementField')));
+    await tester.enterText(find.byKey(const Key('requirementField')), '做一个应用');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pump();
+    final focusNode = FocusManager.instance.primaryFocus;
+    expect(focusNode?.hasFocus, isTrue);
+    expect(tester.testTextInput.isVisible, isTrue);
+
+    await tester.ensureVisible(find.byKey(const Key('startGenerationButton')));
+    await tester.tap(find.byKey(const Key('startGenerationButton')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(workbench.state.active, isTrue);
+    expect(focusNode?.hasFocus, isFalse);
+    expect(tester.testTextInput.isVisible, isFalse);
+    final compactScroll = find.byKey(const Key('agentHomeCompactScroll'));
+    final outer = tester.state<ScrollableState>(
+      find
+          .descendant(of: compactScroll, matching: find.byType(Scrollable))
+          .first,
+    );
+    expect(outer.position.pixels, greaterThan(0));
+    final overview = find.byKey(const Key('agentOverviewCard'));
+    expect(tester.getBottomRight(overview).dy, lessThanOrEqualTo(340));
+    expect(tester.takeException(), isNull);
   });
 }

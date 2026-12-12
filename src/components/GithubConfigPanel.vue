@@ -189,13 +189,12 @@ const persistConfig = async ({ notify = true } = {}) => {
 }
 
 const onUseGithubChange = async () => {
-  const previous = githubStore.useGithub
+  // 勾选后立即展开表单，让用户填写用户名和 Token，而不是在空表单状态下弹回。
   if (useGithub.value && !githubUsername.value) {
-    ElMessage.warning('请先填写 GitHub 用户名')
-    useGithub.value = false
-    githubStore.setUseGithub(false)
+    githubStore.setUseGithub(true)
     return
   }
+  const previous = githubStore.useGithub
   const ok = await persistConfig({ notify: false })
   if (!ok) {
     useGithub.value = previous
@@ -291,7 +290,7 @@ const loadCommits = async (sha) => {
 .github-config-panel {
   padding: 20px;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg-card);
 }
 
@@ -324,7 +323,7 @@ const loadCommits = async (sha) => {
   bottom: 0;
   background-color: #ccc;
   transition: .4s;
-  border-radius: 24px;
+  border-radius: var(--radius-dialog);
 }
 
 .slider:before {
@@ -361,7 +360,7 @@ input:checked + .slider:before {
 .github-form {
   padding: 16px;
   background: var(--bg-secondary);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
 }
 
 .form-group {
@@ -379,7 +378,7 @@ input:checked + .slider:before {
   width: 100%;
   padding: 8px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--bg-input);
   color: var(--text-primary);
 }
@@ -395,7 +394,7 @@ input:checked + .slider:before {
 
 .status, .connection-status {
   padding: 8px 12px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-weight: 500;
   margin-bottom: 8px;
 }
@@ -420,7 +419,7 @@ input:checked + .slider:before {
   background: #409eff;
   color: white;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   font-weight: 500;
 }
@@ -431,7 +430,7 @@ input:checked + .slider:before {
   background: var(--bg-card);
   color: var(--text-primary);
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   font-weight: 500;
 }
@@ -457,7 +456,7 @@ input:checked + .slider:before {
 .offline-info {
   padding: 16px;
   background: var(--bg-secondary);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   color: var(--text-secondary);
 }
 .repo-list,

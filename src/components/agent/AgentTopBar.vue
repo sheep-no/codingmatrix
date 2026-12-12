@@ -13,11 +13,11 @@
     </div>
     <div class="topbar-right">
       <div v-if="costData && costData.totalTokens > 0" class="topbar-cost">
-        <span class="cost-tokens">{{ formatNumber(costData.totalTokens) }} Token/令牌</span>
+        <span class="cost-tokens">{{ formatNumber(costData.totalTokens) }} tokens</span>
         <span class="cost-divider">|</span>
         <span class="cost-usd">${{ costData.totalCostUsd?.toFixed(4) || '0.0000' }}</span>
         <span v-if="costData.tokensPerSecond" class="cost-divider">|</span>
-        <span v-if="costData.tokensPerSecond" class="cost-speed">{{ costData.tokensPerSecond?.toFixed(0) }} Token/令牌/秒</span>
+        <span v-if="costData.tokensPerSecond" class="cost-speed">{{ costData.tokensPerSecond?.toFixed(0) }} tokens/秒</span>
       </div>
       <button class="topbar-btn" type="button" title="导入项目" aria-label="导入项目" v-on="uploadPressHandlers">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -104,7 +104,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', handlePointerO
   gap: 6px;
   padding: 6px 12px;
   border: 1px solid var(--control-border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--surface-subtle);
   color: var(--text-secondary);
   font-size: 13px;
@@ -124,7 +124,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', handlePointerO
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   font-size: 12px;
   font-weight: 500;
 }
@@ -156,7 +156,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', handlePointerO
   color: var(--content-secondary);
   padding: 4px 12px;
   background: var(--surface-subtle);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 .cost-divider { color: var(--text-tertiary); }
 .topbar-btn {
@@ -170,10 +170,10 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', handlePointerO
   color: var(--content-secondary);
   border-radius: var(--radius-md);
   cursor: pointer;
-  transition: all 0.15s;
+  transition: all 150ms;
 }
 .topbar-btn:hover { background: var(--surface-subtle); color: var(--content-primary); }
-.topbar-btn:focus-visible { outline: 3px solid color-mix(in srgb, var(--control-border-focus) 45%, transparent); outline-offset: 2px; }
+.topbar-btn:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 .topbar-more { position: relative; }
 .topbar-dropdown {
   position: absolute;
@@ -182,8 +182,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', handlePointerO
   margin-top: 4px;
   background: var(--surface-app);
   border: 1px solid var(--control-border);
-  border-radius: 10px;
-  box-shadow: 0 8px 24px var(--shadow-color);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-md);
   z-index: 200;
   min-width: 140px;
   overflow: hidden;
@@ -198,7 +198,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', handlePointerO
   font-size: 13px;
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s;
+  transition: background 150ms;
 }
 .topbar-dropdown button:hover { background: var(--surface-subtle); }
 .topbar-dropdown button:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -211,6 +211,6 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', handlePointerO
 @media (max-width: 480px) {
   .topbar-left { flex: 1; }
   .topbar-title { width: 100%; font-size: 16px; }
-  .topbar-status { padding: 2px 8px; font-size: 11px; }
+  .topbar-status { padding: 2px 8px; font-size: 12px; }
 }
 </style>

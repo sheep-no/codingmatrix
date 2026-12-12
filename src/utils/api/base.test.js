@@ -44,4 +44,48 @@ describe('base API client', () => {
 
     expect(error).toMatchObject({ name: 'ApiError', code: 'API_REQUEST_FAILED', message: '服务不可用' })
   })
+
+  it('broadcasts rate limit responses with the retry delay', async () => {
+    const listener = vi.fn()
+    window.addEventListener('api-rate-limited', listener)
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: false,
+      status: 429,
+      headers: { get: name => (name === 'Retry-After' ? '60' : null) }
+    })
+
+    try {
+      await createBaseClient().request('/models')
+
+      expect(listener).toHaveBeenCalledTimes(1)
+      expect(listener.mock.calls[0][0].detail).toMatchObject({
+        retryAfter: 60,
+        url: '/api/v1/models'
+      })
+    } finally {
+      window.removeEventListener('api-rate-limited', listener)
+      fetchMock.mockRestore()
+    }
+  })
+
+  it('can suppress the global rate limit notice for callers with custom UI', async () => {
+    const listener = vi.fn()
+    window.addEventListener('api-rate-limited', listener)
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: false,
+      status: 429,
+      headers: { get: () => null }
+    })
+
+    try {
+      await createBaseClient().request('/agent/orchestrate/stream', { notifyRateLimit: false })
+      expect(listener).not.toHaveBeenCalled()
+
+      const [, options] = fetchMock.mock.calls[0]
+      expect(options).not.toHaveProperty('notifyRateLimit')
+    } finally {
+      window.removeEventListener('api-rate-limited', listener)
+      fetchMock.mockRestore()
+    }
+  })
 })

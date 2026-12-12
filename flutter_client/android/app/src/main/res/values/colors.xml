@@ -3,4 +3,5 @@
     <!-- Background plate of the adaptive launcher icon; matches the legacy
          drawable plate so the icon looks identical on every API level. -->
     <color name="ic_launcher_background">#151923</color>
+    <color name="launch_background">#0B0D13</color>
 </resources>

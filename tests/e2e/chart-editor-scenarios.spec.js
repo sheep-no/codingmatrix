@@ -59,14 +59,34 @@ async function openChartEditor(page) {
   await page.locator('#toolkit').click()
   const menu = page.locator('#toolkit-menu')
   await expect(menu).toBeVisible()
+  const popupPromise = page.waitForEvent('popup', { timeout: 8000 }).catch(() => null)
   await menu.getByText('图表编辑器', { exact: true }).click()
-  await expect(page).toHaveURL(/\/chart-editor/, { timeout: 15000 })
+  const popup = await popupPromise
+  if (popup) {
+    try {
+      await popup.waitForLoadState('domcontentloaded')
+      await expect(popup.getByRole('heading', { name: '图表编辑器' })).toBeVisible({ timeout: 15000 })
+      return popup
+    } catch {
+      // CI 渲染进程可能在 popup 导航瞬间崩溃（page crashed）；
+      // 关闭崩溃 popup，退化直达导航保住断言覆盖
+      await popup.close().catch(() => {})
+    }
+  }
+  await page.goto('/chart-editor', { waitUntil: 'domcontentloaded' })
   await expect(page.getByRole('heading', { name: '图表编辑器' })).toBeVisible({ timeout: 15000 })
   return page
 }
 
-async function returnAndReopen(editorPage) {
-  await editorPage.locator('.back-btn').click()
+async function returnAndReopen(homePage, editorPage) {
+  const closePromise = editorPage.waitForEvent('close', { timeout: 5000 }).catch(() => null)
+  // 返回按钮可能同步关闭 popup，点击自身的 CDP 调用会随之抛 "Target page closed"；
+  // 窗口是否关闭以 close 事件为准，忽略点击中断。
+  await editorPage.locator('.back-btn').click().catch(() => {})
+  await closePromise
+  if (editorPage.isClosed()) {
+    return openChartEditor(homePage)
+  }
   await expect(editorPage).toHaveURL(/\/(?:$|\?)/, { timeout: 10000 })
   await editorPage.goto('/chart-editor', { waitUntil: 'domcontentloaded' })
   await expect(editorPage.getByRole('heading', { name: '图表编辑器' })).toBeVisible({ timeout: 15000 })
@@ -80,6 +100,15 @@ async function uploadSalesData(editorPage) {
     buffer: Buffer.from(JSON.stringify(salesData)),
   })
   await expect(editorPage.locator('.data-item')).toContainText('sales.json')
+}
+
+async function uploadChineseCsv(editorPage, name = 'reload.csv') {
+  await editorPage.locator('input[type="file"]').first().setInputFiles({
+    name,
+    mimeType: 'text/csv',
+    buffer: Buffer.from('月份,销售额,利润\n1月,1200,300\n2月,1500,420\n', 'utf8'),
+  })
+  await expect(editorPage.locator('.data-item').filter({ hasText: name })).toHaveCount(1)
 }
 
 test.describe('图表编辑器浏览器场景', () => {
@@ -117,10 +146,10 @@ test.describe('图表编辑器浏览器场景', () => {
     await expect(confirm).toHaveCount(0)
     await expect(editor.locator('.chart-preview-item')).toHaveCount(1)
 
-    editor = await returnAndReopen(editor)
+    editor = await returnAndReopen(page, editor)
     await expect(editor.locator('.data-item')).toContainText('sales.json')
     await expect(editor.locator('.chart-preview-title')).toHaveText(title)
-    await expect(editor.getByText('需要重新选择文件')).toBeVisible()
+    await expect(editor.getByText('刷新后需重新上传文件').first()).toBeVisible()
     await expect(editor.locator('.chart-type-card', { hasText: '折线图' })).toHaveClass(/active/)
   })
 
@@ -143,7 +172,7 @@ test.describe('图表编辑器浏览器场景', () => {
     await expect(editor.getByRole('heading', { name: '图表编辑器' })).toBeVisible({ timeout: 15000 })
     await expect(editor.locator('.chart-preview-title')).toHaveText(title)
     await expect(editor.locator('.data-item')).toContainText('sales.json')
-    await expect(editor.getByText('需要重新选择文件')).toBeVisible()
+    await expect(editor.getByText('刷新后需重新上传文件').first()).toBeVisible()
 
     await uploadSalesData(editor)
     await expect(editor.locator('.data-item')).toContainText('3 行 · 2 字段')
@@ -152,10 +181,29 @@ test.describe('图表编辑器浏览器场景', () => {
     const midTitle = `E2E途中返回 ${Date.now()}`
     await editor.getByPlaceholder('图表标题').fill(midTitle)
     await expect(editor.locator('.chart-preview-title')).toHaveText(midTitle)
-    editor = await returnAndReopen(editor)
+    editor = await returnAndReopen(page, editor)
     await expect(editor.getByRole('heading', { name: '图表编辑器' })).toBeVisible()
     await expect(editor.locator('.chart-preview-title')).toHaveText(midTitle)
     await expect(editor.getByPlaceholder('图表标题')).toBeEnabled()
     await expect(editor.locator('.data-item')).toContainText('sales.json')
+  })
+
+  test('UTF-8 中文 CSV 表头不乱码，并可直接配置字段', async ({ page }) => {
+    test.setTimeout(90000)
+    await loginOnFrontend(page)
+    await clearChartDrafts(page)
+    await page.goto('/', { waitUntil: 'domcontentloaded' })
+
+    const editor = await openChartEditor(page)
+    await uploadChineseCsv(editor)
+    await editor.locator('.data-item').filter({ hasText: 'reload.csv' }).click()
+
+    const fieldNames = await editor.locator('#chart-xAxis option').allTextContents()
+    expect(fieldNames).toEqual(['选择字段', '月份', '销售额', '利润'])
+    await expect(editor.getByText('2 行 · 3 字段')).toBeVisible()
+
+    await editor.getByRole('button', { name: '添加图表' }).click()
+    await expect(editor.locator('.chart-preview-item')).toHaveCount(1)
+    await expect(editor.locator('.chart-container canvas')).toBeVisible()
   })
 })

@@ -51,6 +51,28 @@ describe('GirlAI client', () => {
     })
   })
 
+  it('surfaces the backend error envelope message on companion turn failures', async () => {
+    const baseClient = {
+      post: vi.fn().mockResolvedValue({
+        ok: false,
+        status: 502,
+        text: vi.fn().mockResolvedValue(
+          '{"code":"BAD_GATEWAY","message":"AI 服务暂时不可用，请稍后重试","details":{}}'
+        )
+      })
+    }
+
+    await expect(
+      createGirlClient(baseClient).sendCompanionTurn('你好呀')
+    ).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 502,
+      message: 'AI 服务暂时不可用，请稍后重试',
+      code: 'BAD_GATEWAY',
+      serverMessage: 'AI 服务暂时不可用，请稍后重试'
+    })
+  })
+
   it('returns an empty list for a successful empty response', async () => {
     const baseClient = {
       get: vi.fn().mockResolvedValue({

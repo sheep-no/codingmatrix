@@ -45,10 +45,10 @@
     align-items: center;
     gap: 10px;
     padding: 12px 16px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: var(--color-surface);
     color: var(--color-text);
-    box-shadow: 0 4px 12px var(--shadow-md);
+    box-shadow: var(--shadow-md);
     cursor: pointer;
     font-size: 14px;
     border-left: 4px solid transparent;
@@ -80,11 +80,11 @@
   }
 
   .toast-enter-active {
-    transition: all 0.3s ease-out;
+    transition: all 200ms ease-out;
   }
 
   .toast-leave-active {
-    transition: all 0.2s ease-in;
+    transition: all 150ms ease-in;
   }
 
   .toast-enter-from {

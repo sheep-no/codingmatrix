@@ -1,8 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- The backend is a user-run HTTP service: the login screen defaults to
-         http://127.0.0.1:8080 and the address is typed in at runtime, while
-         Android 9+ blocks cleartext traffic by default. -->
+    <!-- The backend is a user-run HTTP service: desktop builds default to
+         http://127.0.0.1:8080, while mobile builds ask for a reachable address
+         and remember the last one, since Android 9+ blocks cleartext traffic
+         by default. -->
     <application
         android:allowBackup="false"
         android:label="CodingMatrix Agent"
@@ -14,6 +15,7 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:taskAffinity=""
+            android:screenOrientation="portrait"
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"

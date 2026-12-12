@@ -91,9 +91,9 @@ const markFailed = (file, index) => failedImages.add(fileKey(file, index))
 .attachment-document[href]:hover { border-color: var(--accent-primary); }
 .attachment-document svg { flex: none; width: 14px; height: 14px; opacity: 0.8; }
 .attachment-document-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.attachment-image { position: relative; max-width: 200px; margin: 0; overflow: hidden; border: 1px solid var(--control-border); border-radius: 8px; }
+.attachment-image { position: relative; max-width: 200px; margin: 0; overflow: hidden; border: 1px solid var(--control-border); border-radius: var(--radius-control); }
 .attachment-link { display: block; color: inherit; }
 .attachment-img { display: block; width: 200px; height: 150px; object-fit: cover; }
 .attachment-fallback { display: grid; width: 200px; height: 150px; place-items: center; color: var(--content-muted); font-size: 12px; background: var(--surface-subtle); }
-.attachment-name { display: block; padding: 4px 8px; overflow: hidden; color: var(--content-muted); font-size: 11px; white-space: nowrap; text-overflow: ellipsis; background: var(--surface-subtle); }
+.attachment-name { display: block; padding: 4px 8px; overflow: hidden; color: var(--content-muted); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; background: var(--surface-subtle); }
 </style>

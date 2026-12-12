@@ -82,7 +82,7 @@ defineExpose({ selectFile, setContent, reset })
 .file-preview-panel {
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   overflow: hidden;
 }
 
@@ -112,7 +112,7 @@ defineExpose({ selectFile, setContent, reset })
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 18px;
 }
 
@@ -141,7 +141,7 @@ defineExpose({ selectFile, setContent, reset })
   gap: 8px;
   padding: 8px 12px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 150ms;
   border-bottom: 1px solid var(--border-color);
   color: var(--text-secondary);
 }
@@ -199,11 +199,11 @@ defineExpose({ selectFile, setContent, reset })
   padding: 4px 12px;
   font-size: 12px;
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--bg-primary);
   color: var(--text-tertiary);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 150ms;
 }
 
 .btn-small:hover {

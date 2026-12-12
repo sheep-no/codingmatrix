@@ -2,6 +2,20 @@ import { ref, nextTick, reactive } from 'vue'
 import { ElMessage } from 'element-plus'
 import JSZip from 'jszip'
 
+// Composables are shared with reactive() callers where refs are auto-unwrapped,
+// so file-version helpers must accept either a ref or a plain value.
+function unwrapRef(value) {
+  return value && typeof value === 'object' && 'value' in value ? value.value : value
+}
+
+function assignValue(target, value) {
+  if (typeof target === 'function') {
+    target(value)
+  } else if (target && typeof target === 'object' && 'value' in target) {
+    target.value = value
+  }
+}
+
 export function useAgentWorkspace({
   session, files
 }) {
@@ -55,17 +69,19 @@ export function useAgentWorkspace({
   }
 
   const showFileDiff = (fileDiffs, filePath, showDiffModal, selectedDiffFile) => {
-    const diff = fileDiffs.value.find(d => d.path === filePath)
+    const diffs = unwrapRef(fileDiffs)
+    const diff = Array.isArray(diffs) ? diffs.find(d => d.path === filePath) : null
     if (diff) {
-      selectedDiffFile.value = diff
-      showDiffModal.value = true
+      assignValue(selectedDiffFile, diff)
+      assignValue(showDiffModal, true)
     } else {
       ElMessage.info('该文件没有变更记录')
     }
   }
 
   const hasFileDiff = (fileDiffs, filePath) => {
-    return fileDiffs.value.some(d => d.path === filePath)
+    const diffs = unwrapRef(fileDiffs)
+    return Array.isArray(diffs) && diffs.some(d => d.path === filePath)
   }
 
   const handleFileSelect = async (file, importing) => {
@@ -89,10 +105,10 @@ export function useAgentWorkspace({
         const content = await zip.files[entry].async('string')
         importedFiles.push({ path: entry, content, name: entry.split('/').pop() })
       }
-      files.generatedFiles = importedFiles
-      files.fileDiffs = importedFiles.map(f => ({
+      assignValue(files.generatedFiles, importedFiles)
+      assignValue(files.fileDiffs, importedFiles.map(f => ({
         path: f.path, oldContent: '', newContent: f.content, operation: 'create'
-      }))
+      })))
       importing.showUploadModal = false
       if (!session.currentSessionId) {
         session.createNewSession({})
@@ -121,25 +137,27 @@ export function useAgentWorkspace({
   const downloadFile = (file) => {
     if (!file) return
     try {
-      const blob = new Blob([file.content], { type: 'text/plain;charset=utf-8' })
+      const filename = String(file.path || file.name || 'file').split('/').pop() || 'file'
+      const blob = new Blob([file.content ?? ''], { type: 'text/plain;charset=utf-8' })
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = file.path.split('/').pop() || 'file'
+      link.download = filename
       document.body.appendChild(link)
       link.click()
       document.body.removeChild(link)
       URL.revokeObjectURL(url)
-      ElMessage.success(`文件 ${file.path.split('/').pop()} 已保存`)
+      ElMessage.success(`文件 ${filename} 已保存`)
     } catch (error) {
       ElMessage.error('保存文件失败')
     }
   }
 
   const copyFileContent = async () => {
-    if (!files.selectedFile) return
+    const file = unwrapRef(files.selectedFile)
+    if (!file) return
     try {
-      await navigator.clipboard.writeText(files.selectedFile.content)
+      await navigator.clipboard.writeText(file.content ?? '')
       ElMessage.success('已复制到剪贴板')
     } catch (error) {
       console.error('复制文件内容失败:', error)
@@ -149,51 +167,73 @@ export function useAgentWorkspace({
 
   const saveFileVersion = (filePath, fileVersions, currentSessionId) => {
     if (!filePath) return
-    const file = files.generatedFiles.find(f => f.path === filePath)
+    const versions = unwrapRef(fileVersions)
+    if (!versions || typeof versions !== 'object') return
+    const generatedFiles = unwrapRef(files.generatedFiles)
+    if (!Array.isArray(generatedFiles)) return
+    const file = generatedFiles.find(f => f.path === filePath)
     if (!file) return
-    if (!fileVersions.value[filePath]) fileVersions.value[filePath] = []
-    fileVersions.value[filePath].push({
+    if (!versions[filePath]) versions[filePath] = []
+    versions[filePath].push({
       content: file.content,
       timestamp: new Date().toISOString(),
-      label: `v${fileVersions.value[filePath].length + 1}`
+      label: `v${versions[filePath].length + 1}`
     })
-    localStorage.setItem(`file_versions_${currentSessionId.value}`, JSON.stringify(fileVersions.value))
+    try {
+      localStorage.setItem(`file_versions_${unwrapRef(currentSessionId) || 'local'}`, JSON.stringify(versions))
+    } catch (error) {
+      console.error('保存版本历史失败:', error)
+      ElMessage.error('保存版本失败')
+      return
+    }
+    ElMessage.success('已保存当前版本')
   }
 
   const restoreVersion = (filePath, versionIndex, fileVersions, currentSessionId, filesArr, selectedFile, showVersionHistoryModal) => {
-    const versions = fileVersions.value[filePath]
+    const versionMap = unwrapRef(fileVersions)
+    const generatedFiles = unwrapRef(filesArr)
+    const currentFileRef = unwrapRef(selectedFile)
+    if (!versionMap || !Array.isArray(generatedFiles) || !filePath) return
+    const versions = versionMap[filePath]
     if (!versions || !versions[versionIndex]) return
-    const fileIndex = filesArr.value.findIndex(f => f.path === filePath)
+    const fileIndex = generatedFiles.findIndex(f => f.path === filePath)
     if (fileIndex === -1) return
-    const currentContent = filesArr.value[fileIndex].content
-    if (!fileVersions.value[filePath]) fileVersions.value[filePath] = []
-    fileVersions.value[filePath].push({
+    const currentContent = generatedFiles[fileIndex].content
+    if (!versionMap[filePath]) versionMap[filePath] = []
+    versionMap[filePath].push({
       content: currentContent,
       timestamp: new Date().toISOString(),
-      label: `v${fileVersions.value[filePath].length + 1}`
+      label: `v${versionMap[filePath].length + 1}`
     })
-    filesArr.value[fileIndex].content = versions[versionIndex].content
-    if (selectedFile.value?.path === filePath) {
-      selectedFile.value.content = versions[versionIndex].content
+    generatedFiles[fileIndex].content = versions[versionIndex].content
+    if (currentFileRef?.path === filePath) {
+      currentFileRef.content = versions[versionIndex].content
     }
-    localStorage.setItem(`file_versions_${currentSessionId.value}`, JSON.stringify(fileVersions.value))
-    showVersionHistoryModal.value = false
+    try {
+      localStorage.setItem(`file_versions_${unwrapRef(currentSessionId) || 'local'}`, JSON.stringify(versionMap))
+    } catch (error) {
+      console.error('保存版本历史失败:', error)
+    }
+    assignValue(showVersionHistoryModal, false)
     ElMessage.success('已恢复版本')
   }
 
   const viewVersionDiff = (filePath, versionIndex, fileVersions, filesArr, showDiffModal, selectedDiffFile, showVersionHistoryModal) => {
-    const versions = fileVersions.value[filePath]
+    const versionMap = unwrapRef(fileVersions)
+    const generatedFiles = unwrapRef(filesArr)
+    if (!versionMap || !Array.isArray(generatedFiles)) return
+    const versions = versionMap[filePath]
     if (!versions || !versions[versionIndex]) return
-    const currentFile = filesArr.value.find(f => f.path === filePath)
+    const currentFile = generatedFiles.find(f => f.path === filePath)
     if (!currentFile) return
-    selectedDiffFile.value = {
+    assignValue(selectedDiffFile, {
       path: filePath,
       oldContent: versions[versionIndex].content,
       newContent: currentFile.content,
       operation: 'update'
-    }
-    showDiffModal.value = true
-    showVersionHistoryModal.value = false
+    })
+    assignValue(showDiffModal, true)
+    assignValue(showVersionHistoryModal, false)
   }
 
   const formatTime = (timestamp) => {

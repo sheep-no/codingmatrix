@@ -14,11 +14,29 @@
       <div class="form-grid">
         <div class="form-group">
           <label for="provider-name">供应商名称</label>
-          <input id="provider-name" v-model="form.name" type="text" placeholder="例如：Claude 代理" class="form-input" />
+          <input
+            id="provider-name"
+            v-model="form.name"
+            type="text"
+            placeholder="例如：公司内网网关"
+            class="form-input"
+            :aria-invalid="Boolean(nameError)"
+            :aria-describedby="nameError ? 'provider-name-error' : undefined"
+          />
+          <p v-if="nameError" id="provider-name-error" class="field-error" role="alert">{{ nameError }}</p>
         </div>
         <div class="form-group">
           <label for="provider-base_url">接口地址</label>
-          <input id="provider-base_url" v-model="form.base_url" type="text" placeholder="https://api.example.com/v1" class="form-input" />
+          <input
+            id="provider-base_url"
+            v-model="form.base_url"
+            type="text"
+            placeholder="https://api.example.com/v1"
+            class="form-input"
+            :aria-invalid="Boolean(baseUrlError)"
+            :aria-describedby="baseUrlError ? 'provider-base_url-error' : undefined"
+          />
+          <p v-if="baseUrlError" id="provider-base_url-error" class="field-error" role="alert">{{ baseUrlError }}</p>
         </div>
         <div class="form-group">
           <label for="provider-protocol">协议类型</label>
@@ -33,7 +51,7 @@
         </div>
       </div>
       <button
-        :disabled="submitting || !form.name || !form.base_url || !form.api_key"
+        :disabled="submitting || !form.name || !form.base_url || !form.api_key || Boolean(baseUrlError) || Boolean(nameError)"
         class="submit-btn"
         @click="submitForm"
       >
@@ -155,6 +173,31 @@ const form = reactive({
   api_key: '',
 })
 
+function validateBaseUrl(value) {
+  if (!value) return ''
+  let parsed
+  try {
+    parsed = new URL(value)
+  } catch {
+    return '请输入完整的 http/https 接口地址，例如 https://api.example.com/v1'
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    return '接口地址必须使用 http 或 https 协议'
+  }
+  if (!parsed.hostname) {
+    return '接口地址缺少主机名'
+  }
+  return ''
+}
+
+const baseUrlError = computed(() => validateBaseUrl(form.base_url.trim()))
+const nameError = computed(() => {
+  const name = form.name.trim().toLowerCase()
+  if (!name) return ''
+  const exists = providers.value.some(provider => String(provider.name || '').trim().toLowerCase() === name)
+  return exists ? '名称已存在，请换一个名称' : ''
+})
+
 async function loadProviders() {
   loadError.value = ''
   store.loadFromStorage()
@@ -172,21 +215,39 @@ async function submitForm() {
     ElMessage.warning('请填写所有必填字段')
     return
   }
+  if (baseUrlError.value) {
+    ElMessage.warning(baseUrlError.value)
+    return
+  }
+  if (nameError.value) {
+    ElMessage.warning(nameError.value)
+    return
+  }
   submitting.value = true
   try {
     const publicKey = await apiKeyStore.fetchPublicKey()
     const { encryptWithRSAPublicKey } = await import('@/utils/crypto')
-    await store.addProvider({
+    const protocol = form.protocol
+    const added = await store.addProvider({
       name: form.name,
-      base_url: form.base_url,
-      protocol: form.protocol,
+      base_url: form.base_url.trim(),
+      protocol,
       encrypted_api_key: await encryptWithRSAPublicKey(form.api_key, publicKey),
     })
-    ElMessage.success(`供应商 "${form.name}" 已添加`)
+    const providerName = form.name
     form.name = ''
     form.base_url = ''
     form.api_key = ''
     form.protocol = 'openai'
+    // 添加后立即拉取模型：既验证接口连通与密钥有效性，也让供应商可被模型路由使用
+    const syncResult = added?.id ? await syncAfterAdd(added.id, protocol) : null
+    if (syncResult?.ok) {
+      ElMessage.success(`供应商 "${providerName}" 已添加，同步到 ${syncResult.count} 个模型`)
+    } else {
+      ElMessage.warning(
+        `供应商 "${providerName}" 已添加，但模型同步失败：${syncResult?.error || '未知错误'}。可稍后点击「同步模型」重试`
+      )
+    }
   } catch (e) {
     ElMessage.error('添加失败：' + (e.message || '未知错误'))
   } finally {
@@ -194,10 +255,29 @@ async function submitForm() {
   }
 }
 
+async function syncAfterAdd(id, protocol) {
+  try {
+    const result = await store.syncModels(id, true)
+    if (result?.error) return { ok: false, error: result.error }
+    // Anthropic 的模型列表是本地常量，需再测一次连接才能确认密钥可用
+    if (protocol === 'anthropic') {
+      const test = await store.testProvider(id)
+      if (!test?.success) return { ok: false, error: test?.message || '连接测试失败' }
+    }
+    return { ok: true, count: result?.count ?? 0 }
+  } catch (e) {
+    return { ok: false, error: e.message || '未知错误' }
+  }
+}
+
 async function deleteProviderAction(id) {
   const p = store.providers.find(x => x.id === id)
   try {
-    await ElMessageBox.confirm(`确定要删除供应商 "${p?.name}" 吗？`, '确认删除', { type: 'warning' })
+    await ElMessageBox.confirm(`确定要删除供应商 "${p?.name}" 吗？`, '确认删除', {
+      type: 'warning',
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+    })
   } catch {
     return
   }
@@ -292,7 +372,7 @@ function formatTime(ts) {
 .add-provider-form {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 20px;
   margin-bottom: 24px;
 }
@@ -323,7 +403,7 @@ function formatTime(ts) {
 .form-select {
   padding: 8px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 14px;
   color: var(--text-primary);
   background: var(--bg-primary);
@@ -336,12 +416,18 @@ function formatTime(ts) {
   outline: none;
 }
 
+.field-error {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--danger, #ef4444);
+}
+
 .submit-btn {
   padding: 10px 24px;
   background: var(--primary);
   color: var(--bg-primary);
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
@@ -371,7 +457,7 @@ function formatTime(ts) {
 
 .provider-card {
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 20px;
   background: var(--bg-primary);
 }
@@ -406,7 +492,7 @@ function formatTime(ts) {
 
 .protocol-badge {
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   font-weight: 500;
 }
@@ -423,7 +509,7 @@ function formatTime(ts) {
 
 .status-badge {
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 12px;
 }
 
@@ -439,7 +525,7 @@ function formatTime(ts) {
 
 .models-section {
   background: var(--bg-secondary);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   padding: 16px;
   margin-bottom: 16px;
 }
@@ -466,10 +552,10 @@ function formatTime(ts) {
   padding: 4px 12px;
   font-size: 13px;
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   background: var(--bg-primary);
-  transition: all 0.2s;
+  transition: all 150ms;
 }
 
 .btn-sm:disabled {
@@ -512,7 +598,7 @@ function formatTime(ts) {
   padding: 8px 12px;
   background: var(--danger-bg);
   border: 1px solid var(--danger-100);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   color: var(--danger);
   font-size: 13px;
   margin-bottom: 8px;
@@ -525,7 +611,7 @@ function formatTime(ts) {
   margin-bottom: 16px;
   padding: 12px 14px;
   border: 1px solid #f3b7b7;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: #fff5f5;
   color: #b42318;
 }
@@ -552,7 +638,7 @@ function formatTime(ts) {
   padding: 4px 10px;
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   color: var(--text-secondary);
 }
@@ -560,7 +646,7 @@ function formatTime(ts) {
 .more-tag {
   padding: 4px 10px;
   background: var(--primary-50);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   color: var(--primary);
 }
@@ -580,7 +666,7 @@ function formatTime(ts) {
 .action-btn {
   padding: 6px 16px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   font-size: 14px;
 }
@@ -613,6 +699,6 @@ function formatTime(ts) {
   padding: 60px 20px;
   color: var(--text-tertiary);
   background: var(--bg-secondary);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 </style>

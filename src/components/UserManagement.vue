@@ -106,14 +106,25 @@
             </div>
           </div>
           <div class="user-actions">
-            <button class="action-btn edit" title="编辑" @click="openEditUser(user)">
+            <button
+              class="action-btn edit"
+              :aria-label="`编辑用户 ${user.username}`"
+              title="编辑"
+              @click="openEditUser(user)"
+            >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
             </button>
-            <button class="action-btn reset" title="重置密码" @click="openResetPassword(user)">
+            <button
+              class="action-btn reset"
+              :aria-label="`重置用户 ${user.username} 的密码`"
+              title="重置密码"
+              @click="openResetPassword(user)"
+            >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.778 7.778 5.5 5.5 0 017.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
             </button>
             <button
               class="action-btn delete"
+              :aria-label="`删除用户 ${user.username}`"
               title="删除"
               :disabled="user.id === userStore.userId"
               @click="confirmDeleteUser(user)"
@@ -286,6 +297,7 @@ import { ElMessage } from 'element-plus'
 import { api } from '@/utils/api/index'
 import { useUserStore } from '@/stores/user'
 import { useDialogA11y } from '@/composables/useDialogA11y'
+import { parseServerTimestamp } from '@/utils/time'
 
 const userStore = useUserStore()
 
@@ -388,7 +400,9 @@ const getPermissionLabel = level => {
 
 const formatDate = dateStr => {
   if (!dateStr) return '-'
-  return new Date(dateStr).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+  const date = parseServerTimestamp(dateStr)
+  if (!date) return '-'
+  return date.toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
 
 const handleCreateUser = async () => {
@@ -492,7 +506,7 @@ const handleDeleteUser = async () => {
       ElMessage.error('删除用户失败')
     }
   } catch (error) {
-    ElMessage.error('删除用户失败')
+    ElMessage.error(error?.message || '删除用户失败')
   } finally {
     isDeletingUser.value = false
   }
@@ -509,8 +523,8 @@ onMounted(() => { fetchUsers() })
   flex-direction: column;
   background: var(--bg-primary);
   padding: 20px;
-  border-radius: 16px;
-  box-shadow: 0 4px 16px rgba(0,0,0,0.06);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-md);
   gap: 16px;
 }
 
@@ -521,7 +535,7 @@ onMounted(() => { fetchUsers() })
   align-items: center;
   padding: 10px 16px;
   background: color-mix(in srgb, var(--primary), transparent 92%);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   border: 1px solid color-mix(in srgb, var(--primary), transparent 80%);
 }
 
@@ -533,24 +547,24 @@ onMounted(() => { fetchUsers() })
   background: var(--primary);
   color: white;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   font-size: 14px;
   font-weight: 600;
-  transition: all 0.2s;
+  transition: all 150ms;
 }
 .header-toggle-btn:hover { opacity: 0.9; transform: translateY(-1px); }
-.header-toggle-btn .toggle-icon { transition: transform 0.2s; }
+.header-toggle-btn .toggle-icon { transition: transform 150ms; }
 .header-toggle-btn .toggle-icon.collapsed { transform: rotate(-90deg); }
 
 .create-user-mini-btn {
   width: 36px; height: 36px;
-  border: none; border-radius: 8px;
+  border: none; border-radius: var(--radius-control);
   cursor: pointer;
   display: flex; align-items: center; justify-content: center;
   background: var(--success, #10b981);
   color: white;
-  transition: all 0.2s;
+  transition: all 150ms;
 }
 .create-user-mini-btn:hover { opacity: 0.9; transform: scale(1.05); }
 
@@ -558,8 +572,8 @@ onMounted(() => { fetchUsers() })
   display: flex; justify-content: space-between; align-items: center;
   padding: 16px 20px;
   background: var(--primary);
-  border-radius: 12px;
-  transition: all 0.3s;
+  border-radius: var(--radius-card);
+  transition: all 200ms;
   max-height: 64px;
   overflow: hidden;
 }
@@ -571,10 +585,10 @@ onMounted(() => { fetchUsers() })
 
 .create-user-btn {
   padding: 8px 20px; background: var(--success, #10b981); color: white;
-  border: none; border-radius: 8px; cursor: pointer;
+  border: none; border-radius: var(--radius-control); cursor: pointer;
   font-size: 14px; font-weight: 600;
   display: flex; align-items: center; gap: 6px;
-  transition: all 0.2s;
+  transition: all 150ms;
 }
 .create-user-btn:hover { opacity: 0.9; transform: translateY(-1px); }
 
@@ -585,18 +599,18 @@ onMounted(() => { fetchUsers() })
   width: 100%; padding: 10px 16px;
   background: color-mix(in srgb, var(--primary), transparent 92%);
   color: var(--primary); border: 1px solid color-mix(in srgb, var(--primary), transparent 80%);
-  border-radius: 10px; cursor: pointer; font-size: 14px; font-weight: 600;
-  display: flex; align-items: center; gap: 8px; transition: all 0.2s;
+  border-radius: var(--radius-card); cursor: pointer; font-size: 14px; font-weight: 600;
+  display: flex; align-items: center; gap: 8px; transition: all 150ms;
 }
 .filter-toggle-btn:hover { background: color-mix(in srgb, var(--primary), transparent 85%); }
-.filter-toggle-btn .arrow-icon { margin-left: auto; transition: transform 0.2s; }
+.filter-toggle-btn .arrow-icon { margin-left: auto; transition: transform 150ms; }
 .filter-toggle-btn .arrow-icon.open { transform: rotate(180deg); }
 
 .users-filters {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 12px; padding: 16px; background: var(--bg-secondary);
-  border-radius: 12px; border: 1px solid var(--border-color);
-  transition: all 0.3s; overflow: hidden;
+  border-radius: var(--radius-card); border: 1px solid var(--border-color);
+  transition: all 200ms; overflow: hidden;
 }
 .users-filters.collapsed { padding: 0; height: 0; border: none; }
 
@@ -608,11 +622,11 @@ onMounted(() => { fetchUsers() })
 .filter-group input,
 .filter-group select {
   flex: 1; padding: 8px 12px; border: 1px solid var(--border-color);
-  border-radius: 8px; font-size: 13px; color: var(--text-primary);
-  background: var(--bg-primary); transition: border-color 0.2s; outline: none;
+  border-radius: var(--radius-control); font-size: 13px; color: var(--text-primary);
+  background: var(--bg-primary); transition: border-color 150ms; outline: none;
 }
 .filter-group input:focus,
-.filter-group select:focus { border-color: var(--primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary), transparent 85%); }
+.filter-group select:focus { border-color: var(--primary); box-shadow: none; }
 .filter-group select {
   cursor: pointer; appearance: none; padding-right: 32px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%236b7280'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E");
@@ -627,19 +641,19 @@ onMounted(() => { fetchUsers() })
   overflow-y: auto; padding-right: 4px;
 }
 .users-list::-webkit-scrollbar { width: 5px; }
-.users-list::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 3px; }
+.users-list::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: var(--radius-control); }
 .users-list::-webkit-scrollbar-thumb:hover { background: var(--text-tertiary); }
 
 /* ==================== 用户卡片 ==================== */
 .user-card {
   display: flex; justify-content: space-between; align-items: center;
   padding: 16px 20px; background: var(--bg-primary);
-  border: 1px solid var(--border-color); border-radius: 12px;
-  transition: all 0.2s;
+  border: 1px solid var(--border-color); border-radius: var(--radius-card);
+  transition: all 150ms;
 }
 .user-card:hover {
   border-color: color-mix(in srgb, var(--primary), transparent 60%);
-  box-shadow: 0 4px 12px rgba(0,0,0,0.06);
+  box-shadow: var(--shadow-md);
 }
 
 .user-info { flex: 1; display: flex; gap: 16px; align-items: center; }
@@ -649,7 +663,7 @@ onMounted(() => { fetchUsers() })
   background: var(--primary); color: white;
   display: flex; align-items: center; justify-content: center;
   font-size: 20px; font-weight: 700; flex-shrink: 0;
-  transition: transform 0.2s;
+  transition: transform 150ms;
 }
 .user-card:hover .user-avatar { transform: scale(1.08); }
 
@@ -658,7 +672,7 @@ onMounted(() => { fetchUsers() })
 .user-name { font-size: 16px; font-weight: 700; color: var(--text-primary); }
 
 .user-permission {
-  padding: 2px 10px; border-radius: 12px;
+  padding: 2px 10px; border-radius: var(--radius-card);
   font-size: 12px; font-weight: 600;
 }
 .user-permission.superadmin { background: color-mix(in srgb, var(--warning, #f59e0b), transparent 85%); color: var(--warning, #d97706); }
@@ -678,26 +692,30 @@ onMounted(() => { fetchUsers() })
 .user-actions { display: flex; gap: 8px; }
 .action-btn {
   width: 36px; height: 36px; border: 1px solid var(--border-color);
-  border-radius: 8px; cursor: pointer; background: var(--bg-primary);
+  border-radius: var(--radius-control); cursor: pointer; background: var(--bg-primary);
   display: flex; align-items: center; justify-content: center;
-  transition: all 0.2s; color: var(--text-secondary);
+  transition: all 150ms; color: var(--text-secondary);
 }
-.action-btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
+.action-btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--shadow-sm); }
 .action-btn.edit:hover:not(:disabled) { background: var(--primary); color: white; border-color: var(--primary); }
 .action-btn.reset:hover:not(:disabled) { background: var(--warning, #f59e0b); color: white; border-color: var(--warning, #f59e0b); }
 .action-btn.delete:hover:not(:disabled) { background: var(--danger, #ef4444); color: white; border-color: var(--danger, #ef4444); }
 .action-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.action-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
 
 /* ==================== 分页 ==================== */
 .pagination {
   display: flex; align-items: center; justify-content: center; gap: 16px;
   padding: 12px 20px; background: var(--bg-secondary);
-  border-radius: 10px; border: 1px solid var(--border-color);
+  border-radius: var(--radius-card); border: 1px solid var(--border-color);
 }
 .page-btn {
   padding: 6px 16px; background: var(--primary); color: white;
-  border: none; border-radius: 6px; cursor: pointer;
-  font-size: 13px; font-weight: 600; transition: all 0.2s;
+  border: none; border-radius: var(--radius-control); cursor: pointer;
+  font-size: 13px; font-weight: 600; transition: all 150ms;
 }
 .page-btn:hover:not(:disabled) { opacity: 0.85; }
 .page-btn:disabled { opacity: 0.35; cursor: not-allowed; }
@@ -709,7 +727,7 @@ onMounted(() => { fetchUsers() })
   align-items: center; justify-content: center; gap: 16px; padding: 60px 20px;
 }
 .status-state p { margin: 0; font-size: 15px; color: var(--text-tertiary); }
-.status-state.empty { border: 2px dashed var(--border-color); border-radius: 12px; }
+.status-state.empty { border: 2px dashed var(--border-color); border-radius: var(--radius-card); }
 .error-text { color: var(--danger, #ef4444) !important; }
 
 .spinner {
@@ -717,14 +735,14 @@ onMounted(() => { fetchUsers() })
   border: 3px solid var(--border-color);
   border-top-color: var(--primary);
   border-radius: 50%;
-  animation: spin 0.6s linear infinite;
+  animation: spin 300ms linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .retry-btn {
   padding: 8px 20px; background: var(--primary); color: white;
-  border: none; border-radius: 8px; cursor: pointer;
-  font-size: 13px; font-weight: 600; transition: all 0.2s;
+  border: none; border-radius: var(--radius-control); cursor: pointer;
+  font-size: 13px; font-weight: 600; transition: all 150ms;
 }
 .retry-btn:hover { opacity: 0.85; }
 
@@ -733,15 +751,15 @@ onMounted(() => { fetchUsers() })
   position: fixed; inset: 0;
   background: rgba(0,0,0,0.45); backdrop-filter: blur(4px);
   display: flex; align-items: center; justify-content: center;
-  z-index: 1000; animation: fadeIn 0.2s ease-out;
+  z-index: 1000; animation: fadeIn 150ms ease-out;
 }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 
 .modal-content {
-  background: var(--bg-primary); border-radius: 16px;
-  box-shadow: 0 16px 48px rgba(0,0,0,0.2);
+  background: var(--bg-primary); border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-md);
   max-width: 480px; width: 90%;
-  animation: slideDown 0.25s ease-out;
+  animation: slideDown 150ms ease-out;
 }
 .modal-sm { max-width: 380px; }
 @keyframes slideDown { from { opacity: 0; transform: translateY(-16px); } to { opacity: 1; transform: translateY(0); } }
@@ -755,7 +773,7 @@ onMounted(() => { fetchUsers() })
   width: 28px; height: 28px; border: none; border-radius: 50%;
   background: var(--bg-tertiary); cursor: pointer; font-size: 20px;
   color: var(--text-tertiary); display: flex; align-items: center; justify-content: center;
-  transition: all 0.2s;
+  transition: all 150ms;
 }
 .modal-header .close-btn:hover { background: var(--border-color); color: var(--text-primary); }
 
@@ -765,12 +783,12 @@ onMounted(() => { fetchUsers() })
 .form-group input,
 .form-group select {
   width: 100%; padding: 10px 14px; border: 1px solid var(--border-color);
-  border-radius: 8px; font-size: 14px; color: var(--text-primary);
-  background: var(--bg-primary); transition: border-color 0.2s; outline: none;
+  border-radius: var(--radius-control); font-size: 14px; color: var(--text-primary);
+  background: var(--bg-primary); transition: border-color 150ms; outline: none;
   box-sizing: border-box;
 }
 .form-group input:focus,
-.form-group select:focus { border-color: var(--primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary), transparent 85%); }
+.form-group select:focus { border-color: var(--primary); box-shadow: none; }
 .form-group select {
   cursor: pointer; appearance: none; padding-right: 36px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%236b7280'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E");
@@ -780,12 +798,12 @@ onMounted(() => { fetchUsers() })
 .error-message {
   margin-top: 12px; padding: 10px 14px;
   background: color-mix(in srgb, var(--danger, #ef4444), transparent 88%);
-  color: var(--danger, #dc2626); border-radius: 8px; font-size: 13px;
+  color: var(--danger, #dc2626); border-radius: var(--radius-control); font-size: 13px;
 }
 .reset-user-info {
   margin: 0 0 16px 0; padding: 12px 14px;
   background: color-mix(in srgb, var(--warning, #f59e0b), transparent 88%);
-  color: var(--text-primary); border-radius: 8px; font-size: 14px;
+  color: var(--text-primary); border-radius: var(--radius-control); font-size: 14px;
 }
 .delete-confirm-text { margin: 0 0 8px 0; font-size: 15px; color: var(--text-secondary); }
 .delete-warning { margin: 0; font-size: 13px; color: var(--danger, #ef4444); font-weight: 600; }
@@ -795,8 +813,8 @@ onMounted(() => { fetchUsers() })
   padding: 16px 20px; border-top: 1px solid var(--border-color);
 }
 .btn-cancel, .btn-primary, .btn-danger {
-  padding: 8px 20px; border: none; border-radius: 8px;
-  cursor: pointer; font-size: 14px; font-weight: 600; transition: all 0.2s;
+  padding: 8px 20px; border: none; border-radius: var(--radius-control);
+  cursor: pointer; font-size: 14px; font-weight: 600; transition: all 150ms;
 }
 .btn-cancel { background: var(--bg-tertiary); color: var(--text-secondary); }
 .btn-cancel:hover { background: var(--border-color); }

@@ -33,7 +33,7 @@
   }
 
   function handleKeydown(e) {
-    if (e.key === 'Enter' && e.ctrlKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault()
       handleSave()
     } else if (e.key === 'Escape') {
@@ -67,7 +67,9 @@
           ></textarea>
 
           <div class="editor-footer">
-            <span class="editor-hint">Ctrl + Enter 保存，Esc 取消</span>
+            <span class="editor-hint">
+              保存后将以新问题重新提问，原消息和回答会保留在对话中。Enter 保存，Shift + Enter 换行，Esc 取消
+            </span>
             <div class="editor-actions">
               <button class="btn btn-cancel" @click="handleCancel">取消</button>
               <button class="btn btn-save" :disabled="!editMessage.trim()" @click="handleSave">
@@ -96,11 +98,11 @@
   .message-editor {
     background: var(--color-surface);
     border: 1px solid var(--color-border);
-    border-radius: 12px;
+    border-radius: var(--radius-card);
     width: 90%;
     max-width: 600px;
     padding: 24px;
-    box-shadow: 0 8px 32px var(--shadow-lg);
+    box-shadow: var(--shadow-md);
   }
 
   .editor-header {
@@ -126,8 +128,8 @@
     background: transparent;
     color: var(--color-text-secondary);
     cursor: pointer;
-    border-radius: 6px;
-    transition: background 0.2s;
+    border-radius: var(--radius-control);
+    transition: background 150ms;
   }
 
   .close-btn:hover {
@@ -143,7 +145,7 @@
     width: 100%;
     padding: 12px;
     border: 1px solid var(--color-border);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     background: var(--color-surface-elevated);
     color: var(--color-text);
     font-size: 14px;
@@ -156,7 +158,7 @@
   .editor-textarea:focus {
     outline: none;
     border-color: var(--color-primary);
-    box-shadow: 0 0 0 3px var(--color-primary-alpha);
+    box-shadow: none;
   }
 
   .editor-footer {
@@ -167,23 +169,28 @@
   }
 
   .editor-hint {
+    flex: 1;
+    min-width: 0;
+    padding-right: 12px;
     font-size: 12px;
+    line-height: 1.5;
     color: var(--color-text-tertiary);
   }
 
   .editor-actions {
     display: flex;
+    flex: none;
     gap: 8px;
   }
 
   .btn {
     padding: 8px 16px;
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-size: 14px;
     cursor: pointer;
     transition:
-      background 0.2s,
+      background 150ms,
       transform 0.1s;
   }
 
@@ -209,12 +216,12 @@
 
   .btn-save:hover:not(:disabled) {
     transform: translateY(-1px);
-    box-shadow: 0 4px 12px var(--color-primary-alpha);
+    box-shadow: var(--shadow-md);
   }
 
   .modal-fade-enter-active,
   .modal-fade-leave-active {
-    transition: opacity 0.2s ease;
+    transition: opacity 150ms ease;
   }
 
   .modal-fade-enter-from,

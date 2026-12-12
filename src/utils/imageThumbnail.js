@@ -1,5 +1,7 @@
-export async function createImageThumbnail(file, maxDimension = 320) {
-  if (!(file instanceof Blob) || typeof createImageBitmap !== 'function') return ''
+export async function createImageThumbnailInfo(file, maxDimension = 320) {
+  if (!(file instanceof Blob) || typeof createImageBitmap !== 'function') {
+    return { thumbnail: '', width: 0, height: 0 }
+  }
 
   const bitmap = await createImageBitmap(file)
   try {
@@ -8,10 +10,19 @@ export async function createImageThumbnail(file, maxDimension = 320) {
     canvas.width = Math.max(1, Math.round(bitmap.width * scale))
     canvas.height = Math.max(1, Math.round(bitmap.height * scale))
     const context = canvas.getContext('2d')
-    if (!context) return ''
+    if (!context) return { thumbnail: '', width: bitmap.width, height: bitmap.height }
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    return canvas.toDataURL('image/webp', 0.78)
+    return {
+      thumbnail: canvas.toDataURL('image/webp', 0.78),
+      width: bitmap.width,
+      height: bitmap.height
+    }
   } finally {
     bitmap.close?.()
   }
+}
+
+export async function createImageThumbnail(file, maxDimension = 320) {
+  const info = await createImageThumbnailInfo(file, maxDimension)
+  return info.thumbnail
 }

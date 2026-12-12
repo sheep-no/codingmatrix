@@ -1,4 +1,7 @@
 // ignore_for_file: curly_braces_in_flow_control_structures
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/models/image_generation.dart';
 import '../domain/models/provider_key.dart';
@@ -18,13 +21,46 @@ class ImageGenerationState {
   final List<GeneratedImage> images;
   final String? error;
   final int? saving;
+
+  bool get needsAuthorization =>
+      error == ImageGenerationController.authorizationError;
 }
 
 class ImageGenerationController extends StateNotifier<ImageGenerationState> {
   ImageGenerationController(this.client) : super(const ImageGenerationState());
+  static const authorizationError = '请选择可用的 SiliconFlow 授权';
   final ImageGenerationClient client;
   int _operation = 0;
   bool _active(int op) => mounted && op == _operation;
+
+  // Keeps the provider's own reason (expired key, upstream 502, dropped
+  // connection) instead of collapsing every failure into one opaque sentence.
+  String _requestFailure(Object error, {required String fallback}) {
+    if (error is CloudAuthException) {
+      return error.statusCode == 401
+          ? authorizationError
+          : _withContext(fallback, error.message);
+    }
+    if (error is TimeoutException) return '$fallback：请求超时，请稍后重试';
+    if (error is SocketException) return '$fallback：网络连接中断，请检查网络后重试';
+    return _withContext(fallback, error.toString());
+  }
+
+  String _withContext(String fallback, String reason) {
+    final text = reason
+        .replaceFirst(
+          RegExp(r'^(Bad state|StateError|Exception|FormatException):\s*'),
+          '',
+        )
+        .trim();
+    if (text.isEmpty || text == fallback) return fallback;
+    return '$fallback：$text';
+  }
+
+  void reportAuthorizationError() {
+    if (!mounted) return;
+    state = const ImageGenerationState(error: authorizationError);
+  }
 
   // Kolors only accepts SiliconFlow credentials, so a missing, unusable or
   // foreign key is reported instead of silently ignoring the tap or sending
@@ -33,7 +69,7 @@ class ImageGenerationController extends StateNotifier<ImageGenerationState> {
     if (key != null && key.isUsable && key.provider == 'siliconflow') {
       return key;
     }
-    state = const ImageGenerationState(error: '请选择可用的 SiliconFlow 授权');
+    state = const ImageGenerationState(error: authorizationError);
     return null;
   }
 
@@ -67,8 +103,12 @@ class ImageGenerationController extends StateNotifier<ImageGenerationState> {
       state = ImageGenerationState(images: state.images, cached: result.cached);
     } catch (error) {
       if (_active(op)) {
+        final unauthorized =
+            error is CloudAuthException && error.statusCode == 401;
         state = ImageGenerationState(
-          error: error is CloudAuthException
+          error: unauthorized
+              ? authorizationError
+              : error is CloudAuthException
               ? error.message
               : '生成请求失败或结果未知，请确认后手动提交',
         );
@@ -83,11 +123,17 @@ class ImageGenerationController extends StateNotifier<ImageGenerationState> {
     ProviderKeySummary? key,
   ) async {
     if (!mounted || state.busy) return;
-    if (_usableKey(key) == null) return;
+    final usableKey = _usableKey(key);
+    if (usableKey == null) return;
     final op = ++_operation;
     state = const ImageGenerationState(busy: true);
     try {
-      final result = await client.shortcut(mode, prompt, style);
+      final result = await client.shortcut(
+        mode,
+        prompt,
+        style,
+        usableKey.token,
+      );
       if (!_active(op)) return;
       state = ImageGenerationState(
         busy: true,
@@ -95,8 +141,12 @@ class ImageGenerationController extends StateNotifier<ImageGenerationState> {
       );
       for (var i = 0; i < result.sources.length; i++) await _read(i, op);
       if (_active(op)) state = ImageGenerationState(images: state.images);
-    } catch (_) {
-      if (_active(op)) state = const ImageGenerationState(error: '快捷图片生成失败');
+    } catch (error) {
+      if (_active(op)) {
+        state = ImageGenerationState(
+          error: _requestFailure(error, fallback: '快捷图片生成失败'),
+        );
+      }
     }
   }
 
@@ -128,9 +178,12 @@ class ImageGenerationController extends StateNotifier<ImageGenerationState> {
     ProviderKeySummary? key,
   ) async {
     if (!mounted || state.busy) return;
+    if (prompt.trim().isEmpty) {
+      state = const ImageGenerationState(error: '请输入画面描述');
+      return;
+    }
     final usableKey = _usableKey(key);
     if (usableKey == null) return;
-    if (prompt.trim().isEmpty) return;
     final op = ++_operation;
     state = const ImageGenerationState(busy: true);
     try {
@@ -151,8 +204,12 @@ class ImageGenerationController extends StateNotifier<ImageGenerationState> {
           images: state.images,
           cached: result.cached,
         );
-    } catch (_) {
-      if (_active(op)) state = const ImageGenerationState(error: '图生图失败');
+    } catch (error) {
+      if (_active(op)) {
+        state = ImageGenerationState(
+          error: _requestFailure(error, fallback: '图生图失败'),
+        );
+      }
     }
   }
 
@@ -163,9 +220,12 @@ class ImageGenerationController extends StateNotifier<ImageGenerationState> {
     ProviderKeySummary? key,
   ) async {
     if (!mounted || state.busy) return;
+    if (prompt.trim().isEmpty) {
+      state = const ImageGenerationState(error: '请输入画面描述');
+      return;
+    }
     final usableKey = _usableKey(key);
     if (usableKey == null) return;
-    if (prompt.trim().isEmpty) return;
     final op = ++_operation;
     state = const ImageGenerationState(busy: true);
     try {
@@ -187,8 +247,12 @@ class ImageGenerationController extends StateNotifier<ImageGenerationState> {
           images: state.images,
           cached: result.cached,
         );
-    } catch (_) {
-      if (_active(op)) state = const ImageGenerationState(error: '局部重绘失败');
+    } catch (error) {
+      if (_active(op)) {
+        state = ImageGenerationState(
+          error: _requestFailure(error, fallback: '局部重绘失败'),
+        );
+      }
     }
   }
 

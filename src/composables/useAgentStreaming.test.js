@@ -7,6 +7,7 @@ import {
   resolveCrossValidationFallback,
   resolveGenerationFlags,
   resolveIncrementalStreamOptions,
+  resolveResumeStreamOptions,
 } from './useAgentStreaming'
 
 describe('agent streaming model roles', () => {
@@ -69,6 +70,20 @@ describe('resolveIncrementalStreamOptions', () => {
     expect(resolveIncrementalStreamOptions(true, '')).toEqual({
       incremental: false,
     })
+  })
+})
+
+describe('resolveResumeStreamOptions', () => {
+  it('requests a resume for an existing session so a dropped stream can reconnect', () => {
+    expect(resolveResumeStreamOptions('sess-1')).toEqual({
+      is_resume: true,
+      session_id: 'sess-1',
+    })
+  })
+
+  it('returns null without a session id', () => {
+    expect(resolveResumeStreamOptions('')).toBeNull()
+    expect(resolveResumeStreamOptions(null)).toBeNull()
   })
 })
 

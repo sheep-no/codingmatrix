@@ -289,7 +289,11 @@ async function toggleModel(modelId) {
 
 async function deleteModel(modelId) {
   try {
-    await ElMessageBox.confirm('确定删除此模型？', '确认删除', { type: 'warning' })
+    await ElMessageBox.confirm('确定删除此模型？', '确认删除', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
   } catch {
     return
   }
@@ -355,7 +359,7 @@ onMounted(() => {
 .quick-add {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 20px;
   margin-bottom: 24px;
 }
@@ -389,7 +393,7 @@ onMounted(() => {
   width: 100%;
   padding: 8px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 13px;
   background: var(--bg-primary);
   color: var(--text-primary);
@@ -406,7 +410,7 @@ onMounted(() => {
   background: var(--primary);
   color: white;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   font-size: 13px;
   white-space: nowrap;
@@ -444,7 +448,7 @@ onMounted(() => {
 .filter-select {
   padding: 6px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 13px;
   background: var(--bg-primary);
   color: var(--text-primary);
@@ -462,15 +466,15 @@ onMounted(() => {
 
 .model-card {
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 16px;
   background: var(--bg-primary);
-  transition: all 0.2s;
+  transition: all 150ms;
 }
 
 .model-card:hover {
   border-color: var(--primary);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-sm);
 }
 
 .model-card.disabled {
@@ -511,7 +515,7 @@ onMounted(() => {
 .toggle-btn {
   padding: 4px 10px;
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   cursor: pointer;
   background: var(--bg-secondary);
@@ -527,7 +531,7 @@ onMounted(() => {
 .delete-btn {
   padding: 4px 10px;
   border: 1px solid var(--danger);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   cursor: pointer;
   background: transparent;
@@ -550,8 +554,8 @@ onMounted(() => {
 .reasoning-badge,
 .context-badge {
   padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 11px;
+  border-radius: var(--radius-control);
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -618,8 +622,8 @@ onMounted(() => {
 .tag {
   padding: 2px 6px;
   background: var(--bg-tertiary);
-  border-radius: 3px;
-  font-size: 11px;
+  border-radius: var(--radius-control);
+  font-size: 12px;
   color: var(--text-tertiary);
 }
 
@@ -627,7 +631,7 @@ onMounted(() => {
 .agent-config {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 20px;
 }
 
@@ -650,7 +654,7 @@ onMounted(() => {
 
 .role-badge {
   padding: 4px 12px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 12px;
   font-weight: 600;
 }
@@ -683,7 +687,7 @@ onMounted(() => {
 .role-select {
   padding: 6px 8px;
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   font-size: 13px;
   background: var(--bg-primary);
   color: var(--text-primary);

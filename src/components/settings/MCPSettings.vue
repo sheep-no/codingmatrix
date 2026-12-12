@@ -213,7 +213,11 @@ async function toggleServer(name) {
 
 async function deleteServer(name) {
   try {
-    await ElMessageBox.confirm(`确定删除 MCP 服务「${name}」？`, '确认删除', { type: 'warning' })
+    await ElMessageBox.confirm(`确定删除 MCP 服务「${name}」？`, '确认删除', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
     const res = await api.delete(`${API}/servers/${name}`)
     if (res.ok) {
       ElMessage.success(`已删除 ${name}`)
@@ -246,46 +250,46 @@ onMounted(loadServers)
 .mcp-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 12px; flex-wrap: wrap; }
 .mcp-header h4 { margin: 0; font-size: 14px; color: var(--text-primary); }
 .mcp-header-left { display: flex; flex-direction: column; gap: 2px; }
-.mcp-desc { margin: 0; font-size: 11px; color: var(--text-secondary); }
+.mcp-desc { margin: 0; font-size: 12px; color: var(--text-secondary); }
 .mcp-loading { text-align: center; padding: 20px; color: var(--text-secondary); font-size: 12px; }
-.mcp-empty { text-align: center; padding: 24px; background: var(--bg-tertiary); border-radius: 8px; }
+.mcp-empty { text-align: center; padding: 24px; background: var(--bg-tertiary); border-radius: var(--radius-control); }
 .mcp-empty p { margin: 0; font-size: 13px; color: var(--text-secondary); }
-.mcp-empty-hint { font-size: 11px; color: var(--text-tertiary); margin-top: 4px !important; }
+.mcp-empty-hint { font-size: 12px; color: var(--text-tertiary); margin-top: 4px !important; }
 
 .mcp-server-list { display: flex; flex-direction: column; gap: 8px; }
-.mcp-server-card { background: var(--bg-tertiary); border-radius: 8px; padding: 12px; border: 1px solid var(--border-color); transition: opacity 0.2s; }
+.mcp-server-card { background: var(--bg-tertiary); border-radius: var(--radius-control); padding: 12px; border: 1px solid var(--border-color); transition: opacity 150ms; }
 .mcp-server-card.disabled { opacity: 0.5; }
 .server-card-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .server-card-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .server-name { font-size: 13px; font-weight: 600; color: var(--text-primary); }
-.server-transport { font-size: 10px; padding: 2px 6px; border-radius: 4px; background: var(--bg-secondary); color: var(--text-secondary); }
-.server-status { font-size: 10px; padding: 2px 6px; border-radius: 4px; }
+.server-transport { font-size: 12px; padding: 2px 6px; border-radius: var(--radius-control); background: var(--bg-secondary); color: var(--text-secondary); }
+.server-status { font-size: 12px; padding: 2px 6px; border-radius: var(--radius-control); }
 .server-status.enabled { background: rgba(34,197,94,0.15); color: #22c55e; }
 .server-status.disabled { background: rgba(239,68,68,0.15); color: #ef4444; }
 .server-card-actions { display: flex; gap: 4px; }
-.btn-icon { background: none; border: none; cursor: pointer; padding: 4px; border-radius: 4px; color: var(--text-secondary); display: flex; align-items: center; }
+.btn-icon { background: none; border: none; cursor: pointer; padding: 4px; border-radius: var(--radius-control); color: var(--text-secondary); display: flex; align-items: center; }
 .btn-icon:hover { background: var(--bg-secondary); color: var(--text-primary); }
 .btn-danger-icon:hover { color: #ef4444; }
 .server-card-body { margin-top: 8px; }
-.server-description { font-size: 11px; color: var(--text-secondary); margin: 0 0 4px 0; }
-.server-detail { font-size: 11px; color: var(--text-tertiary); }
+.server-description { font-size: 12px; color: var(--text-secondary); margin: 0 0 4px 0; }
+.server-detail { font-size: 12px; color: var(--text-tertiary); }
 .detail-item { display: block; }
 .detail-label { font-weight: 600; }
-.test-result { margin-top: 8px; padding: 6px 10px; border-radius: 6px; font-size: 11px; }
+.test-result { margin-top: 8px; padding: 6px 10px; border-radius: var(--radius-control); font-size: 12px; }
 .test-result.success { background: rgba(34,197,94,0.1); color: #22c55e; }
 .test-result.error { background: rgba(239,68,68,0.1); color: #ef4444; }
 
-.mcp-add-form { margin-top: 12px; background: var(--bg-tertiary); border-radius: 8px; padding: 16px; border: 1px solid var(--border-color); }
+.mcp-add-form { margin-top: 12px; background: var(--bg-tertiary); border-radius: var(--radius-control); padding: 16px; border: 1px solid var(--border-color); }
 .mcp-add-form h4 { margin: 0 0 12px 0; font-size: 13px; color: var(--text-primary); }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .form-item { display: flex; flex-direction: column; gap: 4px; }
 .form-item.full-width { grid-column: 1 / -1; }
-.form-item label { font-size: 11px; color: var(--text-secondary); font-weight: 600; }
+.form-item label { font-size: 12px; color: var(--text-secondary); font-weight: 600; }
 .required { color: #ef4444; }
-.form-input { padding: 6px 8px; border: 1px solid var(--border-color); border-radius: 4px; background: var(--bg-primary); color: var(--text-primary); font-size: 12px; font-family: inherit; }
+.form-input { padding: 6px 8px; border: 1px solid var(--border-color); border-radius: var(--radius-control); background: var(--bg-primary); color: var(--text-primary); font-size: 12px; font-family: inherit; }
 textarea.form-input { resize: vertical; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-.form-error { margin-top: 8px; color: #ef4444; font-size: 11px; }
+.form-error { margin-top: 8px; color: #ef4444; font-size: 12px; }
 
 .spin-icon { animation: spin 1s linear infinite; }
 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
